@@ -20,15 +20,45 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: |
-            scripts
-            tools/wxpredict
+          sparse-checkout: web
           sparse-checkout-cone-mode: true
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.11' }
-      - run: pip install -r requirements.runtime.txt
-      - name: Read and verify private weather captures without database access
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - run: npm ci
+        working-directory: web
+      - run: npx tsc -p tests/tsconfig.private-archive.json
+        working-directory: web
+      - name: Verify private catalogs and exact-file reads without database access
+        working-directory: web
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-          PYTHONPATH: scripts:tools
-        run: python scripts/private_capture_prepare.py --private-root "$RUNNER_TEMP/ad4-capture-proof"
+        run: |
+          node <<'JS'
+          const assert=require('node:assert/strict');
+          const {readPrivateArchive,PRIVATE_ARCHIVE_REPO}=require('./.route-test/lib/privateArchive.js');
+          const {archiveAssetQuery}=require('./.route-test/lib/privateMirror.js');
+          (async()=>{
+            const token=process.env.AD4_PRIVATE_ARCHIVE_TOKEN;
+            console.log('Checking the committed private mirror catalog.');
+            const catalog=await readPrivateArchive(new URLSearchParams('source=mirror'),token);
+            assert.equal(catalog.repo,PRIVATE_ARCHIVE_REPO);
+            const datasets=Object.entries(catalog.datasets);
+            assert.ok(datasets.length>0);
+            for(const kind of ['snapshot','append','closed']){
+              const item=datasets.flatMap(([name,d])=>d.kind===kind?d.assets.filter(a=>a.rows>0&&a.gzip_bytes<=1024*1024).map(a=>({name,a})):[])[0];
+              assert.ok(item,'A bounded sample is required for each mirror kind.');
+              console.log('Checking one '+kind+' exact-file preview.');
+              const q=archiveAssetQuery(item.name,item.a.asset);q.set('limit','1');
+              const page=await readPrivateArchive(q,token);
+              assert.equal(page.matched,item.a.rows);assert.equal(page.returned,1);assert.equal(page.rows.length,1);
+              assert.deepEqual(page.assets_read,[item.a.asset]);
+              const link=await readPrivateArchive(archiveAssetQuery(item.name,item.a.asset,true),token);
+              assert.ok(link.download.startsWith('https://github.com/'+PRIVATE_ARCHIVE_REPO+'/raw/'+link.private_commit+'/data/mirror/'));
+              assert.match(link.sha256,/^[a-f0-9]{64}$/);
+            }
+            console.log('Checking legacy private index compatibility.');
+            const legacy=await readPrivateArchive(new URLSearchParams(),token);
+            assert.ok(Object.keys(legacy.datasets).length>0);
+            console.log('Private catalog, snapshot, append, closed and legacy readback verified.');
+          })().catch(()=>{console.error('Private mirror readback did not verify.');process.exitCode=1;});
+          JS
