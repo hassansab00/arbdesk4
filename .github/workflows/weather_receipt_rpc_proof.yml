@@ -1,0 +1,49 @@
+name: Weather receipt RPC proof
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ops/weather-receipt-rpc-proof-20261130']
+permissions:
+  contents: read
+concurrency:
+  group: weather-receipt-rpc-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tools/wxpredict
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.runtime.txt
+      - name: Read paginated weather receipts without writing data
+        env:
+          PYTHONPATH: scripts:tools
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          timeout 120 python - <<'PY'
+          import datetime as dt, json, time
+          from wxpredict import common, capture_asof
+          ops = common.ops()
+          now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+          t0 = time.monotonic()
+          with ops.request_deadline(t0 + 110):
+              cities = {c["city_key"]: c for c in ops.rest_all("cities",
+                  [("select","city_key,icao"),("status","eq.active")], order="city_key.asc")}
+              reports = []
+              for current in (True, False):
+                  started = time.monotonic()
+                  times = [now] if current else [now-dt.timedelta(hours=1),now]
+                  rows = capture_asof.read(ops,cities,set(cities),now-dt.timedelta(hours=40),
+                      times,current_receipts=current,until=now)
+                  reports.append({"current_receipts":current,"rows":len(rows),"seconds":round(time.monotonic()-started,3)})
+          print(json.dumps({"ok":True,"reads":reports,"source_writes":0}))
+          PY
