@@ -38,7 +38,20 @@ def select_paths(root, commit, first, last):
     return sorted(set(paths))
 
 
-def prepare(root, token, now=None):
+def training_paths(root, commit):
+    from private_training import SEED, ROOTS, REQUIRED
+    reader.verify_file(root / SEED, root=root, commit=commit)
+    inventory = reader._inventory(str(root), commit)
+    paths = [p for p in inventory if any(p.startswith(prefix + '/') for prefix in ROOTS)
+             or p.startswith('data/mirror/cities/')]
+    if not set(REQUIRED).issubset(paths) or not any(p.startswith('data/mirror/cities/') for p in paths):
+        raise ValueError('Private training baseline is incomplete')
+    if any(not re.fullmatch(r'[A-Za-z0-9_./-]+', p) for p in paths):
+        raise ValueError('Invalid private training path')
+    return [SEED, *sorted(paths)]
+
+
+def prepare(root, token, now=None, include_training=False):
     root = Path(root).resolve()
     source = SOURCE_ROOT.resolve()
     if not token:
@@ -65,7 +78,10 @@ def prepare(root, token, now=None):
     git(root, 'config', 'remote.origin.promisor', 'true', env=env)
     git(root, 'config', 'remote.origin.partialclonefilter', 'blob:none', env=env)
     git(root, 'fetch', '--quiet', '--depth=1', '--filter=blob:none', 'origin', 'refs/heads/' + branch, env=env)
-    git(root, 'sparse-checkout', 'set', '--no-cone', *['/' + p for p in METADATA], env=env)
+    metadata = list(METADATA)
+    if include_training:
+        metadata.append('data/private_training_seed.json')
+    git(root, 'sparse-checkout', 'set', '--no-cone', *['/' + p for p in metadata], env=env)
     git(root, 'checkout', '--quiet', '--detach', 'FETCH_HEAD', env=env)
     commit = git(root, 'rev-parse', 'HEAD', env=env)
     now = now or dt.datetime.now(dt.timezone.utc)
@@ -73,6 +89,8 @@ def prepare(root, token, now=None):
     first = (now - dt.timedelta(hours=72)).timestamp()
     last = (now.replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(days=1)).timestamp()
     paths = select_paths(root, commit, first, last)
+    if include_training:
+        paths.extend(training_paths(root, commit))
     git(root, 'sparse-checkout', 'set', '--no-cone', *['/' + p for p in [*METADATA, *paths]], env=env)
     for path in paths:
         reader.verify_file(root / path, root=root, commit=commit)
@@ -88,21 +106,26 @@ def prepare(root, token, now=None):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-    return {'root': str(root), 'commit': commit, 'files': len(paths), 'rows': len(rows)}
+    return {'root': str(root), 'commit': commit, 'files': len(paths), 'rows': len(rows),
+            'training': include_training}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--private-root', required=True)
     parser.add_argument('--github-env', action='store_true')
+    parser.add_argument('--with-training', action='store_true')
     args = parser.parse_args()
     try:
-        result = prepare(args.private_root, os.environ.get('AD4_PRIVATE_ARCHIVE_TOKEN', ''))
+        result = prepare(args.private_root, os.environ.get('AD4_PRIVATE_ARCHIVE_TOKEN', ''),
+                         include_training=args.with_training)
         if args.github_env:
             if any('\n' in result[k] or '\r' in result[k] for k in ('root', 'commit')):
                 raise ValueError('Invalid environment path')
             with open(os.environ['GITHUB_ENV'], 'a') as fh:
                 fh.write('AD4_PRIVATE_CAPTURE_ROOT=' + result['root'] + '\nAD4_PRIVATE_CAPTURE_COMMIT=' + result['commit'] + '\n')
+                if result['training']:
+                    fh.write('AD4_PRIVATE_TRAINING_ROOT=' + result['root'] + '\nAD4_PRIVATE_TRAINING_COMMIT=' + result['commit'] + '\n')
         # Internal object identifiers and row payloads stay out of public logs.
         print(json.dumps({'ok': True, 'files_verified': result['files'], 'rows_checked': result['rows']}))
         return 0

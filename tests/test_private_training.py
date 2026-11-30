@@ -10,6 +10,7 @@ import pytest
 
 import private_training as training
 import private_archive_read as reader
+import private_capture_prepare  # import before fixtures replace the writer's Git helper
 
 
 def git(root, *args):
@@ -198,3 +199,34 @@ def test_existing_producers_are_bound_to_private_paths(world, monkeypatch, name)
         assert training.run_stage(name, private) == 0
     finally:
         common.use_root(old)
+
+
+def test_private_training_reader_retains_values_and_names_its_actual_history(world, monkeypatch):
+    source, private, _, _ = world
+    paths = training.seed(private, source); training.publish(private, 'fixture', paths)
+    sys.path.insert(0, str(training.archive.SOURCE_ROOT / 'tools'))
+    from wxpredict import common, decision_inputs
+    commit = git(private, 'rev-parse', 'HEAD')
+    monkeypatch.setenv('AD4_PRIVATE_TRAINING_ROOT', str(private))
+    monkeypatch.setenv('AD4_PRIVATE_TRAINING_COMMIT', commit)
+    old = common.DATA_ROOT
+    common.use_root(str(private))
+    try:
+        assert list(common.read_csv(private / training.REQUIRED[0])) == [{'key':'original','value':'1'}]
+        assert decision_inputs.history_identity()[0] == commit
+        assert decision_inputs.history_location() == {'history_repo': reader.REPO}
+        with pytest.raises(reader.PrivateArchiveUnavailable):
+            list(common.read_csv(source / training.REQUIRED[0]))
+        p = private / training.REQUIRED[0]; p.write_bytes(b'changed')
+        with pytest.raises(reader.PrivateArchiveUnavailable): list(common.read_csv(p))
+    finally:
+        common.use_root(old)
+
+
+def test_private_training_paths_require_seed_and_complete_baseline(world):
+    source, private, _, _ = world
+    import private_capture_prepare as prepare
+    paths = training.seed(private, source); training.publish(private, 'fixture', paths)
+    # This fixture has no city mirror and cannot silently use public cities.
+    with pytest.raises(ValueError, match='incomplete'):
+        prepare.training_paths(private, git(private, 'rev-parse', 'HEAD'))

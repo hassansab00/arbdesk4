@@ -80,6 +80,8 @@ jobs:
     env:
       AD4_PRIVATE_CAPTURE_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
       AD4_PRIVATE_CAPTURE_COMMIT: unavailable
+      AD4_PRIVATE_TRAINING_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
+      AD4_PRIVATE_TRAINING_COMMIT: unavailable
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -95,7 +97,7 @@ jobs:
         timeout-minutes: 2
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env
+        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training
 
       - name: Mark pricing cycle
         if: ${{ !cancelled() }}
