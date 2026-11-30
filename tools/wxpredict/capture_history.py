@@ -13,6 +13,7 @@ import json
 import os
 
 from wxpredict import common
+from private_archive_read import verify_file
 
 
 def unix(value):
@@ -23,9 +24,15 @@ def read(first, last, kinds=None, prefixes=None, root=None, receipt_kinds=()):
     """[(kind,key,captured_at,payload)] in [first,last), hash/count checked."""
     if first >= last:
         return []
-    root = root or common.ROOT
+    private_root = os.environ.get("AD4_PRIVATE_CAPTURE_ROOT")
+    private_commit = os.environ.get("AD4_PRIVATE_CAPTURE_COMMIT", "")
+    root = private_root or root or common.ROOT
     folder = os.path.join(root, "data/mirror")
+    def verify(path):
+        if private_root:
+            verify_file(path, root=private_root, commit=private_commit)
     try:
+        verify(os.path.join(folder, "manifest.json"))
         with open(os.path.join(folder, "manifest.json")) as fh:
             state = json.load(fh)["tables"]["live_capture"]
         if unix(state["through"]) < last:
@@ -40,6 +47,7 @@ def read(first, last, kinds=None, prefixes=None, root=None, receipt_kinds=()):
         if os.path.basename(name) != name:
             raise ValueError("invalid capture mirror path")
         try:
+            verify(os.path.join(folder, "live_capture", name))
             with open(os.path.join(folder, "live_capture", name), "rb") as fh:
                 blob = fh.read()
         except OSError as exc:

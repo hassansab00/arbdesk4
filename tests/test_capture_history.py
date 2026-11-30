@@ -4,8 +4,10 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import pathlib
 import sys
+import subprocess
 
 import pytest
 
@@ -63,3 +65,53 @@ def test_the_verified_count_must_match(tmp_path):
     manifest.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="row count"):
         history.read(first, last, root=tmp_path)
+
+
+def private_fixture(tmp_path, monkeypatch):
+    import private_archive_read as reader
+    root = tmp_path / 'private'
+    root.mkdir()
+    first, last, rows, file, manifest = fixture(root)
+    index = root / reader.INDEX
+    index.parent.mkdir(parents=True)
+    index.write_text('{}')
+    files = {}
+    for path in (file, manifest, index):
+        blob = path.read_bytes()
+        files[path.relative_to(root).as_posix()] = {'sha256': hashlib.sha256(blob).hexdigest(), 'bytes': len(blob)}
+    (root / reader.RECEIPT).write_text(json.dumps({'destination': {'repo': reader.REPO, 'private': True}, 'files': files}))
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
+    git('init', '-q', '-b', 'main')
+    git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.test')
+    git('remote', 'add', 'origin', 'https://github.com/' + reader.REPO + '.git')
+    git('add', '.'); git('commit', '-qm', 'Private capture fixture')
+    commit = git('rev-parse', 'HEAD')
+    monkeypatch.setenv('AD4_PRIVATE_CAPTURE_ROOT', str(root))
+    monkeypatch.setenv('AD4_PRIVATE_CAPTURE_COMMIT', commit)
+    return root, commit, first, last, rows, file, manifest
+
+
+def test_private_capture_parity_and_no_global_reader_switch(tmp_path, monkeypatch):
+    root, commit, first, last, rows, _, _ = private_fixture(tmp_path, monkeypatch)
+    import private_capture_prepare as prep
+    assert prep.select_paths(root, commit, first, last) == ['data/mirror/live_capture/part.csv.gz']
+    assert history.read(first, last, root=tmp_path / 'stale-public') == rows
+    assert history.read(first, last, kinds=['hourly'], prefixes=['london|']) == [rows[0]]
+    assert not os.environ.get('AD4_PRIVATE_ARCHIVE_READ_ROOT')
+
+
+@pytest.mark.parametrize('target', ['payload', 'manifest', 'commit', 'receipt'])
+def test_private_capture_refuses_tampering_without_public_fallback(tmp_path, monkeypatch, target):
+    import private_archive_read as reader
+    root, _, first, last, _, file, manifest = private_fixture(tmp_path, monkeypatch)
+    if target == 'payload':
+        file.write_bytes(file.read_bytes() + b'tampered')
+    elif target == 'manifest':
+        manifest.write_text('{}')
+    elif target == 'receipt':
+        (root / reader.RECEIPT).write_text('{}')
+    else:
+        monkeypatch.setenv('AD4_PRIVATE_CAPTURE_COMMIT', '0' * 40)
+    with pytest.raises(reader.PrivateArchiveUnavailable):
+        history.read(first, last, root=tmp_path / 'public')
