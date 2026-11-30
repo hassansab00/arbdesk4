@@ -105,8 +105,13 @@ def test_old_archive_clock_can_never_run_retirement_or_public_export():
     root = Path(__file__).resolve().parents[1]
     old = yaml.safe_load((root / '.github/workflows/archive_observations.yml').read_text())
     assert old['jobs']['archive']['if'] == '${{ false }}'
-    assert '--tables all' in old['jobs']['private_preservation']['steps'][-1]['run']
-    assert old['jobs']['private_preservation']['timeout-minutes'] == 45
+    steps = old['jobs']['private_preservation']['steps']
+    mirror = next(i for i,s in enumerate(steps) if 'private_archive_incremental.py' in s.get('run',''))
+    training = next(i for i,s in enumerate(steps) if 'private_training.py' in s.get('run',''))
+    assert '--tables all' in steps[mirror]['run']
+    assert mirror < training
+    assert "archive_only != 'true'" in steps[training]['if']
+    assert old['jobs']['private_preservation']['timeout-minutes'] == 60
     workflow = (root / '.github/workflows/private_archive_incremental.yml').read_text()
     assert 'group: ad4-private-archive-writer' in workflow
     assert 'contents: read' in workflow

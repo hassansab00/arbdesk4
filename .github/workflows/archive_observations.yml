@@ -1,36 +1,9 @@
 name: Archive Observations
 run-name: ${{ inputs.clock_dispatch_id && format('AD4 clock {0}', inputs.clock_dispatch_id) || github.workflow }}
 
-# Moves cold rows out of Postgres into a GitHub Release, then prunes them.
-# Three tables: trades_observed, weather_observations, weather_forecasts.
-# The same data as gzipped CSV is roughly fifty times smaller. That is the
-# whole difference between staying inside a free tier and paying for one.
-#
-# It refuses to prune unless the upload verifies by reading back the same row
-# count, and each prune_* function independently refuses unless the summary
-# that survives the delete already covers the range. Both guards have to pass.
-#
-#
-# THE SCHEDULED RUN COMMITS. IT DID NOT, AND THAT MADE THE WHOLE JOB A NO-OP.
-#
-# The flag used to be written `${{ github.event.inputs.commit == 'true' &&
-# '--commit' || '' }}`. On a `schedule` event github.event.inputs is null, so
-# that expression is empty every time and the monthly run was a permanent dry
-# run - it would print what it WOULD delete, delete nothing, and exit green.
-# Nobody would ever have seen it fail, because it never failed; it just never
-# did anything. (It had also never actually fired: all nine runs in its
-# history were workflow_dispatch, every one of them clicked by hand.)
-#
-# So the default is inverted. A cron fire commits. A manual run commits unless
-# the box is UNticked, which is the dry run you want when checking a change.
-# The prune is already bound to a verified row count on both sides, so an
-# automatic commit cannot delete more than was archived.
-#
-# WEEKLY, NOT MONTHLY. Monthly was for a database with room. This one runs at
-# 436 MB of 500 with research_captures adding ~15 MB a day, and a month is
-# long enough to cross the ceiling twice over. Each run rewrites one release
-# asset per table, so the cost of running it more often is a few megabytes of
-# release storage.
+# The existing clock now preserves privately. No public exports or live-row
+# retirement run. Each training producer publishes a verified private commit
+# before the next stage, with the legacy implementation disabled below.
 on:
   # NO GITHUB CRON (25 Sep): n8n's "AD4 P6.1 - Clock" dispatches this at 02:36 UTC daily, with inputs commit=true and table=all.
   # GitHub's cron started nothing on this repo from 20:04Z on 24 Sep for 12 h;
@@ -69,12 +42,12 @@ on:
         default: false
 
 permissions:
-  contents: write                # release assets
+  contents: read
 
 jobs:
   private_preservation:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     concurrency:
@@ -90,13 +63,19 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts
+            tools
+            data/models/wxrd
+            data/training
           sparse-checkout-cone-mode: true
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install -r requirements.runtime.txt
+      - run: pip install -r requirements.wxpredict.txt
       - name: Export and verify private mirror without retirement
         run: PYTHONPATH=scripts python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-incremental" --tables all
+      - name: Preserve nightly training and learning outputs privately
+        if: ${{ !cancelled() && github.event.inputs.archive_only != 'true' }}
+        run: PYTHONPATH=scripts:tools python scripts/private_training.py --private-root "$RUNNER_TEMP/ad4-incremental"
   archive:
     # Preservation-only migration: keep legacy implementation for reference,
     # but never run public exports or live retirement under this workflow.

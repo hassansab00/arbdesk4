@@ -1,0 +1,200 @@
+import gzip
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+import private_training as training
+import private_archive_read as reader
+
+
+def git(root, *args):
+    return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
+
+
+def init(root, origin):
+    root.mkdir()
+    git(root, 'init', '-q', '-b', 'main')
+    git(root, 'config', 'user.name', 'Fixture')
+    git(root, 'config', 'user.email', 'fixture@example.test')
+    git(root, 'remote', 'add', 'origin', origin)
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    source, private, remote = (tmp_path / n for n in ('source', 'private', 'remote.git'))
+    init(source, 'https://github.com/hassansab00/arbdesk4.git')
+    blob = gzip.compress(b'key,value\noriginal,1\n', mtime=0)
+    for path in training.REQUIRED:
+        p = source / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(blob)
+    git(source, 'add', '.'); git(source, 'commit', '-qm', 'Original training')
+    init(private, 'https://github.com/' + reader.REPO + '.git')
+    files = {}
+    for name, data in [(reader.INDEX, b'{}'), ('data/mirror/manifest.json', b'{"tables":{}}')]:
+        path = private / name
+        path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(data)
+        files[name] = {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+    (private / reader.RECEIPT).write_text(json.dumps({'destination': {'repo': reader.REPO, 'private': True}, 'files': files}))
+    git(private, 'add', '.'); git(private, 'commit', '-qm', 'Private baseline')
+    subprocess.check_call(['git', 'clone', '--quiet', '--bare', str(private), str(remote)])
+    original = training.archive.git
+    def local_git(root, *args, **kwargs):
+        if args[0] == 'fetch':
+            return original(root, 'fetch', '--quiet', str(remote), 'refs/heads/main')
+        if args[0] == 'push':
+            return original(root, 'push', str(remote), 'HEAD:refs/heads/main')
+        return original(root, *args, **kwargs)
+    monkeypatch.setattr(training.archive, 'git', local_git)
+    monkeypatch.setattr(training.archive, 'validate_destination', lambda *a, **k: {'branch': 'main'})
+    return source, private, remote, blob
+
+
+def test_seed_uses_only_committed_blobs_and_keeps_source_bytes(world):
+    source, private, _, original = world
+    path = source / training.REQUIRED[0]
+    path.write_bytes(b'uncommitted change')
+    (source / 'data/training/previous_runs/untracked.csv.gz').write_bytes(b'untracked')
+    paths = training.seed(private, source)
+    assert (private / training.REQUIRED[0]).read_bytes() == original
+    assert not (private / 'data/training/previous_runs/untracked.csv.gz').exists()
+    assert path.read_bytes() == b'uncommitted change'
+    assert set(paths) == {*training.REQUIRED, training.SEED}
+
+
+def test_seed_publishes_and_then_verifies_remote_reader_before_reuse(world):
+    source, private, remote, _ = world
+    before = git(source, 'rev-parse', 'HEAD')
+    paths = training.seed(private, source)
+    assert training.publish(private, 'fixture', paths) == len(paths)
+    assert git(private, 'rev-parse', 'HEAD') == git(remote, 'rev-parse', 'HEAD')
+    assert training.seed(private, source) == []
+    assert git(source, 'rev-parse', 'HEAD') == before
+    assert git(source, 'status', '--porcelain') == ''
+    receipt = json.loads((private / reader.RECEIPT).read_text())
+    assert receipt['live_retirement_allowed'] is False
+    assert receipt['files'][training.REQUIRED[0]]['rows'] == 1
+    (private / training.REQUIRED[0]).write_bytes(b'tampered')
+    with pytest.raises(reader.PrivateArchiveUnavailable):
+        training.seed(private, source)
+
+
+def test_seed_never_overwrites_an_unregistered_private_tree(world):
+    source, private, _, _ = world
+    p = private / training.REQUIRED[0]; p.parent.mkdir(parents=True); p.write_bytes(b'keep')
+    with pytest.raises(training.archive.SnapshotError, match='overwrite'):
+        training.seed(private, source)
+    assert p.read_bytes() == b'keep'
+
+
+@pytest.mark.parametrize('change', ['delete', 'unexpected', 'symlink'])
+def test_publication_refuses_deleted_unexpected_or_symlink_paths(world, change):
+    source, private, _, _ = world
+    paths = training.seed(private, source); training.publish(private, 'fixture', paths)
+    p = private / training.REQUIRED[0]
+    if change == 'delete': p.unlink()
+    elif change == 'unexpected': (private / 'unexpected.txt').write_text('refuse')
+    else:
+        p.unlink(); p.symlink_to(source / training.REQUIRED[0])
+    with pytest.raises(training.archive.SnapshotError):
+        training.changed_paths(private)
+
+
+def test_a_lost_push_does_not_advance_remote_snapshot(world, monkeypatch):
+    source, private, remote, _ = world
+    old = git(remote, 'rev-parse', 'HEAD')
+    paths = training.seed(private, source)
+    actual = training.archive.git
+    def fail(root, *args, **kwargs):
+        if args[0] == 'push': raise training.archive.SnapshotError('push refused')
+        return actual(root, *args, **kwargs)
+    monkeypatch.setattr(training.archive, 'git', fail)
+    with pytest.raises(training.archive.SnapshotError): training.publish(private, 'fixture', paths)
+    assert git(remote, 'rev-parse', 'HEAD') == old
+
+
+def test_writer_refuses_source_root():
+    with pytest.raises(training.archive.SnapshotError):
+        training.outside_source(training.archive.SOURCE_ROOT / 'private')
+
+
+def test_failed_stage_preserves_partial_work_before_next_stage(world, monkeypatch):
+    source, private, remote, _ = world
+    actual_seed = training.seed
+    monkeypatch.setattr(training, 'seed', lambda root: actual_seed(root, source))
+    actual_run = subprocess.run
+    calls = []
+    first = 'data/training/ensembles/partial.csv.gz'
+    def run(command, **kwargs):
+        if command[0] != sys.executable:
+            return actual_run(command, **kwargs)
+        name = command[-1]
+        if calls:
+            # The previous stage must already be reachable at remote HEAD.
+            assert git(remote, 'cat-file', '-e', 'HEAD:' + first) == ''
+        calls.append(name)
+        relative = first if name == 'forecasts' else 'data/training/ensembles/next.csv.gz'
+        p = private / relative; p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(gzip.compress(b'key,value\nretained,2\n', mtime=0))
+        return SimpleNamespace(returncode=1 if name == 'forecasts' else 0)
+    monkeypatch.setattr(training.subprocess, 'run', run)
+    result = training.train(private, 'fixture', ['forecasts', 'ensembles'])
+    assert result['ok'] is False
+    assert not result['stages']['forecasts']['ok'] and result['stages']['ensembles']['ok']
+    assert calls == ['forecasts', 'ensembles']
+    assert git(source, 'status', '--porcelain') == ''
+
+
+def test_a_bad_output_stops_before_any_later_stage(world, monkeypatch):
+    source, private, remote, _ = world
+    actual_seed = training.seed
+    monkeypatch.setattr(training, 'seed', lambda root: actual_seed(root, source))
+    actual_run = subprocess.run
+    calls = []
+    def run(command, **kwargs):
+        if command[0] != sys.executable:
+            return actual_run(command, **kwargs)
+        calls.append(command[-1])
+        p = private / 'data/training/ensembles/incomplete.csv.gz'
+        p.parent.mkdir(parents=True, exist_ok=True);p.write_bytes(b'not a gzip')
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(training.subprocess, 'run', run)
+    with pytest.raises(training.archive.SnapshotError):
+        training.train(private, 'fixture', ['forecasts', 'ensembles'])
+    assert calls == ['forecasts']
+    with pytest.raises(subprocess.CalledProcessError):
+        git(remote, 'cat-file', '-e', 'HEAD:data/training/ensembles/incomplete.csv.gz')
+
+
+@pytest.mark.parametrize('name', list(training.STAGES))
+def test_existing_producers_are_bound_to_private_paths(world, monkeypatch, name):
+    source, private, _, _ = world
+    sys.path.insert(0, str(training.archive.SOURCE_ROOT / 'tools'))
+    from wxpredict import common, fetch_obs, market_update, forward_audit, day_review
+    import honest_record, ensemble_record
+    modules = {'forecasts': honest_record, 'ensembles': ensemble_record,
+               'stations': fetch_obs, 'markets': market_update,
+               'audit': forward_audit, 'review': day_review}
+    # Restore mutable producer constants when the test ends.
+    for attr in ('DIR', 'BEST_MATCH_FILE', 'MODELS_FILE', 'HOURLY_FILE'):
+        monkeypatch.setattr(honest_record, attr, getattr(honest_record, attr))
+    monkeypatch.setattr(ensemble_record, 'FILE', ensemble_record.FILE)
+    def check(argv):
+        assert common.DATA_ROOT == str(private)
+        if name == 'forecasts':
+            assert Path(honest_record.BEST_MATCH_FILE).is_relative_to(private)
+            assert Path(honest_record.HOURLY_FILE).is_relative_to(private)
+        if name == 'ensembles': assert Path(ensemble_record.FILE).is_relative_to(private)
+        if name == 'audit': assert argv[0] == '--out' and Path(argv[1]).is_relative_to(private)
+        return 0
+    monkeypatch.setattr(modules[name], 'main', check)
+    old = common.DATA_ROOT
+    try:
+        assert training.run_stage(name, private) == 0
+    finally:
+        common.use_root(old)
