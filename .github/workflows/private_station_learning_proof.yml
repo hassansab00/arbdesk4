@@ -1,0 +1,66 @@
+name: Private station-learning proof
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ops/private-station-learning-proof-20261130']
+permissions:
+  contents: read
+concurrency:
+  group: private-training-reader-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tools
+            data/training/previous_runs
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.wxpredict.txt
+      - name: Prepare private capture and training at one pinned commit
+        timeout-minutes: 2
+        env:
+          AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+          PYTHONPATH: scripts:tools
+        run: python scripts/private_capture_prepare.py --private-root "$RUNNER_TEMP/ad4-training-reader" --with-training --github-env
+      - name: Verify model readers and original forecast-row retention
+        env:
+          PYTHONPATH: scripts:tools
+        run: |
+          python - <<'PY'
+          import csv,gzip,json,os
+          from pathlib import Path
+          from wxpredict import common,build_table,decision_inputs
+          root=Path(os.environ["AD4_PRIVATE_TRAINING_ROOT"])
+          assert Path(common.DATA_ROOT)==root
+          assert decision_inputs.history_identity()[0]==os.environ["AD4_PRIVATE_TRAINING_COMMIT"]
+          assert decision_inputs.history_location().get("history_repo")
+          sdays,refused=build_table.load_station_daily()
+          bm,md=build_table.load_daily_forecasts()
+          checks={}
+          for name,n in [("best_match_daily.csv.gz",3),("models_daily.csv.gz",4)]:
+              with gzip.open(root/"data/training/previous_runs"/name,"rt") as f:
+                  current={tuple(row[:n]):row for row in list(csv.reader(f))[1:]}
+              with gzip.open(Path(os.environ["GITHUB_WORKSPACE"])/"data/training/previous_runs"/name,"rt") as f:
+                  original=list(csv.reader(f))[1:]
+              assert all(current.get(tuple(row[:n]))==row for row in original), "original forecast rows changed"
+              checks[name]=len(original)
+          assert sdays and bm and md
+          print(json.dumps({"ok":True,"source_rows_retained":checks,
+              "station_count":len(sdays),"station_days":sum(map(len,sdays.values())),
+              "best_match_keys":len(bm),"model_keys":len(md)}))
+          PY
+      - name: Verify the existing station fit with private training history
+        timeout-minutes: 5
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          PYTHONPATH: scripts:tools
+        run: python scripts/station_mos.py > "$RUNNER_TEMP/private-station-fit.log"
