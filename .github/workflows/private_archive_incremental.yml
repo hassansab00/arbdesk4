@@ -9,7 +9,7 @@ on:
         type: string
   # One bounded verification run after this exact operations branch is pushed.
   push:
-    branches: ['ops/private-incremental-proof-20261130']
+    branches: ['ops/private-full-preservation-20261130']
 
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
       AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-      TABLES: ${{ github.event_name == 'push' && 'ingest_log,prediction_checkpoints,resolution_verdicts' || inputs.tables || 'all' }}
+      TABLES: all
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,6 +41,22 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r requirements.runtime.txt
+      - name: Refresh real current forward forecasts only
+        timeout-minutes: 10
+        env:
+          FORECAST_ARCHIVE: '0'
+          FORECAST_DEADLINE_MINUTES: '8'
+          FORECAST_RESULT_PATH: ${{ runner.temp }}/current-forecast-result.json
+        run: |
+          PYTHONPATH=scripts timeout 540 python scripts/ingest_forecasts.py
+          python - <<'PY'
+          import json, os
+          result=json.load(open(os.path.join(os.environ['RUNNER_TEMP'], 'current-forecast-result.json')))
+          print(json.dumps(result, sort_keys=True))
+          if result['incomplete'] or result['current_cities_missing']:
+              raise SystemExit('Current forecast coverage remains incomplete')
+          PY
       - name: Export, commit, push and verify private incremental files
+        if: ${{ !cancelled() }}
         run: PYTHONPATH=scripts python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-incremental" --tables "$TABLES"
       # No public payload artifacts, source push, delete, prune or compaction.
