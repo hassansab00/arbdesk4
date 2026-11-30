@@ -13,7 +13,6 @@ import json
 import os
 
 from wxpredict import common
-from private_archive_read import verify_file
 
 
 def unix(value):
@@ -30,6 +29,7 @@ def read(first, last, kinds=None, prefixes=None, root=None, receipt_kinds=()):
     folder = os.path.join(root, "data/mirror")
     def verify(path):
         if private_root:
+            from private_archive_read import verify_file
             verify_file(path, root=private_root, commit=private_commit)
     try:
         verify(os.path.join(folder, "manifest.json"))
