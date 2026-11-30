@@ -203,7 +203,8 @@ def least_recorded_first(cities, rows):
     return sorted(cities, key=lambda c: min(newest.get((c["city_key"], m), "") for m in MODELS))
 
 
-def read_rows(path=FILE):
+def read_rows(path=None):
+    path = FILE if path is None else path
     if not os.path.exists(path):
         return []
     with gzip.open(path, "rt", newline="") as f:
@@ -225,7 +226,8 @@ def merge(existing, new):
     return out
 
 
-def write_rows(rows, path=FILE):
+def write_rows(rows, path=None):
+    path = FILE if path is None else path
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with gzip.open(tmp, "wt", newline="") as f:
