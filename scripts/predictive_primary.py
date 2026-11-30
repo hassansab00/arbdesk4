@@ -196,7 +196,8 @@ def prepare(markets, bands_by_market, cities, now=None, checkpoints=None, dry_ru
                 payload = {"policy": POLICY, "version": effective_version, "as_of": now.isoformat(),
                            "history_commit": commit, "history_committed_at": committed_at,
                            "model_fit_through": str(meta["fit_last"])[:10],
-                           "band_ids": list(e["band_ids"]), "row": vector, "row_sha256": sha}
+                           "band_ids": list(e["band_ids"]), "row": vector, "row_sha256": sha,
+                           **decision_inputs.history_location()}
                 # Optional research context never changes the frozen weather vector
                 # or the working predictor if its provider snapshot is unavailable.
                 payload['timezone'] = cities[e['city']]['timezone']

@@ -24,6 +24,42 @@ from private_archive_bootstrap import DESTINATION
 DEFAULT_TABLES = ('ingest_log', 'prediction_checkpoints', 'resolution_verdicts')
 
 
+def log_preservation(result):
+    """Keep existing clock receipts truthful: copying is not retirement."""
+    if not (os.environ.get('SUPABASE_URL') and os.environ.get('SUPABASE_SERVICE_KEY')):
+        return
+    from common import log_run
+    tables = result.get('tables', {})
+    rows = sum(t.get('rows_exported', 0) for t in tables.values())
+    log_run('mirror_to_repo', 'ok' if result.get('ok') else 'error', rows,
+            {'mode': 'private_preservation', 'tables': len(tables),
+             'failed': [n for n,t in tables.items() if not t.get('ok')],
+             'live_retirement_allowed': False})
+    obs = tables.get('weather_observations', {})
+    log_run('archive_observations', 'attention' if obs.get('ok') else 'error',
+            obs.get('rows_exported', 0), {'mode': 'private_mirror_only',
+             'reason': 'Private copies preserved; live retirement remains disabled',
+             'live_retirement_allowed': False})
+
+
+def restore_private_verdicts(root):
+    """Run the existing append-only recovery against verified private files."""
+    env = dict(os.environ)
+    env.pop('AD4_PRIVATE_ARCHIVE_TOKEN', None)
+    env.update(AD4_PRIVATE_ARCHIVE_READ_ROOT=str(root),
+               AD4_PRIVATE_ARCHIVE_READ_COMMIT=private.git(root, 'rev-parse', 'HEAD'))
+    try:
+        proc = subprocess.run([sys.executable, str(private.SOURCE_ROOT / 'scripts' / 'restore_verdicts.py')],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+        ok = proc.returncode == 0
+    except subprocess.TimeoutExpired:
+        ok = False
+    if not ok:
+        from common import log_run
+        log_run('restore_verdicts', 'error', 0, {'reason': 'Private archived-verdict restoration failed'})
+    return ok
+
+
 @contextmanager
 def mirror_root(root):
     original = mirror.ROOT, mirror.MIRROR, mirror.MANIFEST
@@ -144,6 +180,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--private-root', required=True)
     parser.add_argument('--tables', default=','.join(DEFAULT_TABLES))
+    parser.add_argument('--restore-verdicts', action='store_true')
     args = parser.parse_args(argv)
     try:
         root = Path(args.private_root).resolve()
@@ -156,9 +193,19 @@ def main(argv=None):
                                  env=env, capture_output=True, timeout=600)
         if process.returncode:
             raise private.SnapshotError('Private clone failed; no export ran')
+        restored = True
+        if args.restore_verdicts:
+            private.validate_destination(root, DESTINATION, token)
+            restored = restore_private_verdicts(root)
         names = sorted(mirror.TABLES) if args.tables == 'all' else args.tables.split(',')
         result = incremental(root, names, token)
+        if args.tables == 'all':
+            log_preservation(result)
+        result['restore_verdicts_ok'] = restored
+        result['ok'] = result['ok'] and restored
     except Exception:
+        if args.tables == 'all':
+            log_preservation({'ok': False})
         print(json.dumps({'ok': False, 'reason': 'Private incremental run failed; inspect private receipts. No retirement ran.',
                           'live_retirement_allowed': False}))
         return 1

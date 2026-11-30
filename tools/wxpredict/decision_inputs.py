@@ -6,6 +6,7 @@ A retry using a newer history vintage cannot masquerade as an on-time call.
 import datetime as dt
 import hashlib
 import json
+import os
 import subprocess
 
 from wxpredict import common, features
@@ -22,9 +23,21 @@ def unix(value):
 
 
 def history_identity():
+    root = os.environ.get('AD4_PRIVATE_TRAINING_ROOT')
+    if root:
+        from private_archive_read import verify_file
+        verify_file(os.path.join(root, 'data/private_training_seed.json'), root=root,
+                    commit=os.environ.get('AD4_PRIVATE_TRAINING_COMMIT', ''))
     out = subprocess.check_output(["git", "show", "-s", "--format=%H%n%ct", "HEAD"],
-                                  cwd=common.ROOT, text=True).splitlines()
+                                  cwd=root or common.ROOT, text=True).splitlines()
     return out[0], int(out[1])
+
+
+def history_location():
+    if os.environ.get('AD4_PRIVATE_TRAINING_ROOT'):
+        from private_archive_read import REPO
+        return {'history_repo': REPO}
+    return {}
 
 
 def pack(served, event, row, commit, committed_at, current=None):
@@ -37,7 +50,8 @@ def pack(served, event, row, commit, committed_at, current=None):
                "target_date": str(served["target_date"]), "checkpoint": served["checkpoint"],
                "decided_at": served["decided_at"], "band_ids": list(event["band_ids"]),
                "history_commit": commit, "history_committed_at": committed_at,
-               "row": vector, "row_sha256": hashlib.sha256(raw.encode()).hexdigest()}
+               "row": vector, "row_sha256": hashlib.sha256(raw.encode()).hexdigest(),
+               **history_location()}
     if current is not None:
         add_current(payload, current)
     return {"key": "|".join((POLICY, served["city_key"], str(served["target_date"]), served["checkpoint"])), "payload": payload}

@@ -69,6 +69,9 @@ env:
 
 jobs:
   daily:
+    env:
+      AD4_PRIVATE_TRAINING_ROOT: /tmp/ad4-daily-training-reader-${{ github.run_id }}-${{ github.run_attempt }}
+      AD4_PRIVATE_TRAINING_COMMIT: unavailable
     if: ${{ inputs.learning_only != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -95,6 +98,13 @@ jobs:
         if: ${{ !cancelled() && inputs.evidence_only != true }}
         timeout-minutes: 40
         run: python scripts/forecast_nightly.py
+
+      - name: Prepare verified private station-learning inputs
+        if: ${{ !cancelled() && inputs.evidence_only != true }}
+        timeout-minutes: 2
+        env:
+          AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_TRAINING_ROOT" --with-training --github-env
 
       # 2. Capture the exact final station evidence named in each market's
       #    saved rules. No estimate or running maximum may cross this gate.
