@@ -76,6 +76,36 @@ def test_full_csv_column_union_preserves_later_fields_and_json_nulls():
     assert json.loads(rows[0]['payload']) == {'missing': None}
 
 
+def test_private_copy_receipts_do_not_claim_retirement_or_hide_table_failure(monkeypatch):
+    import common
+    calls = []
+    monkeypatch.setenv('SUPABASE_URL', 'https://fixture.invalid')
+    monkeypatch.setenv('SUPABASE_SERVICE_KEY', 'fixture')
+    monkeypatch.setattr(common, 'log_run', lambda *a: calls.append(a))
+    capture.log_preservation({'ok': False, 'tables': {
+        'weather_observations': {'ok': True, 'rows_exported': 7},
+        'other': {'ok': False}}})
+    assert [(c[0],c[1]) for c in calls] == [('mirror_to_repo','error'),('archive_observations','attention')]
+    assert calls[1][2] == 7 and calls[1][3]['live_retirement_allowed'] is False
+
+
+def test_verdict_recovery_is_pinned_private_and_does_not_receive_writer_token(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    got = {}
+    monkeypatch.setenv('AD4_PRIVATE_ARCHIVE_TOKEN', 'fixture-writer-credential')
+    monkeypatch.setattr(capture.private, 'git', lambda *a, **k: 'a' * 40)
+    def run(command, **kwargs):
+        got.update(command=command, **kwargs)
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(capture.subprocess, 'run', run)
+    assert capture.restore_private_verdicts(tmp_path)
+    assert got['command'][-1].endswith('/scripts/restore_verdicts.py')
+    assert got['env']['AD4_PRIVATE_ARCHIVE_READ_ROOT'] == str(tmp_path)
+    assert got['env']['AD4_PRIVATE_ARCHIVE_READ_COMMIT'] == 'a' * 40
+    assert 'AD4_PRIVATE_ARCHIVE_TOKEN' not in got['env']
+    assert got['timeout'] == 180
+
+
 def test_receipt_changes_or_unreceipted_manifest_refuse_before_export(tmp_path, monkeypatch):
     root = tmp_path
     p = root / capture.private.RECEIPT
@@ -111,7 +141,8 @@ def test_old_archive_clock_can_never_run_retirement_or_public_export():
     assert '--tables all' in steps[mirror]['run']
     assert mirror < training
     assert "archive_only != 'true'" in steps[training]['if']
-    assert old['jobs']['private_preservation']['timeout-minutes'] == 60
+    assert old['jobs']['private_preservation']['timeout-minutes'] == 50
+    assert '--restore-verdicts' in steps[mirror]['run']
     workflow = (root / '.github/workflows/private_archive_incremental.yml').read_text()
     assert 'group: ad4-private-archive-writer' in workflow
     assert 'contents: read' in workflow

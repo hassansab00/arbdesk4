@@ -47,7 +47,7 @@ permissions:
 jobs:
   private_preservation:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 50
     permissions:
       contents: read
     concurrency:
@@ -72,7 +72,7 @@ jobs:
           python-version: '3.11'
       - run: pip install -r requirements.wxpredict.txt
       - name: Export and verify private mirror without retirement
-        run: PYTHONPATH=scripts python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-incremental" --tables all
+        run: PYTHONPATH=scripts python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-incremental" --tables all --restore-verdicts
       - name: Preserve nightly training and learning outputs privately
         if: ${{ !cancelled() && github.event.inputs.archive_only != 'true' }}
         run: PYTHONPATH=scripts:tools python scripts/private_training.py --private-root "$RUNNER_TEMP/ad4-incremental"
