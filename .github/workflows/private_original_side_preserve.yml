@@ -1,0 +1,74 @@
+name: Private original-side preservation proof
+on:
+  push:
+    branches: ['ops/private-original-side-preserve-20261130']
+permissions:
+  contents: read
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    env:
+      AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tools
+            tests/database
+            sql
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pip install -r requirements.runtime.txt
+      - run: npm ci --prefix tests/database --ignore-scripts
+      - name: Preserve private bundle and prove offline restore
+        run: |
+          PYTHONPATH=scripts python - <<'PY'
+          import datetime as dt, json, os
+          from pathlib import Path
+          import private_archive_snapshot as p
+          import private_archive_read as reader
+          from private_archive_bootstrap import bootstrap, DESTINATION
+          from archive_original_sides import export
+          from archive_files import publish_immutable
+          root=Path(os.environ['RUNNER_TEMP'])/'ad4-original-private'
+          token=os.environ['AD4_PRIVATE_ARCHIVE_TOKEN']
+          bootstrap(root, 'check-only', token=token)
+          destination=p.validate_destination(root, DESTINATION, token)
+          env=p.git_environment(DESTINATION,token)
+          receipt=json.loads((root/p.RECEIPT).read_text())
+          if receipt['destination']['repo']!=DESTINATION or not receipt['destination']['private']:
+              raise RuntimeError('Private receipt destination mismatch')
+          stamp=dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+          relative='data/original_sides/'+stamp+'.json'
+          report=export(root/relative)
+          receipt['files'][relative]=p.file_receipt(root/relative)
+          receipt['private_readers_verified']=False
+          receipt['live_retirement_allowed']=False
+          (root/p.RECEIPT).write_text(json.dumps(receipt,sort_keys=True,indent=2)+'\n')
+          proof='data/reader_proofs/original-side-'+stamp+'.json'
+          publish_immutable(root/proof,(json.dumps(dict(report,live_retirement_allowed=False),sort_keys=True)+'\n').encode())
+          p.validate_destination(root,DESTINATION,token,require_clean=False)
+          p.git(root,'add','--',relative,p.RECEIPT,proof,env=env)
+          p.git(root,'-c','user.name=ArbDesk4 archive','-c','user.email=archive@users.noreply.github.com','commit','-m','Preserve original-side evidence with offline restore proof',env=env)
+          p.git(root,'push','origin','HEAD:refs/heads/'+destination['branch'],env=env)
+          p.git(root,'fetch','--quiet','origin','refs/heads/'+destination['branch'],env=env)
+          commit=p.git(root,'rev-parse','FETCH_HEAD')
+          if commit!=p.git(root,'rev-parse','HEAD') or p.git(root,'diff','--name-only','HEAD','FETCH_HEAD','--',relative,p.RECEIPT,proof):
+              raise RuntimeError('Remote private bundle differs')
+          os.environ.update(AD4_PRIVATE_ARCHIVE_READ_ROOT=str(root),AD4_PRIVATE_ARCHIVE_READ_COMMIT=commit)
+          reader.verify_file(root/relative)
+          print(json.dumps(dict(report,remote_commit=commit,live_retirement_allowed=False),sort_keys=True))
+          PY
