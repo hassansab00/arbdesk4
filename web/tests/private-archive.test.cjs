@@ -1,6 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {createHash}=require('node:crypto'),{gzipSync}=require('node:zlib');
 const lib=require('../.route-test/lib/privateArchive.js');
+const {archiveAssetQuery}=require('../.route-test/lib/privateMirror.js');
 const auth=require('../.route-test/lib/operatorAuth.js');
 const route=require('../.route-test/app/api/private-archive/route.js');
 const commit='a'.repeat(40),token='fixture-private-credential',cookie='b'.repeat(64);
@@ -24,7 +25,25 @@ function fixture(){
   if(data.has(path))return new Response(data.get(path));
   throw new Error('Unexpected fixture request');
  };
- return{fetcher,calls,data,receipt,asset,setPublic(){visible=false;}};
+ const put=(path,text,rows)=>{const bytes=path.endsWith('.gz')?gzipSync(text):Buffer.from(text);data.set(path,bytes);receipt.files[path]=proof(bytes,rows);};
+ const files=(table,items)=>items.map(([name,text,extra])=>{
+  const path='data/mirror/'+table+'/'+name;put(path,text,1);
+  return{file:name,rows:1,sha256:receipt.files[path].sha256,...extra};
+ });
+ const mirrors={tables:{
+  weather_observations:{kind:'append',through:'2026-11-01T00:00:00Z',files:files('weather_observations',[
+   ['weather_observations-start-to-2026-11-01.csv.gz','obs_id,observed_at,value\n1,2026-10-01T10:00:00Z,20\n',{from:null,to:'2026-11-01T00:00:00Z'}]])},
+  cities:{kind:'snapshot',files:files('cities',[
+   ['cities-2026-10-01.csv.gz','city_key,name\namsterdam,Amsterdam\n',{exported_at:'2026-10-01T12:00:00Z'}],
+   ['cities-2026-10-02.csv.gz','city_key,name\namsterdam,Amsterdam updated\n',{}]])},
+  bands:{kind:'closed',files:files('bands',[
+   ['bands-start-to-2026-11-01.csv.gz','band_id,market_id\n1,m1\n',{from:null,to:'2026-11-01'}]])},
+  book_snapshots:{kind:'closed',files:files('book_snapshots',[
+   ['book_snapshots-start-to-2026-11-01.csv.gz','snapshot_id,mirror_resolution_date\n1,2026-10-01\n',{from:null,to:'2026-11-01'}]])}
+ }};
+ const saveMirror=()=>put('data/mirror/manifest.json',JSON.stringify(mirrors),null);
+ saveMirror();
+ return{fetcher,calls,data,receipt,asset,mirrors,saveMirror,put,setPublic(){visible=false;}};
 }
 test('strict CSV retains quoted newlines and refuses truncated or short records',()=>{
  assert.deepEqual(lib.privateCsv('a,b\n1,"two\nlines"\n'),[{a:'1',b:'two\nlines'}]);
@@ -54,4 +73,98 @@ test('verified owner session reads private evidence with no-store headers',async
  auth.serviceClient=()=>({rpc:async()=>({data:'fixture-owner',error:null})});global.fetch=f.fetcher;process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN=token;
  try{const r=await route.GET(new Request('https://desk.example/api/private-archive?'+query(),{headers:{cookie:'ad4-original-side-owner='+cookie}}));assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/private, no-store/);assert.match(r.headers.get('vary'),/Authorization/);assert.equal((await r.json()).returned,1);
  }finally{auth.serviceClient=prior;global.fetch=fetchBefore;if(tokenBefore===undefined)delete process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN;else process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN=tokenBefore;}
+});
+
+const mq=(dataset,asset)=>new URLSearchParams({source:'mirror',dataset,...(asset?{asset}:{})});
+test('private mirror catalog is receipt-verified and separates snapshot occurrences from date windows',async()=>{
+ const f=fixture(),r=await lib.readPrivateArchive(new URLSearchParams('source=mirror'),token,f.fetcher);
+ assert.equal(r.source,'mirror');assert.equal(r.private_commit,commit);
+ assert.equal(Object.keys(r.datasets).length,4);
+ assert.equal(r.datasets['mirror.cities'].rows_archived,2);
+ assert.equal(r.datasets['mirror.cities'].assets[1].snapshot_at,null);
+ assert.equal(r.datasets['mirror.cities'].assets[1].from,'');
+ assert.match(r.datasets['mirror.book_snapshots'].coverage,/does not cover every raw/);
+ assert.equal(r.datasets['mirror.bands'].date_column,null);
+ assert.equal(f.calls.some(([url])=>url.includes('/contents/web/public/archive/index.json')),false);
+ assert.equal(f.calls.some(([url])=>url.includes('.csv.gz')),false);
+});
+test('legacy index remains the default and never requests a private mirror catalog',async()=>{
+ const f=fixture(),r=await lib.readPrivateArchive(new URLSearchParams(),token,f.fetcher);
+ assert.deepEqual(Object.keys(r.datasets),['forecasts']);
+ assert.equal(f.calls.some(([url])=>url.includes('/contents/data/mirror/')),false);
+});
+test('exact-file previews need no date range, preserve snapshot identity and match the browser query',async()=>{
+ let f=fixture();
+ const file=f.mirrors.tables.weather_observations.files[0].file;
+ let r=await lib.readPrivateArchive(archiveAssetQuery('mirror.weather_observations',file),token,f.fetcher);
+ assert.equal(r.returned,1);assert.equal(r.rows[0].value,'20');assert.deepEqual(r.assets_read,[file]);
+ assert.equal(f.calls.filter(([url])=>url.includes('.csv.gz')).length,1);
+ for(const table of ['cities','bands']){
+  f=fixture();const asset=f.mirrors.tables[table].files[0].file;
+  r=await lib.readPrivateArchive(mq('mirror.'+table,asset),token,f.fetcher);
+  assert.equal(r.returned,1);assert.deepEqual(r.assets_read,[asset]);
+ }
+ f=fixture();r=await lib.readPrivateArchive(archiveAssetQuery('forecasts',f.asset.split('/').pop()),token,f.fetcher);
+ assert.equal(r.returned,1);
+});
+test('row-date filters are bounded and snapshots/join-only rows require a single file',async()=>{
+ const f=fixture(),q=mq('mirror.weather_observations');q.set('from','2026-10-01');q.set('to','2026-10-01');
+ assert.equal((await lib.readPrivateArchive(q,token,f.fetcher)).matched,1);
+ q.set('from','2026-10-02');q.set('to','2026-10-02');
+ assert.equal((await lib.readPrivateArchive(q,token,f.fetcher)).matched,0);
+ for(const table of ['cities','bands']){
+  const p=mq('mirror.'+table);p.set('from','2026-10-01');p.set('to','2026-10-02');
+  await assert.rejects(lib.readPrivateArchive(p,token,f.fetcher),/Choose a private mirror file/);
+ }
+ for(const [from,to] of [['2026-01-01','2026-11-30'],['2026-02-30','2026-03-01'],['2026-10-02','2026-10-01']]){
+  q.set('from',from);q.set('to',to);await assert.rejects(lib.readPrivateArchive(q,token,f.fetcher),/at most 32 dates/);
+ }
+});
+test('mirror manifest, file registrations, payload bytes and row counts must agree',async()=>{
+ const path='data/mirror/manifest.json',table='weather_observations';
+ let f=fixture();f.data.set(path,Buffer.from('{}'));await assert.rejects(lib.readPrivateArchive(new URLSearchParams('source=mirror'),token,f.fetcher),/committed receipt/);
+ f=fixture();let a=f.mirrors.tables[table].files[0];a.sha256='0'.repeat(64);f.saveMirror();
+ await assert.rejects(lib.readPrivateArchive(mq('mirror.'+table,a.file),token,f.fetcher),/committed receipt/);
+ f=fixture();a=f.mirrors.tables[table].files[0];f.data.set('data/mirror/'+table+'/'+a.file,Buffer.from('corrupt'));
+ await assert.rejects(lib.readPrivateArchive(mq('mirror.'+table,a.file),token,f.fetcher),/committed receipt/);
+ f=fixture();a=f.mirrors.tables[table].files[0];a.rows=2;f.receipt.files['data/mirror/'+table+'/'+a.file].rows=2;f.saveMirror();
+ await assert.rejects(lib.readPrivateArchive(mq('mirror.'+table,a.file),token,f.fetcher),/row count/);
+ f=fixture();a=f.mirrors.tables[table].files[0];f.mirrors.tables[table].files.push({...a});f.saveMirror();
+ await assert.rejects(lib.readPrivateArchive(new URLSearchParams('source=mirror'),token,f.fetcher),/repeated/);
+});
+test('unknown tables, namespace traversal and mismatched source cannot expose files',async()=>{
+ const f=fixture();
+ f.mirrors.tables.original_side_sessions={kind:'snapshot',files:[{file:'private.csv.gz'}]};f.saveMirror();
+ const r=await lib.readPrivateArchive(new URLSearchParams('source=mirror'),token,f.fetcher);
+ assert.equal(r.datasets['mirror.original_side_sessions'],undefined);
+ for(const dataset of ['mirror.original_side_sessions','mirror.__proto__','mirror.weather_observations/../../settings','forecasts']){
+  await assert.rejects(lib.readPrivateArchive(mq(dataset,'unexpected.csv.gz'),token,f.fetcher),/Unknown private/);
+ }
+ await assert.rejects(lib.readPrivateArchive(mq('mirror.weather_observations','../unexpected.csv.gz'),token,f.fetcher),/not registered/);
+});
+test('registered download links include the dataset path and pinned commit, never the credential',async()=>{
+ for(const dataset of ['forecasts','mirror.cities']){
+  const f=fixture(),asset=dataset==='forecasts'?f.asset.split('/').pop():f.mirrors.tables.cities.files[0].file;
+  const q=archiveAssetQuery(dataset,asset,true),r=await lib.readPrivateArchive(q,token,f.fetcher);
+  assert.equal(r.download,'https://github.com/'+lib.PRIVATE_ARCHIVE_REPO+'/raw/'+commit+'/'+(dataset==='forecasts'?'data/archive/forecasts/':'data/mirror/cities/')+asset);
+  assert.equal(r.private_commit,commit);assert.match(r.sha256,/^[a-f0-9]{64}$/);
+  assert.equal(JSON.stringify(r).includes(token),false);
+  assert.equal(f.calls.some(([url])=>url.includes('.csv.gz')),false);
+ }
+ const f=fixture();delete f.receipt.files[f.asset];
+ await assert.rejects(lib.readPrivateArchive(archiveAssetQuery('forecasts',f.asset.split('/').pop(),true),token,f.fetcher),/committed receipt/);
+});
+test('preview size and paging limits refuse without fetching oversized file content',async()=>{
+ const f=fixture(),a=f.mirrors.tables.weather_observations.files[0];
+ f.receipt.files['data/mirror/weather_observations/'+a.file].bytes=17*1024*1024;
+ await assert.rejects(lib.readPrivateArchive(mq('mirror.weather_observations',a.file),token,f.fetcher),/complete-file/);
+ assert.equal(f.calls.some(([url])=>url.includes('.csv.gz')),false);
+ const q=mq('mirror.cities',f.mirrors.tables.cities.files[0].file);q.set('limit','5001');
+ await assert.rejects(lib.readPrivateArchive(q,token,f.fetcher),/Invalid private archive page/);
+});
+test('mirror requests keep the strict owner gate before any repository access',async()=>{
+ const prior=auth.serviceClient,fetchBefore=global.fetch;
+ auth.serviceClient=()=>null;global.fetch=async()=>{throw new Error('GitHub must not be called');};
+ try{const r=await route.GET(new Request('https://desk.example/api/private-archive?source=mirror'));assert.equal(r.status,401);assert.match(r.headers.get('cache-control'),/private, no-store/);}
+ finally{auth.serviceClient=prior;global.fetch=fetchBefore;}
 });
