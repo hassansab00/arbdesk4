@@ -90,16 +90,32 @@ jobs:
         timeout-minutes: 1
         run: python -c "import datetime,os; open(os.environ['GITHUB_ENV'],'a').write('AD4_CYCLE_STARTED_AT='+datetime.datetime.now(datetime.timezone.utc).isoformat()+'\n')"
 
-      # Manual recovery uses the nightly entry point and its prior-night
-      # anchors. Normal clock dispatches keep their existing work/cadence.
+      # Opt-in outage recovery restores the observations and every fitted
+      # station prerequisite in order. Normal clock runs keep their cadence.
+      - name: Recover recent station observations
+        id: recovery_observations
+        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' && github.event.inputs.dry_run != 'true' }}
+        timeout-minutes: 5
+        run: python scripts/ingest_observations.py 3
+      - name: Refresh recovered station feature cache
+        id: recovery_cache
+        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' && steps.recovery_observations.outcome == 'success' }}
+        timeout-minutes: 3
+        run: python -c "from common import refresh_feature_cache; refresh_feature_cache(days=5)"
+      - name: Refit station source corrections and widths
+        id: recovery_corrections
+        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' && steps.recovery_cache.outcome == 'success' }}
+        timeout-minutes: 5
+        run: python scripts/station_correction.py
       - name: Refresh station learning and city calibration
-        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' }}
+        id: recovery_mos
+        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' && steps.recovery_corrections.outcome == 'success' }}
         timeout-minutes: 5
         run: python scripts/station_mos.py
 
       # Refresh forward weather only; nightly learning and its step limits stay nightly.
       - name: Refresh early weather inputs with the existing fitted parameters
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event.inputs.refit_station_model != 'true' || steps.recovery_mos.outcome == 'success') }}
         timeout-minutes: 5
         run: python scripts/refresh_station_forecasts.py ${{ github.event.inputs.dry_run == 'true' && '--dry-run' || '' }}
 
