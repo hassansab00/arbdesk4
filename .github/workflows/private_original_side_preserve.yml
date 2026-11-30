@@ -24,6 +24,7 @@ jobs:
             tools
             tests/database
             sql
+            supabase/migrations
           sparse-checkout-cone-mode: true
       - uses: actions/setup-python@v5
         with:
