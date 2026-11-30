@@ -1,0 +1,115 @@
+"""Read-only bounded private checkout for the live weather capture reader.
+
+No source-data writes, exports, pushes or retention operations. Credentials
+remain in process environment; Git diagnostics are never echoed.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+import requests
+import private_archive_read as reader
+from private_archive_snapshot import git, git_environment, SnapshotError, SOURCE_ROOT
+
+METADATA = [reader.RECEIPT, reader.INDEX, 'data/mirror/manifest.json']
+
+
+def unix(value):
+    return dt.datetime.fromisoformat(str(value).replace('Z', '+00:00')).timestamp()
+
+
+def select_paths(root, commit, first, last):
+    reader.verify_file(root / METADATA[2], root=root, commit=commit)
+    state = json.loads((root / METADATA[2]).read_text())['tables']['live_capture']
+    if unix(state['through']) < last:
+        raise ValueError('Private capture mirror has not reached the required boundary')
+    paths = []
+    for item in state['files']:
+        if item.get('from') and unix(item['from']) >= last or unix(item['to']) <= first:
+            continue
+        name = item['file']
+        if not re.fullmatch(r'[A-Za-z0-9_.-]+\.csv\.gz', name):
+            raise ValueError('Invalid private capture filename')
+        paths.append('data/mirror/live_capture/' + name)
+    return sorted(set(paths))
+
+
+def prepare(root, token, now=None):
+    root = Path(root).resolve()
+    source = SOURCE_ROOT.resolve()
+    if not token:
+        raise ValueError('Private archive runtime credential is required')
+    if root.exists() or root.is_relative_to(source) or source.is_relative_to(root):
+        raise ValueError('Use a new private directory outside source')
+    # Unlike the writer preflight, this path requires only Contents read.
+    response = requests.get('https://api.github.com/repos/' + reader.REPO,
+        headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json'},
+        timeout=20, allow_redirects=False)
+    if response.status_code != 200:
+        raise ValueError('Private capture repository is unavailable')
+    meta = response.json()
+    if meta.get('full_name') != reader.REPO or meta.get('private') is not True or meta.get('visibility') != 'private':
+        raise ValueError('Private capture destination identity failed')
+    branch = meta.get('default_branch')
+    if not isinstance(branch, str) or not branch:
+        raise ValueError('Private capture branch is missing')
+    env = git_environment(reader.REPO, token)
+    root.mkdir(parents=True, mode=0o700)
+    git(root, 'init', '--quiet', env=env)
+    git(root, 'remote', 'add', 'origin', 'https://github.com/' + reader.REPO + '.git', env=env)
+    git(root, 'check-ref-format', '--branch', branch, env=env)
+    git(root, 'config', 'remote.origin.promisor', 'true', env=env)
+    git(root, 'config', 'remote.origin.partialclonefilter', 'blob:none', env=env)
+    git(root, 'fetch', '--quiet', '--depth=1', '--filter=blob:none', 'origin', 'refs/heads/' + branch, env=env)
+    git(root, 'sparse-checkout', 'set', '--no-cone', *['/' + p for p in METADATA], env=env)
+    git(root, 'checkout', '--quiet', '--detach', 'FETCH_HEAD', env=env)
+    commit = git(root, 'rev-parse', 'HEAD', env=env)
+    now = now or dt.datetime.now(dt.timezone.utc)
+    # 40h input history plus 6h shadow retry; 72h includes setup/UTC rollover.
+    first = (now - dt.timedelta(hours=72)).timestamp()
+    last = (now.replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(days=1)).timestamp()
+    paths = select_paths(root, commit, first, last)
+    git(root, 'sparse-checkout', 'set', '--no-cone', *['/' + p for p in [*METADATA, *paths]], env=env)
+    for path in paths:
+        reader.verify_file(root / path, root=root, commit=commit)
+    # Parse/count exactly the rows the serving reader will see, before opt-in.
+    from wxpredict import capture_history
+    previous = {k: os.environ.get(k) for k in ('AD4_PRIVATE_CAPTURE_ROOT', 'AD4_PRIVATE_CAPTURE_COMMIT')}
+    try:
+        os.environ.update(AD4_PRIVATE_CAPTURE_ROOT=str(root), AD4_PRIVATE_CAPTURE_COMMIT=commit)
+        rows = capture_history.read(first, last)
+    finally:
+        for k, v in previous.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    return {'root': str(root), 'commit': commit, 'files': len(paths), 'rows': len(rows)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--private-root', required=True)
+    parser.add_argument('--github-env', action='store_true')
+    args = parser.parse_args()
+    try:
+        result = prepare(args.private_root, os.environ.get('AD4_PRIVATE_ARCHIVE_TOKEN', ''))
+        if args.github_env:
+            if any('\n' in result[k] or '\r' in result[k] for k in ('root', 'commit')):
+                raise ValueError('Invalid environment path')
+            with open(os.environ['GITHUB_ENV'], 'a') as fh:
+                fh.write('AD4_PRIVATE_CAPTURE_ROOT=' + result['root'] + '\nAD4_PRIVATE_CAPTURE_COMMIT=' + result['commit'] + '\n')
+        # Internal object identifiers and row payloads stay out of public logs.
+        print(json.dumps({'ok': True, 'files_verified': result['files'], 'rows_checked': result['rows']}))
+        return 0
+    except (SnapshotError, reader.PrivateArchiveUnavailable, ValueError, KeyError, OSError, requests.RequestException, subprocess.SubprocessError):
+        print(json.dumps({'ok': False, 'reason': 'Private capture preparation refused; no reader switch or retention change'}))
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -49,6 +49,9 @@ env:
 
 jobs:
   tick:
+    env:
+      AD4_PRIVATE_CAPTURE_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
+      AD4_PRIVATE_CAPTURE_COMMIT: unavailable
     runs-on: ubuntu-latest
     # 5 minutes from 9 Oct (was 3). The longest this job can honestly run:
     # the deadline below (110 s, starting 2-4 s in), then the NWS steps, which
@@ -108,6 +111,15 @@ jobs:
           key: tick-primary-venv-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('requirements.wxpredict.txt') }}
       - if: steps.venv.outputs.cache-hit != 'true'
         run: python -m venv .venv && .venv/bin/pip install -q -r requirements.wxpredict.txt
+      # Dedicated capture settings never switch other archive consumers.
+      # A failed preparation remains an explicit private-reader refusal.
+      - name: Prepare verified private weather captures
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        env:
+          AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+        run: PYTHONPATH=scripts:tools .venv/bin/python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env
+
       - name: Trade prints, started beside the other steps (replaces n8n P0.4)
         # IN THE BACKGROUND, NOT LAST (28 Sep). Run last, the trade prints got
         # only what the other steps left before TICK_DEADLINE, and on 28 Sep

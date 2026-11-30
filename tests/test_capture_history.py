@@ -4,8 +4,10 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import pathlib
 import sys
+import subprocess
 
 import pytest
 
@@ -63,3 +65,92 @@ def test_the_verified_count_must_match(tmp_path):
     manifest.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="row count"):
         history.read(first, last, root=tmp_path)
+
+
+def private_fixture(tmp_path, monkeypatch):
+    import private_archive_read as reader
+    root = tmp_path / 'private'
+    root.mkdir()
+    first, last, rows, file, manifest = fixture(root)
+    index = root / reader.INDEX
+    index.parent.mkdir(parents=True)
+    index.write_text('{}')
+    files = {}
+    for path in (file, manifest, index):
+        blob = path.read_bytes()
+        files[path.relative_to(root).as_posix()] = {'sha256': hashlib.sha256(blob).hexdigest(), 'bytes': len(blob)}
+    (root / reader.RECEIPT).write_text(json.dumps({'destination': {'repo': reader.REPO, 'private': True}, 'files': files}))
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
+    git('init', '-q', '-b', 'main')
+    git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.test')
+    git('remote', 'add', 'origin', 'https://github.com/' + reader.REPO + '.git')
+    git('add', '.'); git('commit', '-qm', 'Private capture fixture')
+    commit = git('rev-parse', 'HEAD')
+    monkeypatch.setenv('AD4_PRIVATE_CAPTURE_ROOT', str(root))
+    monkeypatch.setenv('AD4_PRIVATE_CAPTURE_COMMIT', commit)
+    return root, commit, first, last, rows, file, manifest
+
+
+def test_private_capture_parity_and_no_global_reader_switch(tmp_path, monkeypatch):
+    root, commit, first, last, rows, _, _ = private_fixture(tmp_path, monkeypatch)
+    import private_capture_prepare as prep
+    assert prep.select_paths(root, commit, first, last) == ['data/mirror/live_capture/part.csv.gz']
+    assert history.read(first, last, root=tmp_path / 'stale-public') == rows
+    assert history.read(first, last, kinds=['hourly'], prefixes=['london|']) == [rows[0]]
+    assert not os.environ.get('AD4_PRIVATE_ARCHIVE_READ_ROOT')
+
+
+@pytest.mark.parametrize('target', ['payload', 'manifest', 'commit', 'receipt'])
+def test_private_capture_refuses_tampering_without_public_fallback(tmp_path, monkeypatch, target):
+    import private_archive_read as reader
+    root, _, first, last, _, file, manifest = private_fixture(tmp_path, monkeypatch)
+    if target == 'payload':
+        file.write_bytes(file.read_bytes() + b'tampered')
+    elif target == 'manifest':
+        manifest.write_text('{}')
+    elif target == 'receipt':
+        (root / reader.RECEIPT).write_text('{}')
+    else:
+        monkeypatch.setenv('AD4_PRIVATE_CAPTURE_COMMIT', '0' * 40)
+    with pytest.raises(reader.PrivateArchiveUnavailable):
+        history.read(first, last, root=tmp_path / 'public')
+
+
+def test_prepare_fetches_only_metadata_and_selected_files_and_restores_environment(tmp_path, monkeypatch):
+    import datetime as dt
+    from types import SimpleNamespace
+    import private_capture_prepare as prep
+    root, _, _, _, _, _, _ = private_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(prep.requests, 'get', lambda *a, **k: SimpleNamespace(status_code=200, json=lambda: {
+        'full_name': prep.reader.REPO, 'private': True, 'visibility': 'private', 'default_branch': 'main'}))
+    original = prep.git
+    commands = []
+    def local_git(dest, *args, **kwargs):
+        commands.append(args)
+        if args[0] == 'fetch':
+            return original(dest, 'fetch', '--quiet', str(root), 'main', **kwargs)
+        return original(dest, *args, **kwargs)
+    monkeypatch.setattr(prep, 'git', local_git)
+    before = {k: os.environ.get(k) for k in ('AD4_PRIVATE_CAPTURE_ROOT', 'AD4_PRIVATE_CAPTURE_COMMIT')}
+    result = prep.prepare(tmp_path / 'checkout', 'fixture-credential', dt.datetime(2026, 10, 15, 12, tzinfo=dt.timezone.utc))
+    assert result['files'] == 1 and result['rows'] == 3
+    assert {k: os.environ.get(k) for k in before} == before
+    assert not any(c[0] in ('push', 'commit') for c in commands)
+    assert not any('fixture-credential' in str(c) for c in commands)
+
+
+def test_production_capture_mount_fails_closed_without_changing_other_readers():
+    import yaml
+    for name in ('pipeline_intraday.yml', 'tick.yml'):
+        doc = yaml.safe_load((ROOT / '.github/workflows' / name).read_text())
+        job = next(iter(doc['jobs'].values()))
+        assert job['env']['AD4_PRIVATE_CAPTURE_COMMIT'] == 'unavailable'
+        assert 'runner.' not in job['env']['AD4_PRIVATE_CAPTURE_ROOT']
+        assert 'AD4_PRIVATE_ARCHIVE_READ_ROOT' not in job['env']
+        steps = job['steps']
+        i = next(i for i,s in enumerate(steps) if s.get('name') == 'Prepare verified private weather captures')
+        assert '--github-env' in steps[i]['run']
+        assert steps[i]['timeout-minutes'] == 2
+        assert not steps[i].get('continue-on-error')
+        assert i < next(j for j,s in enumerate(steps) if 'scripts/tick.py' in s.get('run','') or 'scripts/probability_engine.py' in s.get('run',''))
