@@ -1,0 +1,40 @@
+name: Private archive clock proof
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ops/private-archive-clock-proof-20261130']
+permissions:
+  contents: read
+concurrency:
+  group: private-archive-clock-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    env:
+      AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      PYTHONPATH: scripts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.runtime.txt
+      - name: Preserve privately and verify the append-only verdict recovery
+        run: |
+          python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-clock-proof" --tables all --restore-verdicts > "$RUNNER_TEMP/private-clock-proof.json"
+          python - <<'PY'
+          import json,os
+          p=json.load(open(os.path.join(os.environ["RUNNER_TEMP"],"private-clock-proof.json")))
+          assert p["ok"] and p["restore_verdicts_ok"] and p["live_retirement_allowed"] is False
+          print(json.dumps({"ok":True,"tables_checked":len(p["tables"]),"restore_verdicts_ok":p["restore_verdicts_ok"],"live_retirement_allowed":False}))
+          PY
