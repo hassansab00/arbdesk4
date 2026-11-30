@@ -1,0 +1,39 @@
+name: Private nightly training proof
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ops/private-nightly-training-proof-20261130']
+permissions:
+  contents: read
+concurrency:
+  group: private-nightly-training-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    env:
+      AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      PYTHONPATH: scripts:tools
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tools
+            data/training
+            data/models/wxrd
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.wxpredict.txt
+      - name: Prepare latest private checkout and city mirror
+        run: python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-training-proof" --tables cities > "$RUNNER_TEMP/private-mirror-proof.json"
+      - name: Preserve and read back every nightly training stage
+        run: python scripts/private_training.py --private-root "$RUNNER_TEMP/ad4-training-proof"
