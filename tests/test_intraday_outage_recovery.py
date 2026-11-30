@@ -24,3 +24,23 @@ def test_recovery_is_opt_in_and_runs_the_real_ingest_then_cache_then_full_fit():
     assert "refit_station_model != 'true'" in refresh['if']
     assert "steps.recovery_mos.outcome == 'success'" in refresh['if']
     assert not any('delete ' in s.get('run', '').lower() or 'prune' in s.get('run', '') for s in named.values())
+
+
+def test_provenance_does_not_advertise_a_disabled_writer(tmp_path, monkeypatch):
+    import tools.gen_provenance as gen
+    folder = tmp_path / '.github/workflows'
+    folder.mkdir(parents=True)
+    (folder / 'preserve.yml').write_text('''name: Preserve
+on:
+  workflow_dispatch: {}
+jobs:
+  private:
+    steps:
+      - run: python scripts/private_archive_incremental.py
+  legacy:
+    if: ${{ false }}
+    steps:
+      - run: python scripts/station_mos.py
+''')
+    monkeypatch.setattr(gen, 'ROOT', str(tmp_path))
+    assert gen._yaml_workflows()['preserve.yml']['scripts'] == ['private_archive_incremental']
