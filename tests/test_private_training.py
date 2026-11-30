@@ -206,6 +206,7 @@ def test_private_training_reader_retains_values_and_names_its_actual_history(wor
     paths = training.seed(private, source); training.publish(private, 'fixture', paths)
     sys.path.insert(0, str(training.archive.SOURCE_ROOT / 'tools'))
     from wxpredict import common, decision_inputs
+    import honest_record
     commit = git(private, 'rev-parse', 'HEAD')
     monkeypatch.setenv('AD4_PRIVATE_TRAINING_ROOT', str(private))
     monkeypatch.setenv('AD4_PRIVATE_TRAINING_COMMIT', commit)
@@ -213,6 +214,9 @@ def test_private_training_reader_retains_values_and_names_its_actual_history(wor
     common.use_root(str(private))
     try:
         assert list(common.read_csv(private / training.REQUIRED[0])) == [{'key':'original','value':'1'}]
+        assert honest_record.read_rows(private / training.REQUIRED[0]) == [['original','1']]
+        with pytest.raises(ValueError, match='cannot write'):
+            honest_record.write_rows(str(private / training.REQUIRED[0]), ['key','value'], [])
         assert decision_inputs.history_identity()[0] == commit
         assert decision_inputs.history_location() == {'history_repo': reader.REPO}
         with pytest.raises(reader.PrivateArchiveUnavailable):
@@ -257,3 +261,17 @@ def test_public_source_data_changes_are_rejected(monkeypatch):
     monkeypatch.setattr(training.archive, 'git', lambda *a, **k: ' M data/training/ensembles/ensemble_daily.csv.gz')
     with pytest.raises(training.archive.SnapshotError, match='public source'):
         training.assert_source_clean()
+
+
+def test_daily_station_learning_prepares_private_inputs_after_ingest_before_learning():
+    import yaml
+    doc = yaml.safe_load((training.archive.SOURCE_ROOT / '.github/workflows/pipeline_daily.yml').read_text())
+    job = doc['jobs']['daily']
+    assert job['env']['AD4_PRIVATE_TRAINING_COMMIT'] == 'unavailable'
+    steps = job['steps']
+    prep = next(i for i,s in enumerate(steps) if s.get('name') == 'Prepare verified private station-learning inputs')
+    ingest = next(i for i,s in enumerate(steps) if 'scripts/forecast_nightly.py' in s.get('run',''))
+    learning = next(i for i,s in enumerate(steps) if 'scripts/strategy_learn.py' in s.get('run',''))
+    assert ingest < prep < learning
+    assert '--with-training' in steps[prep]['run']
+    assert "evidence_only != true" in steps[prep]['if']

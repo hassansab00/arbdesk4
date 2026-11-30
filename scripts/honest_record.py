@@ -123,7 +123,7 @@ _deadline = None                # time.monotonic() value, or None: no deadline
 _forward_not_before = {}
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-DIR = os.path.join(ROOT, "data", "training", "previous_runs")
+DIR = os.path.join(os.environ.get('AD4_PRIVATE_TRAINING_ROOT') or ROOT, "data", "training", "previous_runs")
 BEST_MATCH_FILE = os.path.join(DIR, "best_match_daily.csv.gz")
 MODELS_FILE = os.path.join(DIR, "models_daily.csv.gz")
 HOURLY_FILE = os.path.join(DIR, "best_match_hourly_day1_utc.csv.gz")
@@ -434,6 +434,10 @@ def forward_rows(cities, fetched_at=None, rounds=None):
 # the files
 # ---------------------------------------------------------------------------
 def read_rows(path):
+    private = os.environ.get('AD4_PRIVATE_TRAINING_ROOT')
+    if private:
+        from private_archive_read import verify_file
+        verify_file(path, root=private, commit=os.environ.get('AD4_PRIVATE_TRAINING_COMMIT', ''))
     if not os.path.exists(path):
         return []
     with gzip.open(path, "rt", newline="") as f:
@@ -443,6 +447,8 @@ def read_rows(path):
 
 
 def write_rows(path, header, rows):
+    if os.environ.get('AD4_PRIVATE_TRAINING_ROOT'):
+        raise ValueError('A pinned private training reader cannot write its snapshot')
     tmp = path + ".tmp"
     with gzip.open(tmp, "wt", newline="") as f:
         w = csv.writer(f)
