@@ -96,7 +96,7 @@ function ArchiveSource({mirror}:{mirror:boolean}){
     "Preserved files read from a verified private commit. Snapshot totals include repeated records across versions. Preservation does not remove live database rows.":
     "Preserved history files. Preview one file or request its complete download link."}</p>
    {idx.private_commit&&<p className="text-xs text-muted">Verified commit: <code>{idx.private_commit.slice(0,12)}</code></p>}
-   {idx.can_fetch_rows===false&&<p className="text-xs text-warn">Files are listed, but this deployment cannot fetch their rows.</p>}
+   {idx.can_fetch_rows===false&&<p className="text-xs text-warn">Files are listed, but this deployment cannot fetch their rows. They are not deleted by a read failure.</p>}
    {!datasets.length&&<p className="text-xs text-muted">No files are listed in this index.</p>}
   </div>
   {datasets.map(([name,d])=><div key={name} className={card}>
