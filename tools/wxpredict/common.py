@@ -38,7 +38,7 @@ def use_root(root):
     CITIES_GLOB = os.path.join(root, "data", "mirror", "cities", "cities-*.csv.gz")
 
 
-use_root(ROOT)
+use_root(os.environ.get('AD4_PRIVATE_TRAINING_ROOT') or ROOT)
 
 UTC = dt.timezone.utc
 
@@ -110,6 +110,10 @@ def note(path):
 
 
 def read_csv(path):
+    private = os.environ.get('AD4_PRIVATE_TRAINING_ROOT')
+    if private:
+        from private_archive_read import verify_file
+        verify_file(path, root=private, commit=os.environ.get('AD4_PRIVATE_TRAINING_COMMIT', ''))
     if READ is None:
         with gzip.open(path, "rt", newline="") as f:
             yield from csv.DictReader(f)

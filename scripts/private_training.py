@@ -40,6 +40,12 @@ def allowed(path):
     return any(path.startswith(p + '/') for p in OUTPUTS)
 
 
+def training_receipt(path):
+    if path.suffix == '.json':
+        json.loads(path.read_text())
+    return archive.file_receipt(path)
+
+
 def seed(root, source=archive.SOURCE_ROOT):
     """First seed uses committed blobs, never untracked/working-tree bytes."""
     root, source = outside_source(root, source), Path(source).resolve()
@@ -77,7 +83,7 @@ def seed(root, source=archive.SOURCE_ROOT):
         dest.parent.mkdir(parents=True, exist_ok=True)
         with dest.open('xb') as fh:
             fh.write(raw.stdout)
-        archive.file_receipt(dest)
+        training_receipt(dest)
     (root / SEED).write_text(json.dumps({'schema': 1, 'repo': 'hassansab00/arbdesk4',
         'commit': source_commit, 'source_blobs': blobs}, sort_keys=True) + '\n')
     return [*blobs, SEED]
@@ -94,7 +100,7 @@ def changed_paths(root):
     return sorted(set(changed))
 
 
-def publish(root, token, paths):
+def publish(root, token, paths, stage='seed', exit_ok=True):
     """A verified current remote head is required for every publication."""
     destination = archive.validate_destination(root, reader.REPO, token, require_clean=False)
     env = archive.git_environment(reader.REPO, token)
@@ -108,9 +114,11 @@ def publish(root, token, paths):
     # Receipt must still be the committed receipt until all outputs validate.
     receipt = checked_inventory(root)
     for relative in paths:
-        receipt['files'][relative] = archive.file_receipt(archive.checked_path(root, relative))
+        receipt['files'][relative] = training_receipt(archive.checked_path(root, relative))
     receipt.update(private_readers_verified=False, live_retirement_allowed=False,
-                   training_updated_at=dt.datetime.now(dt.timezone.utc).isoformat())
+                   training_updated_at=dt.datetime.now(dt.timezone.utc).isoformat(),
+                   training_source_commit=archive.git(archive.SOURCE_ROOT, 'rev-parse', 'HEAD'),
+                   training_last_stage=stage, training_stage_exit_ok=exit_ok)
     (root / archive.RECEIPT).write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
     archive.git(root, 'add', '--', *paths, archive.RECEIPT, env=env)
     archive.git(root, '-c', 'user.name=ArbDesk4 archive', '-c',
@@ -150,7 +158,10 @@ def run_stage(name, root):
         return fetch_obs.main(['update'])
     if name == 'markets':
         from wxpredict import market_update
-        return market_update.main([])
+        # Its CLI deliberately calls main() without sys.exit: the return
+        # value is a report dictionary, not a process exit code.
+        market_update.main([])
+        return 0
     if name == 'audit':
         from wxpredict import forward_audit
         return forward_audit.main(['--out', str(root / 'data/eval/wxpredict/forward' /
@@ -163,6 +174,7 @@ def run_stage(name, root):
 
 def train(root, token, names):
     root = outside_source(root)
+    assert_source_clean()
     archive.validate_destination(root, reader.REPO, token)
     added = seed(root)
     if added:
@@ -176,11 +188,18 @@ def train(root, token, names):
             ok = proc.returncode == 0
         except subprocess.TimeoutExpired:
             ok = False
+        assert_source_clean()
         # A publication failure stops, rather than running on unverified data.
-        files = publish(root, token, changed_paths(root))
+        files = publish(root, token, changed_paths(root), stage=name, exit_ok=ok)
         results[name] = {'ok': ok, 'files_preserved': files}
     return {'ok': all(r['ok'] for r in results.values()), 'stages': results,
             'live_retirement_allowed': False}
+
+
+def assert_source_clean():
+    if archive.git(archive.SOURCE_ROOT, 'status', '--porcelain', '--untracked-files=all',
+                   '--', *OUTPUTS):
+        raise archive.SnapshotError('Training producer changed public source data')
 
 
 def main():
