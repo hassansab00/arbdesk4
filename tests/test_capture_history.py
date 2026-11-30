@@ -146,6 +146,7 @@ def test_production_capture_mount_fails_closed_without_changing_other_readers():
         doc = yaml.safe_load((ROOT / '.github/workflows' / name).read_text())
         job = next(iter(doc['jobs'].values()))
         assert job['env']['AD4_PRIVATE_CAPTURE_COMMIT'] == 'unavailable'
+        assert 'runner.' not in job['env']['AD4_PRIVATE_CAPTURE_ROOT']
         assert 'AD4_PRIVATE_ARCHIVE_READ_ROOT' not in job['env']
         steps = job['steps']
         i = next(i for i,s in enumerate(steps) if s.get('name') == 'Prepare verified private weather captures')

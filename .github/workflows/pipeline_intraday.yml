@@ -78,7 +78,7 @@ env:
 jobs:
   intraday:
     env:
-      AD4_PRIVATE_CAPTURE_ROOT: ${{ runner.temp }}/ad4-capture-reader
+      AD4_PRIVATE_CAPTURE_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
       AD4_PRIVATE_CAPTURE_COMMIT: unavailable
     runs-on: ubuntu-latest
     timeout-minutes: 30
