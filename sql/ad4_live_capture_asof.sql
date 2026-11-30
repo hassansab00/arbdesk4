@@ -28,28 +28,30 @@ begin
   end if;
   with scoped as materialized (
     select c.capture_id,c.kind,c.key,
+      min(c.capture_id) over(partition by c.kind,c.key) as first_capture_id,
       case when p_current_receipts and c.kind in ('hourly0','models0')
            then greatest(c.captured_at,c.written_at) else c.captured_at end as available
     from public.live_capture c
     where c.captured_at>=p_first and c.captured_at<=p_until
       and c.kind in ('report','hourly','hourly2','models1','models2','hourly0','models0','awc_metar')
       and (not p_current_receipts or c.kind not in ('hourly0','models0') or c.written_at is not null)
-      and exists(select 1 from unnest(p_prefixes) p where starts_with(c.key,p))
-  ), first_seen as (
-    select kind,key,min(capture_id) as first_capture_id from scoped group by kind,key
+      and c.key ^@ any(p_prefixes)
   ), winners as (
-    select distinct w.capture_id
+    select distinct w.capture_id,w.first_capture_id
     from unnest(p_times) t
     cross join lateral (
-      select distinct on (s.kind,s.key) s.capture_id
+      select distinct on (s.kind,s.key) s.capture_id,s.first_capture_id
       from scoped s where s.available<=t
       order by s.kind,s.key,s.available desc,s.capture_id desc
     ) w
+  ), page_ids as materialized (
+    -- Bound the IDs before fetching any JSON payload. Superseded and later
+    -- pages still participate in winner/first-receipt identity above.
+    select * from winners where capture_id>p_after_id
+    order by capture_id limit p_limit+1
   ), page as materialized (
-    select c.capture_id,c.kind,c.key,c.captured_at,c.written_at,c.payload,f.first_capture_id
-    from public.live_capture c join winners w using(capture_id)
-    join first_seen f on f.kind=c.kind and f.key=c.key
-    where c.capture_id>p_after_id order by c.capture_id limit p_limit+1
+    select c.capture_id,c.kind,c.key,c.captured_at,c.written_at,c.payload,w.first_capture_id
+    from page_ids w join public.live_capture c using(capture_id)
   ), visible as (
     select * from page order by capture_id limit p_limit
   )
