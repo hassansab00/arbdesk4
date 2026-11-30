@@ -115,3 +115,41 @@ def test_private_capture_refuses_tampering_without_public_fallback(tmp_path, mon
         monkeypatch.setenv('AD4_PRIVATE_CAPTURE_COMMIT', '0' * 40)
     with pytest.raises(reader.PrivateArchiveUnavailable):
         history.read(first, last, root=tmp_path / 'public')
+
+
+def test_prepare_fetches_only_metadata_and_selected_files_and_restores_environment(tmp_path, monkeypatch):
+    import datetime as dt
+    from types import SimpleNamespace
+    import private_capture_prepare as prep
+    root, _, _, _, _, _, _ = private_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(prep.requests, 'get', lambda *a, **k: SimpleNamespace(status_code=200, json=lambda: {
+        'full_name': prep.reader.REPO, 'private': True, 'visibility': 'private', 'default_branch': 'main'}))
+    original = prep.git
+    commands = []
+    def local_git(dest, *args, **kwargs):
+        commands.append(args)
+        if args[0] == 'fetch':
+            return original(dest, 'fetch', '--quiet', str(root), 'main', **kwargs)
+        return original(dest, *args, **kwargs)
+    monkeypatch.setattr(prep, 'git', local_git)
+    before = {k: os.environ.get(k) for k in ('AD4_PRIVATE_CAPTURE_ROOT', 'AD4_PRIVATE_CAPTURE_COMMIT')}
+    result = prep.prepare(tmp_path / 'checkout', 'fixture-credential', dt.datetime(2026, 10, 15, 12, tzinfo=dt.timezone.utc))
+    assert result['files'] == 1 and result['rows'] == 3
+    assert {k: os.environ.get(k) for k in before} == before
+    assert not any(c[0] in ('push', 'commit') for c in commands)
+    assert not any('fixture-credential' in str(c) for c in commands)
+
+
+def test_production_capture_mount_fails_closed_without_changing_other_readers():
+    import yaml
+    for name in ('pipeline_intraday.yml', 'tick.yml'):
+        doc = yaml.safe_load((ROOT / '.github/workflows' / name).read_text())
+        job = next(iter(doc['jobs'].values()))
+        assert job['env']['AD4_PRIVATE_CAPTURE_COMMIT'] == 'unavailable'
+        assert 'AD4_PRIVATE_ARCHIVE_READ_ROOT' not in job['env']
+        steps = job['steps']
+        i = next(i for i,s in enumerate(steps) if s.get('name') == 'Prepare verified private weather captures')
+        assert '--github-env' in steps[i]['run']
+        assert steps[i]['timeout-minutes'] == 2
+        assert not steps[i].get('continue-on-error')
+        assert i < next(j for j,s in enumerate(steps) if 'scripts/tick.py' in s.get('run','') or 'scripts/probability_engine.py' in s.get('run',''))

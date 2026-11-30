@@ -77,6 +77,9 @@ env:
 
 jobs:
   intraday:
+    env:
+      AD4_PRIVATE_CAPTURE_ROOT: ${{ runner.temp }}/ad4-capture-reader
+      AD4_PRIVATE_CAPTURE_COMMIT: unavailable
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -84,6 +87,15 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11', cache: 'pip', cache-dependency-path: 'requirements.wxpredict.txt' }
       - run: pip install -r requirements.wxpredict.txt
+
+      # Dedicated capture settings never switch other archive consumers.
+      # A failed preparation remains an explicit private-reader refusal.
+      - name: Prepare verified private weather captures
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        env:
+          AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env
 
       - name: Mark pricing cycle
         if: ${{ !cancelled() }}

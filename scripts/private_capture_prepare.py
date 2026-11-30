@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 
 import requests
 import private_archive_read as reader
@@ -105,7 +106,7 @@ def main():
         # Internal object identifiers and row payloads stay out of public logs.
         print(json.dumps({'ok': True, 'files_verified': result['files'], 'rows_checked': result['rows']}))
         return 0
-    except (SnapshotError, reader.PrivateArchiveUnavailable, ValueError, KeyError, OSError, requests.RequestException):
+    except (SnapshotError, reader.PrivateArchiveUnavailable, ValueError, KeyError, OSError, requests.RequestException, subprocess.SubprocessError):
         print(json.dumps({'ok': False, 'reason': 'Private capture preparation refused; no reader switch or retention change'}))
         return 1
 
