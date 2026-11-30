@@ -26,7 +26,6 @@ export default function ArchiveBrowser(){
 }
 
 function ArchiveSource({mirror}:{mirror:boolean}){
- const endpoint=mirror?"/api/private-archive":"/api/archive";
  const [idx,setIdx]=useState<Manifest|null>(null),[err,setErr]=useState<string|null>(null);
  const [locked,setLocked]=useState(false),[revision,setRevision]=useState(0);
  const [open,setOpen]=useState<string|null>(null),[win,setWin]=useState<Window|null>(null);
@@ -43,7 +42,7 @@ function ArchiveSource({mirror}:{mirror:boolean}){
   const controller=new AbortController();
   setIdx(null);setErr(null);setLocked(false);setWin(null);setLinks({});
   (async()=>{try{
-   const r=await operatorFetch(endpoint+(mirror?"?source=mirror":""),{signal:controller.signal});
+   const r=await operatorFetch(`/api/${mirror?"private-archive?source=mirror":"archive"}`,{signal:controller.signal});
    const body=await r.json();
    if(controller.signal.aborted)return;
    if(r.status===401){setLocked(true);return;}
@@ -52,7 +51,7 @@ function ArchiveSource({mirror}:{mirror:boolean}){
    setIdx(body);
   }catch(e){if(!controller.signal.aborted)setErr(e instanceof Error?e.message:String(e));}})();
   return()=>controller.abort();
- },[endpoint,mirror,revision]);
+ },[mirror,revision]);
 
  async function readAsset(dataset:string,a:Asset,download=false){
   pending.current?.abort();
@@ -61,7 +60,7 @@ function ArchiveSource({mirror}:{mirror:boolean}){
   try{
    const q=archiveAssetQuery(dataset,a.asset,download);
    if(mirror)q.set("source","mirror");
-   const r=await operatorFetch(endpoint+"?"+q,{signal:controller.signal}),body=await r.json();
+   const r=await operatorFetch(`/api/${mirror?"private-archive":"archive"}?${q}`,{signal:controller.signal}),body=await r.json();
    if(controller.signal.aborted||!active.current)return;
    if(r.status===401){setLocked(true);setWin(null);setLinks({});return;}
    if(!r.ok)throw new Error(body.error??`Archive request failed (${r.status}).`);
