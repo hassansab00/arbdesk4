@@ -372,9 +372,9 @@ def read_rows(table, spec, filters):
 # --- writing ---------------------------------------------------------------
 
 def to_csv(rows):
-    cols = list(rows[0].keys())
+    cols = list(dict.fromkeys(k for row in rows for k in row))
     buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore", lineterminator="\n")
+    w = csv.DictWriter(buf, fieldnames=cols, lineterminator="\n")
     w.writeheader()
     for r in rows:
         w.writerow({k: _cell(v) for k, v in r.items()})

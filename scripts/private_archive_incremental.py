@@ -1,0 +1,170 @@
+"""Continue the verified private mirror; never prune or publish source data.
+
+Append/closed datasets use the existing verified time windows. Snapshot tables
+retain changed versions. This is periodic preservation, not change-data capture:
+late updates to already closed windows require an explicit reconciliation.
+"""
+import argparse
+from contextlib import contextmanager
+import copy
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from archive_files import publish_immutable
+import mirror_to_repo as mirror
+import private_archive_snapshot as private
+import private_archive_read as reader
+from private_archive_bootstrap import DESTINATION
+
+DEFAULT_TABLES = ('ingest_log', 'prediction_checkpoints', 'resolution_verdicts')
+
+
+@contextmanager
+def mirror_root(root):
+    original = mirror.ROOT, mirror.MIRROR, mirror.MANIFEST
+    mirror.ROOT = str(root)
+    mirror.MIRROR = str(root / 'data/mirror')
+    mirror.MANIFEST = str(root / private.MIRROR)
+    try:
+        yield
+    finally:
+        mirror.ROOT, mirror.MIRROR, mirror.MANIFEST = original
+
+
+def checked_inventory(root):
+    """Trust only the committed snapshot receipt and exact manifest bytes."""
+    raw = private.checked_path(root, private.RECEIPT).read_bytes()
+    if raw != reader._git(root, 'show', f'HEAD:{private.RECEIPT}'):
+        raise private.SnapshotError('Snapshot receipt differs from its committed version')
+    receipt = json.loads(raw)
+    dest = receipt.get('destination', {})
+    if dest.get('repo') != DESTINATION or dest.get('private') is not True:
+        raise private.SnapshotError('Snapshot belongs to another destination')
+    proof = receipt.get('files', {}).get(private.MIRROR)
+    manifest_path = private.checked_path(root, private.MIRROR)
+    data = manifest_path.read_bytes()
+    if not proof or hashlib.sha256(data).hexdigest() != proof.get('sha256') or len(data) != proof.get('bytes'):
+        raise private.SnapshotError('Mirror manifest lacks a matching committed receipt')
+    return receipt
+
+
+def export_tables(root, names, today):
+    """A refused table cannot advance its window or hide successful tables."""
+    results, changed = {}, []
+    with mirror_root(root):
+        manifest = mirror.load_manifest()
+        for name in names:
+            before = copy.deepcopy(manifest['tables'].get(name))
+            try:
+                count, state = mirror.mirror_one(name, mirror.TABLES[name], manifest, today, False)
+                current = manifest['tables'][name]
+                old = {x['file'] for x in (before or {}).get('files', [])}
+                for item in current.get('files', []):
+                    if item['file'] in old:
+                        continue
+                    relative = f'data/mirror/{name}/{item["file"]}'
+                    actual = private.file_receipt(private.checked_path(root, relative))
+                    if actual['sha256'] != item['sha256'] or actual['rows'] != item['rows']:
+                        raise private.SnapshotError('New mirror file does not match its receipt')
+                    changed.append(relative)
+                results[name] = {'ok': True, 'rows_exported': count, 'state': state,
+                                 'through': current.get('through')}
+            except Exception:
+                # Do not leak URLs, headers or provider error bodies in public logs.
+                if before is None:
+                    manifest['tables'].pop(name, None)
+                else:
+                    manifest['tables'][name] = before
+                results[name] = {'ok': False, 'reason': 'export or verification failed; window retained'}
+        mirror.save_manifest(manifest)
+    return results, changed
+
+
+def incremental(root, names, token, *, today=None):
+    root = Path(root).resolve()
+    if not names or len(set(names)) != len(names) or any(n not in mirror.TABLES for n in names):
+        raise private.SnapshotError('Select distinct supported mirror tables')
+    destination = private.validate_destination(root, DESTINATION, token)
+    env = private.git_environment(DESTINATION, token)
+    private.git(root, 'fetch', '--quiet', 'origin', f'refs/heads/{destination["branch"]}', env=env)
+    start = private.git(root, 'rev-parse', 'HEAD')
+    if start != private.git(root, 'rev-parse', 'FETCH_HEAD'):
+        raise private.SnapshotError('Private checkout is stale; use a fresh checkout')
+    receipt = checked_inventory(root)
+    started = dt.datetime.now(dt.timezone.utc)
+    results, changed = export_tables(root, names, today or started.date())
+    paths = [*changed, private.MIRROR]
+    for relative in paths:
+        receipt['files'][relative] = private.file_receipt(private.checked_path(root, relative))
+    # This receipt does not grant any consumer a right to retire its live rows.
+    receipt['private_readers_verified'] = False
+    receipt['live_retirement_allowed'] = False
+    receipt['incremental_updated_at'] = started.isoformat()
+    report = {'schema': 1, 'started_at': started.isoformat(), 'parent_private_commit': start,
+              'source_commit': private.git(private.SOURCE_ROOT, 'rev-parse', 'HEAD'),
+              'repo': DESTINATION, 'tables': results, 'live_retirement_allowed': False,
+              'coverage': 'existing mirror windows; not change-data capture or all-table coverage'}
+    run_path = f'data/reader_proofs/incremental-{started.strftime("%Y%m%dT%H%M%S%fZ")}.json'
+    publish_immutable(root / run_path, (json.dumps(report, sort_keys=True, indent=2) + '\n').encode())
+    (root / private.RECEIPT).write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
+    paths.extend([private.RECEIPT, run_path])
+    private.validate_destination(root, DESTINATION, token, require_clean=False)
+    private.git(root, 'add', '--', *paths, env=env)
+    private.git(root, '-c', 'user.name=ArbDesk4 archive', '-c',
+                'user.email=archive@users.noreply.github.com', 'commit', '-m',
+                'Preserve private incremental mirror; no live retirement', env=env)
+    private.git(root, 'push', 'origin', f'HEAD:refs/heads/{destination["branch"]}', env=env)
+    private.git(root, 'fetch', '--quiet', 'origin', f'refs/heads/{destination["branch"]}', env=env)
+    remote = private.git(root, 'rev-parse', 'FETCH_HEAD')
+    if remote != private.git(root, 'rev-parse', 'HEAD') or private.git(root, 'diff', '--name-only', 'HEAD', 'FETCH_HEAD', '--', *paths):
+        raise private.SnapshotError('Remote private commit differs from the exported files')
+    # Exercise the pinned production Python verification path on every new file.
+    import private_archive_read as reader
+    previous = {k: os.environ.get(k) for k in ('AD4_PRIVATE_ARCHIVE_READ_ROOT', 'AD4_PRIVATE_ARCHIVE_READ_COMMIT')}
+    try:
+        os.environ.update(AD4_PRIVATE_ARCHIVE_READ_ROOT=str(root), AD4_PRIVATE_ARCHIVE_READ_COMMIT=remote)
+        for relative in [private.MIRROR, *changed]:
+            reader.verify_file(root / relative)
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+    return dict(ok=all(r['ok'] for r in results.values()), remote_commit=remote,
+                tables=results, verified_new_files=len(changed), live_retirement_allowed=False)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--private-root', required=True)
+    parser.add_argument('--tables', default=','.join(DEFAULT_TABLES))
+    args = parser.parse_args(argv)
+    try:
+        root = Path(args.private_root).resolve()
+        token = os.environ.get('AD4_PRIVATE_ARCHIVE_TOKEN', '')
+        if not token or root.exists() or root.is_relative_to(private.SOURCE_ROOT) or private.SOURCE_ROOT.is_relative_to(root):
+            raise private.SnapshotError('Require a runtime token and a new private root outside source')
+        env = private.git_environment(DESTINATION, token)
+        process = subprocess.run(['git', 'clone', '--depth', '1', '--no-tags',
+                                  f'https://github.com/{DESTINATION}.git', str(root)],
+                                 env=env, capture_output=True, timeout=600)
+        if process.returncode:
+            raise private.SnapshotError('Private clone failed; no export ran')
+        names = sorted(mirror.TABLES) if args.tables == 'all' else args.tables.split(',')
+        result = incremental(root, names, token)
+    except Exception:
+        print(json.dumps({'ok': False, 'reason': 'Private incremental run failed; inspect private receipts. No retirement ran.',
+                          'live_retirement_allowed': False}))
+        return 1
+    print(json.dumps(result, sort_keys=True))
+    return int(not result['ok'])
+
+
+if __name__ == '__main__':
+    sys.exit(main())
