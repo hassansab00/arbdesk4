@@ -53,9 +53,17 @@ def _yaml_workflows():
         name = (m.group(1).strip().strip("'\"") if m else base.replace(".yml", ""))
         crons = re.findall(r"cron:\s*['\"]([^'\"]+)['\"]", src)
         manual = "workflow_dispatch" in src
-        scripts = set(re.findall(r"scripts/([a-z0-9_/]+)\.py", src))
+        # A disabled job is retained implementation, not a live producer.
+        # Preserve the workflow header, but exclude its if:false job bodies.
+        header, separator, jobs = src.partition("\njobs:\n")
+        active = []
+        for job in re.split(r"(?m)(?=^  [A-Za-z0-9_-]+:\s*$)", jobs):
+            if not re.search(r"(?m)^    if:\s*(?:false|\$\{\{\s*false\s*\}\})\s*$", job):
+                active.append(job)
+        producers = header + separator + "".join(active) if separator else src
+        scripts = set(re.findall(r"scripts/([a-z0-9_/]+)\.py", producers))
         optional, regular = set(), set()
-        for step in re.split(r"(?m)^      - ", src)[1:]:
+        for step in re.split(r"(?m)^      - ", producers)[1:]:
             called = set(re.findall(r"scripts/([a-z0-9_/]+)\.py", step))
             target = optional if re.search(
                 r"(?m)^        if:.*github\.event\.inputs\.\w+ == 'true'", step) else regular

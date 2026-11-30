@@ -99,17 +99,17 @@ jobs:
         run: python scripts/ingest_observations.py 3
       - name: Refresh recovered station feature cache
         id: recovery_cache
-        if: ${{ !cancelled() && steps.recovery_observations.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' && steps.recovery_observations.outcome == 'success' }}
         timeout-minutes: 3
         run: python -c "from common import refresh_feature_cache; refresh_feature_cache(days=5)"
       - name: Refit station source corrections and widths
         id: recovery_corrections
-        if: ${{ !cancelled() && steps.recovery_cache.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' && steps.recovery_cache.outcome == 'success' }}
         timeout-minutes: 5
         run: python scripts/station_correction.py
       - name: Refresh station learning and city calibration
         id: recovery_mos
-        if: ${{ !cancelled() && steps.recovery_corrections.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' && steps.recovery_corrections.outcome == 'success' }}
         timeout-minutes: 5
         run: python scripts/station_mos.py
 
