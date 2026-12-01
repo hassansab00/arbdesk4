@@ -89,25 +89,25 @@ def seed(root, source=archive.SOURCE_ROOT):
     return [*blobs, SEED]
 
 
-def changed_paths(root):
+def changed_paths(root, *, outputs=OUTPUTS, seed_path=SEED):
     changed = archive.git(root, 'diff', '--name-only', 'HEAD').splitlines()
     changed += archive.git(root, 'ls-files', '--others', '--exclude-standard').splitlines()
     for path in changed:
-        if path != SEED and not allowed(path):
+        if path != seed_path and not any(path.startswith(p + '/') for p in outputs):
             raise archive.SnapshotError('Training stage changed an unexpected path')
         if not archive.checked_path(root, path).is_file():
             raise archive.SnapshotError('Training stage removed a preserved file')
     return sorted(set(changed))
 
 
-def publish(root, token, paths, stage='seed', exit_ok=True):
+def publish(root, token, paths, stage='seed', exit_ok=True, *, outputs=OUTPUTS, seed_path=SEED):
     """A verified current remote head is required for every publication."""
     destination = archive.validate_destination(root, reader.REPO, token, require_clean=False)
     env = archive.git_environment(reader.REPO, token)
     archive.git(root, 'fetch', '--quiet', 'origin', 'refs/heads/' + destination['branch'], env=env)
     if archive.git(root, 'rev-parse', 'HEAD') != archive.git(root, 'rev-parse', 'FETCH_HEAD'):
         raise archive.SnapshotError('Private training checkout became stale')
-    if sorted(paths) != changed_paths(root):
+    if sorted(paths) != changed_paths(root, outputs=outputs, seed_path=seed_path):
         raise archive.SnapshotError('Training publication does not cover exactly its changes')
     if not paths:
         return 0

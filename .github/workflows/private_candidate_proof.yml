@@ -1,0 +1,65 @@
+name: Private candidate storage proof
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ops/private-candidate-proof-20261201']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    env:
+      PYTHONPATH: scripts:tools
+      AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tools
+            data/models/wxrd
+            data/eval/wxpredict/cycles
+            data/eval/wxpredict/current_forecast
+            data/eval/wxpredict/city_calibration
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.wxpredict.txt
+      - name: Seed exact committed model lineage and verified artifacts privately
+        run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --seed
+      - name: Plan the existing legacy candidate with private history
+        run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --stage plan
+      - name: Plan the existing current candidate with private history
+        run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --stage current_plan
+      - name: Prepare a separate bounded private reader
+        run: python scripts/private_capture_prepare.py --private-root "$RUNNER_TEMP/ad4-model-reader-proof" --with-training --with-models --github-env
+      - name: Verify model pointers and weights without database or writer credentials
+        env:
+          AD4_PRIVATE_ARCHIVE_TOKEN: ''
+          SUPABASE_URL: ''
+          SUPABASE_SERVICE_KEY: ''
+        run: |
+          python - <<'PY'
+          import os
+          from private_model_io import bind
+          from wxpredict import cycle_registry, current_registry, model_artifacts
+          with bind(os.environ['AD4_PRIVATE_MODEL_ROOT'], os.environ['AD4_PRIVATE_MODEL_COMMIT']):
+              selected = cycle_registry.selected()
+              if selected:
+                  meta = selected[1]
+                  for item in meta.get('models') or [meta]:
+                      model_artifacts.ensure(dict(asset_url=item['asset_url'],
+                          model_sha256=item.get('sha256') or item['model_sha256']))
+              current_registry.selected()
+          print('Verified private model read; no database download or serving change')
+          PY

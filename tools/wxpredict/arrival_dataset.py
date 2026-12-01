@@ -22,8 +22,17 @@ class ContractMismatch(ValueError):
 
 
 def mirrored_rows(table, first, through, root=None, where=None):
-    root = root or common.ROOT
+    private_root = os.environ.get('AD4_PRIVATE_RESEARCH_ROOT')
+    private_commit = os.environ.get('AD4_PRIVATE_RESEARCH_COMMIT', '')
+    if private_root and root is not None and os.path.realpath(root) != os.path.realpath(private_root):
+        raise ValueError('Private research cannot use another mirror root')
+    root = private_root or root or common.ROOT
+    def verify(path):
+        if private_root:
+            from private_archive_read import verify_file
+            verify_file(path, root=private_root, commit=private_commit)
     folder = os.path.join(root, "data/mirror")
+    verify(os.path.join(folder, 'manifest.json'))
     with open(os.path.join(folder, "manifest.json")) as fh:
         state = json.load(fh)["tables"][table]
     if capture_history.unix(state["through"]) < through:
@@ -36,7 +45,9 @@ def mirrored_rows(table, first, through, root=None, where=None):
         name = entry["file"]
         if os.path.basename(name) != name:
             raise ValueError("invalid mirrored input path")
-        with open(os.path.join(folder, table, name), "rb") as fh:
+        path = os.path.join(folder, table, name)
+        verify(path)
+        with open(path, "rb") as fh:
             blob = fh.read()
         if hashlib.sha256(blob).hexdigest() != entry["sha256"]:
             raise ValueError(table + " mirror hash mismatch")
