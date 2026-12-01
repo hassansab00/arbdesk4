@@ -1,6 +1,6 @@
 import specs from './mirrorSpecs.json';
 
-// Schema only. Kept aligned with mirror_to_repo.TABLES by a contract test.
+// Schema only. Aligned with private_archive_incremental.TABLES by a contract test.
 export type Proof={sha256:string;bytes:number;rows:number|null};
 export type Asset={asset:string;rows:number;from:string;to:string;gzip_bytes?:number;
  path?:string;snapshot_at?:string|null};
@@ -39,6 +39,7 @@ export function privateMirrorCatalog(raw:unknown,files:Record<string,Proof>):Man
   datasets['mirror.'+table]={table,kind:schema.kind,date_column:schema.time_column,
    coverage:schema.kind==='snapshot'?'Stored snapshot versions; row totals count occurrences across versions.':
      table==='book_snapshots'?'Kept-book mirror; this does not cover every raw book snapshot.':
+     table==='book_snapshots_full'?'Complete retained raw books before the UTC cutoff; late rows and corrections are reconciled nightly. Already-retired history is excluded.':
      table==='edges'?'Retained-edge mirror; this does not cover every historical edge.':
        'Periodic closed-window preservation; late backdated changes require reconciliation.',
    through:state.through??null,rows_archived:assets.reduce((n,a)=>n+a.rows,0),assets};
