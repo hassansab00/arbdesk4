@@ -108,3 +108,21 @@ def test_raw_reader_refuses_altered_private_bytes(repos, monkeypatch):
 
 def test_full_raw_source_is_private_only():
     assert books.DATASET in capture.TABLES and books.DATASET not in capture.mirror.TABLES
+
+
+def test_returning_to_a_preserved_source_revision_keeps_its_original_encoding(repos, monkeypatch):
+    monkeypatch.setattr(seed, 'REPO', capture.DESTINATION)
+    target, remote = ready_private(repos)
+    source = Source();monkeypatch.setattr(books, 'rpc', source)
+    original_rows = copy.deepcopy(source.data)
+    capture.incremental(target, [books.DATASET], 'fixture-private-token', today=dt.date(2026,11,19))
+    original_path = next((target / 'data/mirror' / books.DATASET).glob('*.gz'))
+    original_bytes = original_path.read_bytes()
+    compress = books.gzip.compress
+    monkeypatch.setattr(books.gzip, 'compress', lambda data, **kw:compress(data, mtime=1))
+    source.data[0]['extra']['revision'] = True
+    assert capture.incremental(target, [books.DATASET], 'fixture-private-token', today=dt.date(2026,11,19))['ok']
+    source.data = original_rows
+    result = capture.incremental(target, [books.DATASET], 'fixture-private-token', today=dt.date(2026,11,19))
+    assert result['ok'] and original_path.read_bytes() == original_bytes
+    assert list(books.rows(target, result['remote_commit'])) == sorted(original_rows, key=lambda r:r['snapshot_id'])
