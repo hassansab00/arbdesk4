@@ -36,6 +36,8 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  const receiptMigration=fs.readFileSync(path.join(root,'supabase/migrations/20261106214644_temperature_exact_comparison_receipts.sql'),'utf8');
  await db.exec(receiptMigration);await db.exec(receiptMigration);
  await db.exec(fs.readFileSync(path.join(root,'supabase/migrations/20261107090006_temperature_score_pending_markets.sql'),'utf8'));
+ const reusedBands=fs.readFileSync(path.join(root,'supabase/migrations/20261201082020_temperature_score_reuse_canonical_bands.sql'),'utf8');
+ await db.exec(reusedBands);await db.exec(reusedBands);
  // With no closed, unscored research calls, settlement history is irrelevant.
  // A missing venue surface must not stop the first capture/learning heartbeat.
  await db.exec('drop view v_venue_band_resolution');
@@ -153,7 +155,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  const proofStart=proofMigration.indexOf('create or replace view public.v_venue_band_resolution');
  await db.exec(proofMigration.slice(proofStart,proofMigration.indexOf(';',proofStart)+1));
  const backlog=[];
- for(let i=0;i<70;i++){
+ for(let i=0;i<80;i++){
   const mkt=(await q(`insert into markets values(gen_random_uuid(),'city2',current_date-$1::int,'C',false,'synthetic dated rules',clock_timestamp()-interval '120 days') returning market_id`,[i+2]))[0].market_id;
   const low=(await q(`insert into bands(band_id,market_id,band_lo,band_hi,band_label,condition_id,token_yes,token_no) values(gen_random_uuid(),$1,null,22,'low','low-'||$2,'yes-low-'||$2,'no-low-'||$2) returning band_id`,[mkt,i]))[0].band_id;
   const high=(await q(`insert into bands(band_id,market_id,band_lo,band_hi,band_label,condition_id,token_yes,token_no) values(gen_random_uuid(),$1,22,null,'high','high-'||$2,'yes-high-'||$2,'no-high-'||$2) returning band_id`,[mkt,i]))[0].band_id;
@@ -172,13 +174,34 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  // A proof with a different NO-token identity does not count.
  await q(`delete from resolution_verdicts where condition_id=(select condition_id from bands where band_id=$1)`,[backlog[3].high]);
  await q(`insert into resolution_verdicts(condition_id,token_yes,token_no,winning_token,captured_at) select condition_id,token_yes,'wrong-no-token',token_yes,clock_timestamp() from bands where band_id=$1`,[backlog[3].high]);
+ // Canonical corrections, current rules and proof chronology still decide
+ // admission. Raw band geometry cannot replace the canonical view.
+ await db.exec(`create table band_corrections(band_id uuid primary key,lo numeric,hi numeric);
+ create or replace view v_canonical_bands as select b.band_id,b.market_id,
+ case when x.band_id is null then b.band_lo else x.lo end band_lo,
+ case when x.band_id is null then b.band_hi else x.hi end band_hi,b.band_label
+ from bands b left join band_corrections x using(band_id)`);
+ await q('insert into band_corrections values($1,null,23),($2,23,null)',[backlog[4].low,backlog[4].high]);
+ await q("update markets set rules_text='changed synthetic rules' where market_id=$1",[backlog[5].mkt]);
+ await q("update resolution_verdicts set captured_at=clock_timestamp()-interval '101 days' where condition_id=(select condition_id from bands where band_id=$1)",[backlog[6].high]);
  const beforeBacklog=await q('select * from temperature_calls order by call_id');
+ // Compare every stored scoring field against the previous implementation,
+ // across more than one batch. Roll back only synthetic test scores.
+ await db.exec(fs.readFileSync(path.join(root,'supabase/migrations/20261107090006_temperature_score_pending_markets.sql'),'utf8'));
+ await db.exec('begin;set role service_role');
+ assert.equal((await q('select temperature_score() n'))[0].n,64);
+ assert.equal((await q('select temperature_score() n'))[0].n,9);
+ assert.equal((await q('select temperature_score() n'))[0].n,0);
+ const expectedScores=await q("select to_jsonb(s)-'scored_at' score from temperature_scores s order by call_id");
+ await db.exec('rollback');
+ await db.exec(reusedBands);await db.exec(reusedBands);
  await db.exec('set role service_role');
  assert.equal((await q('select temperature_score() n'))[0].n,64);
- assert.equal((await q('select temperature_score() n'))[0].n,2);
+ assert.equal((await q('select temperature_score() n'))[0].n,9);
  assert.equal((await q('select temperature_score() n'))[0].n,0);
+ assert.deepEqual(await q("select to_jsonb(s)-'scored_at' score from temperature_scores s order by call_id"),expectedScores);
  assert.deepEqual(await q('select * from temperature_calls order by call_id'),beforeBacklog);
- for(const b of backlog.slice(0,4))assert.equal((await q('select count(*) n from temperature_scores where call_id=$1',[b.id]))[0].n,0);
+ for(const b of backlog.slice(0,7))assert.equal((await q('select count(*) n from temperature_scores where call_id=$1',[b.id]))[0].n,0);
  await db.exec('reset role');
  const roleState=(await q(`select has_function_privilege('anon','temperature_score()','execute') anon,has_function_privilege('service_role','temperature_score()','execute') service`))[0];
  assert.deepEqual(roleState,{anon:false,service:true});

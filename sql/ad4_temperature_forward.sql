@@ -328,7 +328,11 @@ begin
  ) x;
  if due_ids is null then return 0;end if;
  select array_agg(distinct t.market_id) into market_ids from public.temperature_calls t where t.call_id=any(due_ids);
- with resolutions as materialized (
+ -- Reuse the exact canonical geometry for the pending markets. Inlining
+ -- this view in both joins caused repeated whole-history correction scans.
+ with canonical_bands as materialized (
+  select b.* from public.v_canonical_bands b where b.market_id=any(market_ids)
+ ), resolutions as materialized (
   select b.* from public.v_venue_band_resolution b where b.market_id=any(market_ids)
  )
  insert into public.temperature_scores(call_id,winner_band_id,confirmed_at,winner_interval,metrics)
@@ -342,9 +346,9 @@ begin
  from public.temperature_calls t join public.cities city using(city_key)
  cross join lateral(select arbdesk_private.temperature_rules(t.market_id,clock_timestamp()) doc) rules
  join resolutions b on b.market_id=t.market_id and b.settled_yes is true and b.resolution_state='confirmed'
- join public.v_canonical_bands c on c.band_id=b.band_id
+ join canonical_bands c on c.band_id=b.band_id
  where t.call_id=any(due_ids) and t.record->>'rules_sha256'=encode(sha256(convert_to(rules.doc->>'rules_text','UTF8')),'hex')
- and (select jsonb_agg(jsonb_build_array(band_lo,band_hi) order by band_lo nulls first) from public.v_canonical_bands cb where cb.market_id=t.market_id)=t.record->'bounds'
+ and (select jsonb_agg(jsonb_build_array(band_lo,band_hi) order by band_lo nulls first) from canonical_bands cb where cb.market_id=t.market_id)=t.record->'bounds'
  and t.target_date<(clock_timestamp() at time zone city.timezone)::date and b.confirmed_at>t.frozen_at and b.confirmed_at<=clock_timestamp()
  and t.prediction->'probs' ? b.band_id::text
  and not exists(select 1 from resolutions other where other.market_id=b.market_id and other.settled_yes is true and other.band_id<>b.band_id)
