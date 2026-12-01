@@ -168,6 +168,8 @@ SQL_RECORD = {
 }
 
 MIGRATION_RECORD = {
+    "supabase/migrations/20261201082020_temperature_score_reuse_canonical_bands.sql":
+        "Reuses canonical geometry for original closed research calls, including retired cities; historical scoring is not filtered by the active capture roster.",
     "supabase/migrations/20261112133331_original_side_ladder_encoding.sql":
         "Validates the exact original call's saved ladder and city clock without changing capture scope or filtering historical cities.",
     "supabase/migrations/20261112071521_day_max_v1_source_identity.sql":
