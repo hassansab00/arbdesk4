@@ -16,6 +16,10 @@ import private_archive_read as reader
 from private_archive_snapshot import git, git_environment, SnapshotError, SOURCE_ROOT
 
 METADATA = [reader.RECEIPT, reader.INDEX, 'data/mirror/manifest.json']
+HISTORY = {'forecasts': 'weather_forecasts', 'forecast_models': 'weather_forecast_models',
+           'observations': 'weather_observations', 'books': 'book_snapshots',
+           'ladders': 'book_snapshots', 'probabilities': 'band_probabilities',
+           'resolution': 'paper_resolution_evidence'}
 
 
 def unix(value):
@@ -83,7 +87,36 @@ def research_paths(root, commit, first, last):
     return selected
 
 
-def prepare(root, token, now=None, include_training=False, include_models=False, include_research=False):
+def history_paths(root, commit, datasets):
+    """Complete selected legacy datasets; never truncate a reader's history."""
+    if not datasets or len(set(datasets)) != len(datasets) or any(x not in HISTORY for x in datasets):
+        raise ValueError('Select distinct supported historical archive datasets')
+    reader.verify_file(root / reader.INDEX, root=root, commit=commit)
+    index = json.loads((root / reader.INDEX).read_text())['datasets']
+    inventory = reader._inventory(str(root.resolve()), commit)
+    selected = []
+    for name in datasets:
+        dataset = index[name]
+        if dataset.get('table') != HISTORY[name] or not isinstance(dataset.get('assets'), list):
+            raise ValueError('Private historical dataset differs from its reader contract')
+        seen, rows = set(), 0
+        for asset in dataset['assets']:
+            filename, count = asset['asset'], asset['rows']
+            if (not isinstance(filename, str) or not re.fullmatch(r'[A-Za-z0-9_.-]+\.csv\.gz', filename)
+                    or filename in seen or type(count) is not int or count < 0):
+                raise ValueError('Invalid private historical asset')
+            seen.add(filename)
+            relative = f'data/archive/{name}/{filename}'
+            if inventory.get(relative, {}).get('rows') != count:
+                raise ValueError('Private historical asset lacks its exact row receipt')
+            selected.append(relative)
+            rows += count
+        if dataset.get('rows_archived') != rows:
+            raise ValueError('Private historical dataset membership is incomplete')
+    return sorted(selected)
+
+
+def prepare(root, token, now=None, include_training=False, include_models=False, include_research=False, history=()):
     root = Path(root).resolve()
     source = SOURCE_ROOT.resolve()
     if not token:
@@ -137,6 +170,8 @@ def prepare(root, token, now=None, include_training=False, include_models=False,
         # forward window. 120 days includes their original call margins.
         paths.extend(research_paths(root, commit, (now - dt.timedelta(days=120)).timestamp(),
                                     now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()))
+    if history:
+        paths.extend(history_paths(root, commit, history))
     paths = sorted(set(paths))
     git(root, 'sparse-checkout', 'set', '--no-cone', *['/' + p for p in [*METADATA, *paths]], env=env)
     for path in paths:
@@ -157,7 +192,8 @@ def prepare(root, token, now=None, include_training=False, include_models=False,
             else:
                 os.environ[k] = v
     return {'root': str(root), 'commit': commit, 'files': len(paths), 'rows': len(rows),
-            'training': include_training, 'models': include_models, 'research': include_research}
+            'training': include_training, 'models': include_models, 'research': include_research,
+            'history': list(history)}
 
 
 def main():
@@ -167,11 +203,13 @@ def main():
     parser.add_argument('--with-training', action='store_true')
     parser.add_argument('--with-models', action='store_true')
     parser.add_argument('--with-research', action='store_true')
+    parser.add_argument('--with-history', default='', help='Complete comma-separated historical datasets, not a shortened window')
     args = parser.parse_args()
     try:
         result = prepare(args.private_root, os.environ.get('AD4_PRIVATE_ARCHIVE_TOKEN', ''),
                          include_training=args.with_training, include_models=args.with_models,
-                         include_research=args.with_research)
+                         include_research=args.with_research,
+                         history=args.with_history.split(',') if args.with_history else ())
         if args.github_env:
             if any('\n' in result[k] or '\r' in result[k] for k in ('root', 'commit')):
                 raise ValueError('Invalid environment path')
@@ -179,6 +217,8 @@ def main():
                 fh.write('AD4_PRIVATE_CAPTURE_ROOT=' + result['root'] + '\nAD4_PRIVATE_CAPTURE_COMMIT=' + result['commit'] + '\n')
                 if result['training']:
                     fh.write('AD4_PRIVATE_TRAINING_ROOT=' + result['root'] + '\nAD4_PRIVATE_TRAINING_COMMIT=' + result['commit'] + '\n')
+                if result['history']:
+                    fh.write('AD4_PRIVATE_ARCHIVE_READ_ROOT=' + result['root'] + '\nAD4_PRIVATE_ARCHIVE_READ_COMMIT=' + result['commit'] + '\n')
                 for kind in ('models', 'research'):
                     if result[kind]:
                         name = 'MODEL' if kind == 'models' else 'RESEARCH'
