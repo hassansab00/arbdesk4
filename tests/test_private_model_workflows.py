@@ -13,6 +13,7 @@ def workflow(name):
 def test_candidate_writer_is_serialized_private_and_keeps_fit_gates():
     job = workflow('pipeline_daily.yml')['jobs']['candidate']
     assert job['permissions']['contents'] == 'read'
+    assert 'runner.' not in str(job['env'])
     assert job['concurrency'] == dict(group='ad4-private-archive-writer', **{'cancel-in-progress':False})
     steps = {s['id']:s for s in job['steps'] if 'id' in s}
     assert "steps.plan.outputs.fit == 'true'" in steps['fit']['if']

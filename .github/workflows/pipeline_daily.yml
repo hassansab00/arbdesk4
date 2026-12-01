@@ -402,7 +402,7 @@ jobs:
       cancel-in-progress: false
     env:
       AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-      AD4_PRIVATE_MODEL_ROOT: ${{ runner.temp }}/ad4-candidates
+      AD4_PRIVATE_MODEL_ROOT: /tmp/ad4-candidates-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
