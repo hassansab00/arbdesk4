@@ -1,0 +1,112 @@
+name: Private historical reader proof
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ops/private-history-proof-20261201', 'ops/private-history-repair-proof-20261201']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-history-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tools/wxpredict
+            tests
+            web/public/archive/index.json
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.txt
+      - name: Test exact legacy recovery before touching the private archive
+        env:
+          PYTHONPATH: scripts:tools
+        run: python -m pytest -q tests/test_private_legacy_archive_reconcile.py tests/test_private_history_mount.py
+      - name: Recover missing exact committed legacy files privately
+        env:
+          AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+          PYTHONPATH: scripts:tools
+        run: python scripts/private_legacy_archive_reconcile.py --private-root "$RUNNER_TEMP/ad4-legacy-reconciliation" --source-commit 9185bd08f9041ba03e01633ca160f3efe225192d
+      - name: Mount complete private historical datasets at one verified commit
+        env:
+          AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+          PYTHONPATH: scripts:tools
+        run: python scripts/private_capture_prepare.py --private-root "$RUNNER_TEMP/ad4-history-proof" --with-training --with-models --with-history forecasts,forecast_models,observations,books,ladders,probabilities,resolution --github-env
+      - name: Verify every historical file and actual cold readers without database credentials
+        env:
+          PYTHONPATH: scripts:tools
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          import private_archive_snapshot as archive
+          import private_archive_read as reader
+          import private_capture_prepare as prep
+          import weather_history as wh
+          import book_history as books
+          assert not os.environ.get('SUPABASE_SERVICE_KEY') and not os.environ.get('AD4_PRIVATE_ARCHIVE_TOKEN')
+          root=Path(os.environ['AD4_PRIVATE_ARCHIVE_READ_ROOT'])
+          commit=os.environ['AD4_PRIVATE_ARCHIVE_READ_COMMIT']
+          assert Path(wh.ROOT)==root and books.ROOT==wh.ROOT
+          index=json.loads((root/reader.INDEX).read_text())['datasets']
+          inventory=reader._inventory(str(root),commit)
+          paths=prep.history_paths(root,commit,list(prep.HISTORY))
+          rows=0
+          for relative in paths:
+              reader.verify_file(root/relative,root=root,commit=commit)
+              actual=archive.file_receipt(root/relative)
+              assert actual==inventory[relative]
+              rows+=actual['rows']
+          semantic_rows=0
+          for dataset in ('forecasts','forecast_models'):
+              asset=next(a for a in index[dataset]['assets'] if a['rows']>0)
+              path=root/'data/archive'/dataset/asset['asset']
+              typed=wh.file_rows(str(path))
+              assert len(typed)==asset['rows']
+              semantic_rows+=len(typed)
+          public={}
+          for line in archive.git(archive.SOURCE_ROOT,'ls-tree','-r','HEAD','--','data/archive').splitlines():
+              info,path=line.split('\t',1)
+              public[path]=info.split()[2]
+          common=0
+          for relative in paths:
+              if relative in public:
+                  assert archive.git(root,'hash-object',relative)==public[relative]
+                  common+=1
+          assert common>0
+          print(json.dumps(dict(ok=True,private_files=len(paths),private_rows=rows,
+              actual_reader_rows=semantic_rows,source_identical_common_files=common,live_retirement_allowed=False)))
+          PY
+      - name: Verify the live prune boundaries are present in the pinned private checkout
+        env:
+          PYTHONPATH: scripts:tools
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          python - <<'PY'
+          import json
+          from common import rest
+          import private_capture_prepare as prep
+          import weather_history as wh
+          checked=0
+          for dataset in prep.HISTORY:
+              cut=wh.prune_boundary(dataset,rest_fn=rest,fresh=True)
+              if cut:
+                  wh.check_checkout(cut)
+                  checked+=1
+          print(json.dumps(dict(live_boundaries_verified=checked,live_retirement_allowed=False)))
+          PY
