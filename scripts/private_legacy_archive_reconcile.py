@@ -88,7 +88,7 @@ def reconcile(root, token, source_commit, *, source=archive.SOURCE_ROOT):
                 reader.verify_file(path, root=root, commit=private_commit)
                 if (prior[filename]['rows'] != count
                         or archive.git(root, 'hash-object', relative) != object_id):
-                    raise archive.SnapshotError('Preserved legacy asset differs from committed source')
+                    raise archive.SnapshotError(f'Preserved legacy asset differs from committed source: {relative}')
                 continue
             raw = blob(source, object_id)
             if 'gzip_bytes' in item and len(raw) != item['gzip_bytes']:
