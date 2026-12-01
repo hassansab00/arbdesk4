@@ -3,7 +3,7 @@ name: Private full raw book proof
 on:
   workflow_dispatch:
   push:
-    branches: ['ops/private-raw-books-proof-20261201']
+    branches: ['ops/private-raw-books-proof-20261201', 'ops/private-raw-books-final-proof-20261201']
 
 permissions:
   contents: read
