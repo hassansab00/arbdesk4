@@ -80,6 +80,7 @@ jobs:
           print('Verified private model read; no database download or serving change')
           PY
       - name: Exercise existing live entry points through private model storage
+        # provenance: dry-run-only
         timeout-minutes: 7
         run: |
           python - <<'PY'

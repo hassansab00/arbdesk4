@@ -268,6 +268,13 @@ export const FILLED_BY: Record<string, Filler[]> = {
   "derived_city_prediction_validation": [
     {
       "cadence": "daily",
+      "file": "archive_observations.yml",
+      "how": "scripts/predictive_validation.py",
+      "kind": "action",
+      "name": "Archive Observations"
+    },
+    {
+      "cadence": "daily",
       "file": "pipeline_daily.yml",
       "how": "scripts/predictive_validation.py",
       "kind": "action",
@@ -279,6 +286,13 @@ export const FILLED_BY: Record<string, Filler[]> = {
       "how": "scripts/predictive_validation.py",
       "kind": "action",
       "name": "Intraday Pipeline (model, probabilities, edges)"
+    },
+    {
+      "cadence": "only when you run it",
+      "file": "private_candidate_proof.yml",
+      "how": "scripts/predictive_validation.py",
+      "kind": "action",
+      "name": "Private candidate storage proof"
     }
   ],
   "derived_climb_profile": [
@@ -492,11 +506,11 @@ export const FILLED_BY: Record<string, Filler[]> = {
       "name": "Daily Pipeline (forecasts, settlement, skill, databank, derived)"
     },
     {
-      "cadence": "several times a day",
-      "file": "pipeline_intraday.yml",
+      "cadence": "only when you run it",
+      "file": "private_candidate_proof.yml",
       "how": "scripts/predictive_validation.py",
       "kind": "action",
-      "name": "Intraday Pipeline (model, probabilities, edges)"
+      "name": "Private candidate storage proof"
     }
   ],
   "edges": [

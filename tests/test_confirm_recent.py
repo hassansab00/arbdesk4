@@ -84,7 +84,10 @@ def test_the_tick_starts_it_beside_the_checkpoints_with_a_backstop():
     last steps collect both."""
     wf = (ROOT / ".github" / "workflows" / "tick.yml").read_text()
     assert "timeout 180 .venv/bin/python scripts/confirm_recent.py" in wf
-    run = lambda script: wf.index(f".venv/bin/python scripts/{script}")
+    def run(script):
+        command = (f".venv/bin/python scripts/private_model_runner.py scripts/{script}"
+                   if script == 'tick.py' else f".venv/bin/python scripts/{script}")
+        return wf.index(command)
     assert run("confirm_recent.py") < run("tick.py")
     assert run("ingest_trades.py") < run("tick.py")
     assert wf.index('"$RUNNER_TEMP/confirm.rc"') < run("tick.py")

@@ -38,3 +38,13 @@ def test_live_workers_require_private_model_preparation_and_refuse_public_fallba
     runs = '\n'.join(s.get('run','') for s in job['steps'])
     assert 'private_model_runner.py scripts/predictive_validation.py --score-only' in runs
     assert 'scripts/storage_acceptance.py' in runs
+
+
+def test_provenance_tracks_real_city_learning_and_excludes_prediction_rehearsals():
+    from tools.gen_provenance import build
+    owners = build()
+    assert any(o['file']=='pipeline_daily.yml' and o['how']=='scripts/predictive_validation.py'
+               for o in owners['derived_city_prediction_validation'])
+    assert all(o['file']!='private_candidate_proof.yml' for o in owners['prediction_checkpoints'])
+    assert all(o['file'] not in ('archive_observations.yml','pipeline_intraday.yml')
+               for o in owners['derived_wx_city_calibration'])
