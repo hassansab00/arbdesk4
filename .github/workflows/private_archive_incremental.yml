@@ -9,7 +9,7 @@ on:
         type: string
   # One bounded verification run after this exact operations branch is pushed.
   push:
-    branches: ['ops/private-incremental-proof-20261130']
+    branches: ['ops/private-incremental-proof-20261130', 'ops/private-definitions-proof-20261201']
 
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
       AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-      TABLES: ${{ github.event_name == 'push' && 'ingest_log,prediction_checkpoints,resolution_verdicts' || inputs.tables || 'all' }}
+      TABLES: ${{ github.ref_name == 'ops/private-definitions-proof-20261201' && 'markets,bands' || github.event_name == 'push' && 'ingest_log,prediction_checkpoints,resolution_verdicts' || inputs.tables || 'all' }}
     steps:
       - uses: actions/checkout@v4
         with:
