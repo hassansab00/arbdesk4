@@ -37,7 +37,14 @@ def reconcile(root, token, source_commit, *, source=archive.SOURCE_ROOT):
     if archive.git(source, 'remote', 'get-url', 'origin') not in {
             'https://github.com/hassansab00/arbdesk4', 'https://github.com/hassansab00/arbdesk4.git'}:
         raise archive.SnapshotError('Unexpected legacy source repository')
-    archive.git(source, 'merge-base', '--is-ancestor', source_commit, 'HEAD')
+    # A sparse Actions checkout may be shallow and hold only its current
+    # commit. Fetch the exact source snapshot without moving its HEAD.
+    present = subprocess.run(['git', '-C', str(source), 'cat-file', '-t', source_commit],
+                             capture_output=True, timeout=30)
+    if present.returncode or present.stdout.strip() != b'commit':
+        archive.git(source, 'fetch', '--quiet', '--depth=1', '--filter=blob:none', 'origin', source_commit)
+    if archive.git(source, 'rev-parse', source_commit + '^{commit}') != source_commit:
+        raise archive.SnapshotError('Exact committed legacy source snapshot is unavailable')
     archive.validate_destination(root, reader.REPO, token)
     private_commit = archive.git(root, 'rev-parse', 'HEAD')
     reader.verify_file(root / reader.INDEX, root=root, commit=private_commit)
@@ -138,8 +145,10 @@ def main():
         if process.returncode:
             raise archive.SnapshotError('Private reconciliation clone failed')
         result = reconcile(root, token, args.source_commit)
-    except Exception:
-        print(json.dumps(dict(ok=False, reason='Private legacy reconciliation refused; no retirement ran',
+    except Exception as exc:
+        # Only our fixed diagnostic messages are safe for public job logs.
+        reason = str(exc) if isinstance(exc, (archive.SnapshotError, reader.PrivateArchiveUnavailable)) else type(exc).__name__
+        print(json.dumps(dict(ok=False, reason=reason,
                               live_retirement_allowed=False)))
         return 1
     print(json.dumps(result, sort_keys=True))
