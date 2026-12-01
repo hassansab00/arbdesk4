@@ -22,6 +22,8 @@ import private_archive_read as reader
 from private_archive_bootstrap import DESTINATION
 
 DEFAULT_TABLES = ('ingest_log', 'prediction_checkpoints', 'resolution_verdicts')
+# This source is intentionally absent from the disabled legacy public writer.
+TABLES = dict(mirror.TABLES, book_snapshots_full={'kind':'append', 'time':'observed_at', 'pk':['snapshot_id']})
 
 
 def log_preservation(result):
@@ -100,7 +102,11 @@ def export_tables(root, names, today):
         for name in names:
             before = copy.deepcopy(manifest['tables'].get(name))
             try:
-                count, state = mirror.mirror_one(name, mirror.TABLES[name], manifest, today, False)
+                if name == 'book_snapshots_full':
+                    from private_raw_books import export
+                    count, state = export(root, manifest, today)
+                else:
+                    count, state = mirror.mirror_one(name, TABLES[name], manifest, today, False)
                 current = manifest['tables'][name]
                 old = {x['file'] for x in (before or {}).get('files', [])}
                 for item in current.get('files', []):
@@ -126,7 +132,7 @@ def export_tables(root, names, today):
 
 def incremental(root, names, token, *, today=None):
     root = Path(root).resolve()
-    if not names or len(set(names)) != len(names) or any(n not in mirror.TABLES for n in names):
+    if not names or len(set(names)) != len(names) or any(n not in TABLES for n in names):
         raise private.SnapshotError('Select distinct supported mirror tables')
     destination = private.validate_destination(root, DESTINATION, token)
     env = private.git_environment(DESTINATION, token)
@@ -215,7 +221,7 @@ def main(argv=None):
         if args.restore_verdicts:
             private.validate_destination(root, DESTINATION, token)
             restored = restore_private_verdicts(root)
-        names = sorted(mirror.TABLES) if args.tables == 'all' else args.tables.split(',')
+        names = sorted(TABLES) if args.tables == 'all' else args.tables.split(',')
         result = incremental(root, names, token)
         if args.tables == 'all':
             log_preservation(result)

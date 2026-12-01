@@ -31,6 +31,10 @@
     "kind": "closed",
     "time_column": "mirror_resolution_date"
   },
+  "book_snapshots_full": {
+    "kind": "append",
+    "time_column": "observed_at"
+  },
   "cities": {
     "kind": "snapshot",
     "time_column": null
