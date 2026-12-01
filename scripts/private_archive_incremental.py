@@ -31,9 +31,12 @@ def log_preservation(result):
     from common import log_run
     tables = result.get('tables', {})
     rows = sum(t.get('rows_exported', 0) for t in tables.values())
+    failed = [n for n, t in tables.items() if not t.get('ok')]
+    if result.get('definitions', {}).get('ok') is False:
+        failed.append('market_definitions')
     log_run('mirror_to_repo', 'ok' if result.get('ok') else 'error', rows,
             {'mode': 'private_preservation', 'tables': len(tables),
-             'failed': [n for n,t in tables.items() if not t.get('ok')],
+             'failed': failed,
              'live_retirement_allowed': False})
     obs = tables.get('weather_observations', {})
     log_run('archive_observations', 'attention' if obs.get('ok') else 'error',
@@ -134,6 +137,15 @@ def incremental(root, names, token, *, today=None):
     receipt = checked_inventory(root)
     started = dt.datetime.now(dt.timezone.utc)
     results, changed = export_tables(root, names, today or started.date())
+    definitions = None
+    if {'markets', 'bands'}.issubset(names):
+        from private_market_definitions import export
+        try:
+            definitions, files = export(root, json.loads((root / private.MIRROR).read_text()),
+                                        today or started.date())
+            changed.extend(files)
+        except Exception:
+            definitions = {'ok': False, 'reason': 'Recent market definitions were not completely verified'}
     paths = [*changed, private.MIRROR]
     for relative in paths:
         receipt['files'][relative] = private.file_receipt(private.checked_path(root, relative))
@@ -145,6 +157,8 @@ def incremental(root, names, token, *, today=None):
               'source_commit': private.git(private.SOURCE_ROOT, 'rev-parse', 'HEAD'),
               'repo': DESTINATION, 'tables': results, 'live_retirement_allowed': False,
               'coverage': 'existing mirror windows; not change-data capture or all-table coverage'}
+    if definitions is not None:
+        report['definitions'] = definitions
     run_path = f'data/reader_proofs/incremental-{started.strftime("%Y%m%dT%H%M%S%fZ")}.json'
     publish_immutable(root / run_path, (json.dumps(report, sort_keys=True, indent=2) + '\n').encode())
     (root / private.RECEIPT).write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
@@ -172,8 +186,12 @@ def incremental(root, names, token, *, today=None):
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
-    return dict(ok=all(r['ok'] for r in results.values()), remote_commit=remote,
-                tables=results, verified_new_files=len(changed), live_retirement_allowed=False)
+    result = dict(ok=all(r['ok'] for r in results.values()) and (definitions is None or definitions['ok']),
+                  remote_commit=remote, tables=results, verified_new_files=len(changed),
+                  live_retirement_allowed=False)
+    if definitions is not None:
+        result['definitions'] = definitions
+    return result
 
 
 def main(argv=None):

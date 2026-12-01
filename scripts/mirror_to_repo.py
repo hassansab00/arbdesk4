@@ -347,9 +347,9 @@ def read_rows(table, spec, filters):
     """Every row matching `filters`, in primary-key order, keyset-paged."""
     pk = pk_list(spec)
     table = spec.get("source") or table
-    select = "*"
+    select = spec.get("select") or "*"
     if spec.get("via"):
-        select = f"*,{spec['via']}!inner({spec['date']})"
+        select += f",{spec['via']}!inner({spec['date']})"
     rows, last = [], None
     while True:
         params = [("select", select)] + list(filters)
@@ -529,7 +529,7 @@ def recent_definitions(manifest, today, dry_run):
         through = manifest["tables"].get(table, {}).get("through") or \
             (today - dt.timedelta(days=CLOSED_AFTER_DAYS)).isoformat()
         filters = [(col, f"gt.{through}")]
-        rows = read_rows(table, spec, filters)
+        rows = read_rows(table, dict(spec, select=",".join(cols)), filters)
         count_filters = filters if table == "markets" else \
             [("select", "band_id,markets!inner(resolution_date)")] + filters
         n = exact_count(table, count_filters)
