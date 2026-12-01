@@ -61,7 +61,10 @@ def window_blob(window, call):
     out = io.StringIO(newline='')
     writer = csv.DictWriter(out, fieldnames=FIELDS, lineterminator='\n')
     writer.writeheader()
-    after, hashes = None, []
+    # Start at the already-fingerprinted minimum key. Otherwise a late day
+    # can scan every older primary-key entry before reaching its first page.
+    after = window['first_id'] - 1 if window['first_id'] > -(2**63) else None
+    hashes = []
     while len(hashes) < window['rows']:
         page = call('raw_book_archive_page_v1', dict(p_day=window['day'], p_last_id=window['last_id'],
                                                    p_after=after, p_limit=250))
