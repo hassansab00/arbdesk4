@@ -56,6 +56,9 @@ def mirrored_rows(table, first, through, root=None, where=None):
             for row in csv.DictReader(io.TextIOWrapper(raw)):
                 count += 1
                 if where is None or where(row):
+                    if private_root and table == 'live_capture' and row.get('kind') == 'wx_features':
+                        from private_input_encoding import payload
+                        row = dict(row, payload=payload(row['payload'], row['capture_id']))
                     rows.append(row)
         if count != entry["rows"]:
             raise ValueError(table + " mirror count mismatch")

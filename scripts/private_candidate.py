@@ -85,7 +85,10 @@ def main():
             if proc.returncode:
                 raise archive.SnapshotError('Private model clone failed')
         if args.worker:
-            return stage(root, args.stage, token)
+            result = stage(root, args.stage, token)
+            from private_input_encoding import preserve_receipt
+            preserve_receipt(root)
+            return result
         archive.validate_destination(root, store.reader.REPO, token)
         if args.seed:
             store.seed(root)
