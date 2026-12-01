@@ -19,6 +19,9 @@ export function privateMirrorCatalog(raw:unknown,files:Record<string,Proof>):Man
  if(!tables||typeof tables!=='object'||Array.isArray(tables))throw new Error('Private mirror catalog is missing.');
  const datasets:Record<string,Dataset>={};
  for(const [table,value] of Object.entries(tables)){
+  // This recovery namespace includes multiple owners' private financial rows.
+  // Keep it out of generic browser catalogs and raw-packet previews.
+  if(table==='original_side_evidence')continue;
   if(!Object.prototype.hasOwnProperty.call(specs,table))continue;
   const schema=(specs as Record<string,{kind:string;time_column:string|null}>)[table];
   const state=value as {kind?:string;through?:string;files?:{file:string;rows:number;sha256:string;from?:string;to?:string;exported_at?:string}[]}|null;

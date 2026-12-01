@@ -23,7 +23,9 @@ from private_archive_bootstrap import DESTINATION
 
 DEFAULT_TABLES = ('ingest_log', 'prediction_checkpoints', 'resolution_verdicts')
 # This source is intentionally absent from the disabled legacy public writer.
-TABLES = dict(mirror.TABLES, book_snapshots_full={'kind':'append', 'time':'observed_at', 'pk':['snapshot_id']})
+TABLES = dict(mirror.TABLES,
+              book_snapshots_full={'kind':'append', 'time':'observed_at', 'pk':['snapshot_id']},
+              original_side_evidence={'kind':'snapshot', 'pk':['entity', 'record_id']})
 
 
 def log_preservation(result):
@@ -105,6 +107,10 @@ def export_tables(root, names, today):
                 if name == 'book_snapshots_full':
                     from private_raw_books import export
                     count, state = export(root, manifest, today)
+                elif name == 'original_side_evidence':
+                    from private_original_sides import export
+                    count, state, extra = export(root, manifest, today)
+                    changed.extend(extra)
                 else:
                     count, state = mirror.mirror_one(name, TABLES[name], manifest, today, False)
                 current = manifest['tables'][name]

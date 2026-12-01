@@ -134,10 +134,12 @@ test('mirror manifest, file registrations, payload bytes and row counts must agr
 });
 test('unknown tables, namespace traversal and mismatched source cannot expose files',async()=>{
  const f=fixture();
- f.mirrors.tables.original_side_sessions={kind:'snapshot',files:[{file:'private.csv.gz'}]};f.saveMirror();
+ f.mirrors.tables.original_side_sessions={kind:'snapshot',files:[{file:'private.csv.gz'}]};
+ f.mirrors.tables.original_side_evidence={kind:'snapshot',files:[{file:'private.csv.gz'}]};f.saveMirror();
  const r=await lib.readPrivateArchive(new URLSearchParams('source=mirror'),token,f.fetcher);
  assert.equal(r.datasets['mirror.original_side_sessions'],undefined);
- for(const dataset of ['mirror.original_side_sessions','mirror.__proto__','mirror.weather_observations/../../settings','forecasts']){
+ assert.equal(r.datasets['mirror.original_side_evidence'],undefined);
+ for(const dataset of ['mirror.original_side_evidence','mirror.original_side_sessions','mirror.__proto__','mirror.weather_observations/../../settings','forecasts']){
   await assert.rejects(lib.readPrivateArchive(mq(dataset,'unexpected.csv.gz'),token,f.fetcher),/Unknown private/);
  }
  await assert.rejects(lib.readPrivateArchive(mq('mirror.weather_observations','../unexpected.csv.gz'),token,f.fetcher),/not registered/);

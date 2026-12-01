@@ -275,6 +275,10 @@
     "kind": "append",
     "time_column": "created_at"
   },
+  "original_side_evidence": {
+    "kind": "snapshot",
+    "time_column": null
+  },
   "paper_accounts": {
     "kind": "snapshot",
     "time_column": null
