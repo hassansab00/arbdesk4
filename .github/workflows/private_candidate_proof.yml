@@ -41,6 +41,11 @@ jobs:
       - run: pip install -r requirements.wxpredict.txt
       - name: Seed exact committed model lineage and verified artifacts privately
         run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --seed
+      - name: Learn and preserve original city calibration privately
+        timeout-minutes: 5
+        run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --stage city
+      - name: Plan the unchanged fixed challenger bootstrap
+        run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --stage bootstrap_plan
       - name: Plan the existing legacy candidate with private history
         run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --stage plan
       - name: Plan the existing current candidate with private history

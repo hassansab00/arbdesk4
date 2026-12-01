@@ -17,7 +17,7 @@ def test_multiple_signed_zeroes_are_recovered_only_with_exact_original_hash():
     before = json.dumps(packet)
     restored, proof = encoding.recover(packet)
     assert encoding.digest(restored['row']) == packet['row_sha256']
-    assert proof['signed_zero_fields'] == ['a', 'c'] and proof['numeric_values_changed'] is False
+    assert proof['signed_zero_paths'] == [['a'], ['c']] and proof['numeric_values_changed'] is False
     assert math.copysign(1, restored['row']['a']) == -1 and math.copysign(1, restored['row']['b']) == 1
     assert restored['row'] == stored and restored['timestamp'] == packet['timestamp']
     assert json.dumps(packet) == before
@@ -67,5 +67,15 @@ def test_the_unchanged_frozen_input_validator_requires_and_accepts_the_exact_pre
     with pytest.raises(ValueError, match='hash mismatch'):
         attach(stored)
     recovered, proof = encoding.recover(stored)
-    assert proof['signed_zero_fields'] == ['precip_3h_in', 't_0600_c']
+    assert proof['signed_zero_paths'] == [['precip_3h_in'], ['t_0600_c']]
     assert attach(recovered) == attach(original)
+
+
+def test_nested_authority_input_encoding_is_part_of_the_same_original_checksum():
+    original = dict(rmax_c=-0.0, authority_input=dict(rmax_c=-0.0, rmax_unit=0), series=[-0.0,0.0])
+    stored = dict(rmax_c=0.0, authority_input=dict(rmax_c=0.0, rmax_unit=0), series=[0.0,0.0])
+    packet = dict(row=stored, row_sha256=encoding.digest(original))
+    recovered, proof = encoding.recover(packet)
+    assert encoding.digest(recovered['row']) == encoding.digest(original)
+    assert proof['signed_zero_paths'] == [['authority_input','rmax_c'], ['rmax_c'], ['series',0]]
+    assert stored['authority_input']['rmax_c'] == 0.0 and math.copysign(1,stored['authority_input']['rmax_c']) == 1
