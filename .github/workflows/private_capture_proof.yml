@@ -15,7 +15,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,10 +25,18 @@ jobs:
             tools/wxpredict
           sparse-checkout-cone-mode: true
       - uses: actions/setup-python@v5
-        with: { python-version: '3.11' }
+        with: {python-version: '3.11'}
       - run: pip install -r requirements.runtime.txt
-      - name: Read and verify private weather captures without database access
+      - name: Verify the existing temperature research RPC chain
         env:
-          AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
           PYTHONPATH: scripts:tools
-        run: python scripts/private_capture_prepare.py --private-root "$RUNNER_TEMP/ad4-capture-proof"
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          python - <<'PY'
+          import json
+          from wxpredict.temperature_live import run
+          result = run()
+          assert result['changes_serving'] is False
+          print(json.dumps({key: result[key] for key in ('state', 'new', 'scored', 'elapsed_seconds', 'changes_serving')}))
+          PY
