@@ -15,7 +15,8 @@ def main():
     if len(sys.argv) < 2:
         raise ValueError('An existing model consumer entry point is required')
     entry = (SOURCE / sys.argv[1]).resolve()
-    allowed = {'scripts/tick.py', 'scripts/probability_engine.py', 'tools/wxpredict/wxrd_live.py'}
+    allowed = {'scripts/tick.py', 'scripts/probability_engine.py',
+               'scripts/predictive_validation.py', 'tools/wxpredict/wxrd_live.py'}
     if not entry.is_relative_to(SOURCE) or entry.relative_to(SOURCE).as_posix() not in allowed:
         raise ValueError('Unexpected private model consumer')
     sys.argv = [str(entry), *sys.argv[2:]]

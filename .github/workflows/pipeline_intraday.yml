@@ -82,6 +82,8 @@ jobs:
       AD4_PRIVATE_CAPTURE_COMMIT: unavailable
       AD4_PRIVATE_TRAINING_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
       AD4_PRIVATE_TRAINING_COMMIT: unavailable
+      AD4_PRIVATE_MODEL_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
+      AD4_PRIVATE_MODEL_COMMIT: unavailable
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -97,7 +99,7 @@ jobs:
         timeout-minutes: 2
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training
+        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models
 
       - name: Mark pricing cycle
         if: ${{ !cancelled() }}
@@ -145,7 +147,7 @@ jobs:
         id: probabilities
         if: ${{ !cancelled() }}
         timeout-minutes: 11
-        run: python scripts/run_stage.py --stage probabilities --seconds 600 -- python scripts/probability_engine.py
+        run: python scripts/run_stage.py --stage probabilities --seconds 600 -- python scripts/private_model_runner.py scripts/probability_engine.py
 
       # 3. Edges. Python rather than the Postgres compute_edges RPC that the
       #    n8n spec (§7.6) describes: the ladder-walk and fee-curve math
@@ -293,7 +295,7 @@ jobs:
           if [ "$(date -u +%H)" = "02" ]; then
             echo 'Overnight city scoring is owned by Archive Observations (02:36 UTC); its score-only step and ingest receipt remain independently checked.'
           else
-            python scripts/run_stage.py --stage scoring --seconds 200 -- python scripts/predictive_validation.py --score-only
+            python scripts/run_stage.py --stage scoring --seconds 200 -- python scripts/private_model_runner.py scripts/predictive_validation.py --score-only
           fi
       - name: Queue the stored page refresh
         if: ${{ !cancelled() }}
