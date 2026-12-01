@@ -47,7 +47,8 @@ def export(path, *, call=rpc):
             fh.write(document)
             fh.flush()
             os.fsync(fh.fileno())
-        subprocess.run(['node',str(ROOT/'tools/restore_original_sides.cjs'),temporary],cwd=ROOT,check=True)
+        subprocess.run(['node',str(ROOT/'tools/restore_original_sides.cjs'),temporary],cwd=ROOT,
+                       check=True,capture_output=True,timeout=300)
         # Hard-link publication is atomic and refuses a concurrently created
         # target; os.replace would silently overwrite a different archive.
         os.link(temporary,path)

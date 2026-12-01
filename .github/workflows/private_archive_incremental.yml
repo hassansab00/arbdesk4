@@ -36,11 +36,17 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts
+            tools
+            supabase/migrations
+            tests/database
           sparse-checkout-cone-mode: true
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - run: pip install -r requirements.runtime.txt
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: npm ci --prefix tests/database --ignore-scripts
       - name: Export, commit, push and verify private incremental files
         run: PYTHONPATH=scripts python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-incremental" --tables "$TABLES"
       # No public payload artifacts, source push, delete, prune or compaction.

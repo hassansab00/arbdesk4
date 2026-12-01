@@ -64,6 +64,8 @@ jobs:
           sparse-checkout: |
             scripts
             tools
+            supabase/migrations
+            tests/database
             data/models/wxrd
             data/training
           sparse-checkout-cone-mode: true
@@ -71,6 +73,9 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r requirements.wxpredict.txt
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: npm ci --prefix tests/database --ignore-scripts
       - name: Measure database headroom independently of preservation
         if: ${{ !cancelled() }}
         timeout-minutes: 2
