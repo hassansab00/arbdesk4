@@ -71,11 +71,24 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r requirements.wxpredict.txt
+      - name: Measure database headroom independently of preservation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: PYTHONPATH=scripts python scripts/storage_acceptance.py
       - name: Export and verify private mirror without retirement
         run: PYTHONPATH=scripts python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-incremental" --tables all --restore-verdicts
       - name: Preserve nightly training and learning outputs privately
         if: ${{ !cancelled() && github.event.inputs.archive_only != 'true' }}
         run: PYTHONPATH=scripts:tools python scripts/private_training.py --private-root "$RUNNER_TEMP/ad4-incremental"
+      - name: Score original city predictions with the private candidate registry
+        if: ${{ !cancelled() && github.event.inputs.archive_only != 'true' }}
+        timeout-minutes: 4
+        env:
+          PYTHONPATH: scripts:tools
+          AD4_PRIVATE_MODEL_ROOT: ${{ runner.temp }}/ad4-incremental
+        run: |
+          export AD4_PRIVATE_MODEL_COMMIT="$(git -C "$AD4_PRIVATE_MODEL_ROOT" rev-parse HEAD)"
+          python scripts/private_model_runner.py scripts/predictive_validation.py --score-only
   archive:
     # Preservation-only migration: keep legacy implementation for reference,
     # but never run public exports or live retirement under this workflow.

@@ -1,0 +1,99 @@
+name: Private candidate storage proof
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ops/private-candidate-proof-20261201']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-candidate-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    env:
+      PYTHONPATH: scripts:tools
+      AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      PREDICTIVE_PRIMARY: wxrd3-horizons-v1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tools
+            data/models/wxrd
+            data/eval/wxpredict/cycles
+            data/eval/wxpredict/current_forecast
+            data/eval/wxpredict/city_calibration
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.wxpredict.txt
+      - name: Seed exact committed model lineage and verified artifacts privately
+        run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --seed
+      - name: Learn and preserve original city calibration privately
+        timeout-minutes: 5
+        run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --stage city
+      - name: Plan the unchanged fixed challenger bootstrap
+        run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --stage bootstrap_plan
+      - name: Plan the existing legacy candidate with private history
+        run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --stage plan
+      - name: Plan the existing current candidate with private history
+        id: current
+        run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --stage current_plan
+      - name: Diagnose original input integrity without modifying records
+        if: ${{ failure() && steps.current.outcome == 'failure' }}
+        run: python scripts/private_input_audit.py "$RUNNER_TEMP/ad4-model-proof"
+      - name: Prepare a separate bounded private reader
+        if: ${{ !cancelled() }}
+        run: python scripts/private_capture_prepare.py --private-root "$RUNNER_TEMP/ad4-model-reader-proof" --with-training --with-models --github-env
+      - name: Verify model pointers and weights without database or writer credentials
+        if: ${{ !cancelled() }}
+        env:
+          AD4_PRIVATE_ARCHIVE_TOKEN: ''
+          SUPABASE_URL: ''
+          SUPABASE_SERVICE_KEY: ''
+        run: |
+          python - <<'PY'
+          import os
+          from private_model_io import bind
+          from wxpredict import cycle_registry, current_registry, model_artifacts
+          with bind(os.environ['AD4_PRIVATE_MODEL_ROOT'], os.environ['AD4_PRIVATE_MODEL_COMMIT']):
+              selected = cycle_registry.selected()
+              if selected:
+                  meta = selected[1]
+                  for item in meta.get('models') or [meta]:
+                      model_artifacts.ensure(dict(asset_url=item['asset_url'],
+                          model_sha256=item.get('sha256') or item['model_sha256']))
+              current_registry.selected()
+          print('Verified private model read; no database download or serving change')
+          PY
+      - name: Exercise existing live entry points through private model storage
+        # provenance: dry-run-only
+        timeout-minutes: 7
+        run: |
+          python - <<'PY'
+          import json, re, subprocess, sys
+          for entry in ('scripts/tick.py', 'tools/wxpredict/wxrd_live.py'):
+              result = subprocess.run([sys.executable, 'scripts/private_model_runner.py', entry, '--dry-run'],
+                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                  timeout=240 if entry=='scripts/tick.py' else 120)
+              private_refused = 'Private candidates unavailable' in result.stdout
+              ok = result.returncode==0 and not private_refused
+              frames = re.findall(r'File "([^"\n]+)", line ([0-9]+)', result.stderr)
+              print(json.dumps(dict(entry=entry, dry_run=True, ok=ok, private_refused=private_refused,
+                  source_frames=[dict(file=p.rsplit('/',1)[-1],line=n) for p,n in frames])))
+              if not ok:
+                  raise SystemExit(1)
+          PY

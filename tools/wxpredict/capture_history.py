@@ -68,7 +68,11 @@ def read(first, last, kinds=None, prefixes=None, root=None, receipt_kinds=()):
                 available=max((r['captured_at'],r['written_at']),key=unix)
                 if not first<=unix(available)<last:
                     continue
-            out.append((r["kind"], r["key"], available, r["payload"]))
+            value = r['payload']
+            if private_root and r['kind'] == 'wx_features':
+                from private_input_encoding import payload
+                value = payload(value, r['capture_id'])
+            out.append((r["kind"], r["key"], available, value))
         if count != entry["rows"]:
             raise ValueError("capture mirror row count mismatch")
     return out

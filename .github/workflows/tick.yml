@@ -54,6 +54,8 @@ jobs:
       AD4_PRIVATE_CAPTURE_COMMIT: unavailable
       AD4_PRIVATE_TRAINING_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
       AD4_PRIVATE_TRAINING_COMMIT: unavailable
+      AD4_PRIVATE_MODEL_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
+      AD4_PRIVATE_MODEL_COMMIT: unavailable
     runs-on: ubuntu-latest
     # 5 minutes from 9 Oct (was 3). The longest this job can honestly run:
     # the deadline below (110 s, starting 2-4 s in), then the NWS steps, which
@@ -120,7 +122,7 @@ jobs:
         timeout-minutes: 2
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-        run: PYTHONPATH=scripts:tools .venv/bin/python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training
+        run: PYTHONPATH=scripts:tools .venv/bin/python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models
 
       - name: Trade prints, started beside the other steps (replaces n8n P0.4)
         # IN THE BACKGROUND, NOT LAST (28 Sep). Run last, the trade prints got
@@ -194,7 +196,7 @@ jobs:
           TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
           TICK_AT: ${{ github.event.inputs.at }}
           LIVE_CAPTURE_IEM: ${{ runner.temp }}/iem_answer.txt
-        run: .venv/bin/python scripts/tick.py
+        run: .venv/bin/python scripts/private_model_runner.py scripts/tick.py
       - name: Shared weather forward test
         id: shared_weather
         if: ${{ !cancelled() && github.event.inputs.dry_run != 'true' }}
@@ -310,7 +312,7 @@ jobs:
             .venv-wx-build/bin/python -c "import lightgbm, numpy, pandas, requests, scipy"
             mv .venv-wx-build .venv-wx
           fi
-          .venv-wx/bin/python tools/wxpredict/wxrd_live.py
+          .venv-wx/bin/python scripts/private_model_runner.py tools/wxpredict/wxrd_live.py
       # Complete independent capture and settlement work before reporting a
       # research failure. continue-on-error above must not hide a failed run.
       - name: Report research stage failures

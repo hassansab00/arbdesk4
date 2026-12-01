@@ -46,6 +46,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 # A job name built at run time, or written by a script the workflow's script
 # starts, rather than spelled out in the workflow's own scripts.
 INDIRECT = {
+    ("pipeline_intraday.yml", "probability_engine"): ("private_model_runner.py", "'scripts/probability_engine.py'"),
     ("archive_observations.yml", "archive_observations"): ("private_archive_incremental.py", "'archive_observations'"),
     ("archive_observations.yml", "restore_verdicts"): ("private_archive_incremental.py", "'restore_verdicts.py'"),
     ("archive_observations.yml", "P2.9_honest_record"): ("private_training.py", "import honest_record as mod"),

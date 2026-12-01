@@ -270,14 +270,27 @@ def read_definitions(root=None):
     """(markets, bands) as lists of dicts: the mirror's rows, and for the
     markets it does not hold yet the nightly definitions file's
     (data/training/market_definitions; ask_backtest.read_definitions' rule)."""
-    root = root or common.ROOT
+    private_root = os.environ.get('AD4_PRIVATE_RESEARCH_ROOT')
+    private_commit = os.environ.get('AD4_PRIVATE_RESEARCH_COMMIT', '')
+    if private_root and root is not None and os.path.realpath(root) != os.path.realpath(private_root):
+        raise ValueError('Private definitions cannot use another root')
+    root = private_root or root or common.ROOT
+    recent = None
+    if private_root:
+        from private_market_definitions import paths
+        from private_archive_read import verify_file
+        verified = paths(root, private_commit)
+        recent = {table: os.path.join(root, path) for table, path in zip(('markets', 'bands'), verified[1:])}
     out = {}
     for table, key in (("markets", "market_id"), ("bands", "band_id")):
         rows = {}
         for path in sorted(glob.glob(os.path.join(root, f"data/mirror/{table}/*.csv.gz"))):
+            if private_root:
+                verify_file(path, root=private_root, commit=private_commit)
             for r in common.read_csv(path):
                 rows[r[key]] = r
-        for path in sorted(glob.glob(os.path.join(root, f"data/training/market_definitions/{table}-*.csv.gz"))):
+        definitions = [recent[table]] if recent is not None else sorted(glob.glob(os.path.join(root, f"data/training/market_definitions/{table}-*.csv.gz")))
+        for path in definitions:
             for r in common.read_csv(path):
                 rows.setdefault(r[key], r)
         out[table] = list(rows.values())

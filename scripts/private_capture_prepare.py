@@ -51,7 +51,39 @@ def training_paths(root, commit):
     return [SEED, *sorted(paths)]
 
 
-def prepare(root, token, now=None, include_training=False):
+def research_paths(root, commit, first, last):
+    """Only the retained first-call inputs and labels required by research."""
+    from private_market_definitions import MARKER
+    reader.verify_file(root / METADATA[2], root=root, commit=commit)
+    reader.verify_file(root / MARKER, root=root, commit=commit)
+    state = json.loads((root / METADATA[2]).read_text())['tables']
+    selected = [MARKER]
+    for table in ('prediction_checkpoints', 'fact_checkpoint_outcome', 'variant_shadow_checkpoints', 'live_capture'):
+        if unix(state[table]['through']) < last:
+            raise ValueError('Private research mirror has not reached its evaluation boundary')
+        for item in state[table]['files']:
+            if item.get('from') and unix(item['from']) >= last or unix(item['to']) <= first:
+                continue
+            name = item['file']
+            if not re.fullmatch(r'[A-Za-z0-9_.-]+\.csv\.gz', name):
+                raise ValueError('Invalid private research filename')
+            selected.append('data/mirror/' + table + '/' + name)
+    for table in ('markets', 'bands'):
+        for item in state[table]['files']:
+            name = item['file']
+            if not re.fullmatch(r'[A-Za-z0-9_.-]+\.csv\.gz', name):
+                raise ValueError('Invalid private definition mirror filename')
+            selected.append('data/mirror/' + table + '/' + name)
+    definitions = json.loads((root / MARKER).read_text())['files']
+    for table in ('markets', 'bands'):
+        path = definitions[table]['path']
+        if not re.fullmatch(r'data/training/market_definitions/' + table + r'-[a-f0-9]{64}\.csv\.gz', path):
+            raise ValueError('Invalid private definition pair path')
+        selected.append(path)
+    return selected
+
+
+def prepare(root, token, now=None, include_training=False, include_models=False, include_research=False):
     root = Path(root).resolve()
     source = SOURCE_ROOT.resolve()
     if not token:
@@ -81,6 +113,12 @@ def prepare(root, token, now=None, include_training=False):
     metadata = list(METADATA)
     if include_training:
         metadata.append('data/private_training_seed.json')
+    if include_models:
+        metadata.append('data/private_model_seed.json')
+        from private_model_store import CATALOG, REQUIRED
+        metadata.extend([CATALOG, *REQUIRED])
+    if include_research:
+        metadata.append('data/private_market_definitions.json')
     git(root, 'sparse-checkout', 'set', '--no-cone', *['/' + p for p in metadata], env=env)
     git(root, 'checkout', '--quiet', '--detach', 'FETCH_HEAD', env=env)
     commit = git(root, 'rev-parse', 'HEAD', env=env)
@@ -91,9 +129,21 @@ def prepare(root, token, now=None, include_training=False):
     paths = select_paths(root, commit, first, last)
     if include_training:
         paths.extend(training_paths(root, commit))
+    if include_models:
+        from private_model_store import paths as model_paths
+        paths.extend(model_paths(root, commit, live=True))
+    if include_research:
+        # The recipe uses a 60-day fit plus 14-day holdout and a dated
+        # forward window. 120 days includes their original call margins.
+        paths.extend(research_paths(root, commit, (now - dt.timedelta(days=120)).timestamp(),
+                                    now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()))
+    paths = sorted(set(paths))
     git(root, 'sparse-checkout', 'set', '--no-cone', *['/' + p for p in [*METADATA, *paths]], env=env)
     for path in paths:
         reader.verify_file(root / path, root=root, commit=commit)
+    if include_research:
+        from private_market_definitions import paths as definitions
+        definitions(root, commit, minimum_asof=now - dt.timedelta(hours=36))
     # Parse/count exactly the rows the serving reader will see, before opt-in.
     from wxpredict import capture_history
     previous = {k: os.environ.get(k) for k in ('AD4_PRIVATE_CAPTURE_ROOT', 'AD4_PRIVATE_CAPTURE_COMMIT')}
@@ -107,7 +157,7 @@ def prepare(root, token, now=None, include_training=False):
             else:
                 os.environ[k] = v
     return {'root': str(root), 'commit': commit, 'files': len(paths), 'rows': len(rows),
-            'training': include_training}
+            'training': include_training, 'models': include_models, 'research': include_research}
 
 
 def main():
@@ -115,10 +165,13 @@ def main():
     parser.add_argument('--private-root', required=True)
     parser.add_argument('--github-env', action='store_true')
     parser.add_argument('--with-training', action='store_true')
+    parser.add_argument('--with-models', action='store_true')
+    parser.add_argument('--with-research', action='store_true')
     args = parser.parse_args()
     try:
         result = prepare(args.private_root, os.environ.get('AD4_PRIVATE_ARCHIVE_TOKEN', ''),
-                         include_training=args.with_training)
+                         include_training=args.with_training, include_models=args.with_models,
+                         include_research=args.with_research)
         if args.github_env:
             if any('\n' in result[k] or '\r' in result[k] for k in ('root', 'commit')):
                 raise ValueError('Invalid environment path')
@@ -126,6 +179,10 @@ def main():
                 fh.write('AD4_PRIVATE_CAPTURE_ROOT=' + result['root'] + '\nAD4_PRIVATE_CAPTURE_COMMIT=' + result['commit'] + '\n')
                 if result['training']:
                     fh.write('AD4_PRIVATE_TRAINING_ROOT=' + result['root'] + '\nAD4_PRIVATE_TRAINING_COMMIT=' + result['commit'] + '\n')
+                for kind in ('models', 'research'):
+                    if result[kind]:
+                        name = 'MODEL' if kind == 'models' else 'RESEARCH'
+                        fh.write('AD4_PRIVATE_' + name + '_ROOT=' + result['root'] + '\nAD4_PRIVATE_' + name + '_COMMIT=' + result['commit'] + '\n')
         # Internal object identifiers and row payloads stay out of public logs.
         print(json.dumps({'ok': True, 'files_verified': result['files'], 'rows_checked': result['rows']}))
         return 0
