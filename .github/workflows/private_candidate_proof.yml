@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: private-candidate-proof-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -40,10 +44,16 @@ jobs:
       - name: Plan the existing legacy candidate with private history
         run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --stage plan
       - name: Plan the existing current candidate with private history
+        id: current
         run: python scripts/private_candidate.py --private-root "$RUNNER_TEMP/ad4-model-proof" --stage current_plan
+      - name: Diagnose original input integrity without modifying records
+        if: ${{ failure() && steps.current.outcome == 'failure' }}
+        run: python scripts/private_input_audit.py "$RUNNER_TEMP/ad4-model-proof"
       - name: Prepare a separate bounded private reader
+        if: ${{ !cancelled() }}
         run: python scripts/private_capture_prepare.py --private-root "$RUNNER_TEMP/ad4-model-reader-proof" --with-training --with-models --github-env
       - name: Verify model pointers and weights without database or writer credentials
+        if: ${{ !cancelled() }}
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ''
           SUPABASE_URL: ''
