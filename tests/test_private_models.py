@@ -52,6 +52,7 @@ def models(world, monkeypatch):
 def test_private_seed_keeps_committed_identities_and_is_verified_before_reuse(models):
     source, private, remote, sha, meta, weights = models
     assert store.seed(private, source) == []
+    assert store.publish(str(private), 'fixture') == 0
     assert git(source, 'status', '--porcelain') == ''
     assert (private / store.artifact_path(sha)).read_bytes() == weights.read_bytes()
     assert git(private, 'rev-parse', 'HEAD') == git(remote, 'rev-parse', 'HEAD')

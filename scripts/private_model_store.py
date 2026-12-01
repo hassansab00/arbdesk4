@@ -35,6 +35,7 @@ def changed_paths(root):
 
 
 def publish(root, token, *, stage='models', exit_ok=True):
+    root = Path(root).resolve()
     if stage != 'artifact':
         refresh_reader_catalog(root)
     return training.publish(root, token, changed_paths(root),
