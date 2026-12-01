@@ -118,6 +118,14 @@ def export(root, manifest, today, *, call=None):
         blob = window_blob(window, call)
         filename = f'raw-books-{window["day"]}-{window["source_sha256"]}.csv.gz'
         relative = f'data/mirror/{DATASET}/' + filename
+        existing_path = archive.checked_path(root, relative)
+        if existing_path.exists():
+            reader.verify_file(existing_path, root=root, commit=commit)
+            original = existing_path.read_bytes()
+            if gzip.decompress(original) != gzip.decompress(blob):
+                raise ValueError('Raw book source identity has conflicting preserved bytes')
+            # Keep the first verified gzip encoding even across runtime changes.
+            blob = original
         upper = str(dt.date.fromisoformat(window['day']) + dt.timedelta(days=1)) + 'T00:00:00+00:00'
         selected.append(dict(file=filename, rows=window['rows'], sha256=sha(blob), source_day=window['day'],
             source_sha256=window['source_sha256'], **{'from':window['day']+'T00:00:00+00:00','to':upper}))
