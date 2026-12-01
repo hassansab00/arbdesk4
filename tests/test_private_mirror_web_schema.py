@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-import mirror_to_repo
+import private_archive_incremental as writer
 
 
 def test_private_mirror_browser_schema_tracks_writer():
@@ -14,6 +14,6 @@ def test_private_mirror_browser_schema_tracks_writer():
             # The joined date is not serialized into bands CSV records.
             "time_column": None if spec.get("via") else spec.get("time", spec.get("date")),
         }
-        for name, spec in mirror_to_repo.TABLES.items()
+        for name, spec in writer.TABLES.items()
     }
     assert actual == expected
