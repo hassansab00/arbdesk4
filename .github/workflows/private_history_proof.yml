@@ -24,6 +24,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
+            .github
             scripts
             tools/wxpredict
             tests
