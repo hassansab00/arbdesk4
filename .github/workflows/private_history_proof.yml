@@ -3,7 +3,7 @@ name: Private historical reader proof
 on:
   workflow_dispatch:
   push:
-    branches: ['ops/private-history-proof-20261201', 'ops/private-history-repair-proof-20261201', 'ops/private-history-final-proof-20261201']
+    branches: ['ops/private-history-proof-20261201', 'ops/private-history-repair-proof-20261201', 'ops/private-history-final-proof-20261201', 'ops/private-history-entrypoints-proof-20261201']
 
 permissions:
   contents: read
@@ -27,6 +27,7 @@ jobs:
             .github
             scripts
             tools/wxpredict
+            data/models/remaining_day
             tests
             web/public/archive/index.json
           sparse-checkout-cone-mode: true
@@ -110,4 +111,29 @@ jobs:
                   wh.check_checkout(cut)
                   checked+=1
           print(json.dumps(dict(live_boundaries_verified=checked,live_retirement_allowed=False)))
+          PY
+      - name: Install existing live model dependencies
+        run: pip install -r requirements.wxpredict.txt
+      - name: Exercise existing workers through the mounted private history
+        # provenance: dry-run-only
+        timeout-minutes: 7
+        env:
+          PYTHONPATH: scripts:tools
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          PREDICTIVE_PRIMARY: wxrd3-horizons-v1
+        run: |
+          python - <<'PY'
+          import json, re, subprocess, sys
+          for entry in ('scripts/tick.py', 'tools/wxpredict/wxrd_live.py'):
+              result = subprocess.run([sys.executable, 'scripts/private_model_runner.py', entry, '--dry-run'],
+                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                  timeout=240 if entry=='scripts/tick.py' else 120)
+              private_refused = 'Private candidates unavailable' in result.stdout
+              ok = result.returncode==0 and not private_refused
+              frames = re.findall(r'File "([^"\\n]+)", line ([0-9]+)', result.stderr)
+              print(json.dumps(dict(entry=entry, dry_run=True, ok=ok, private_refused=private_refused,
+                  source_frames=[dict(file=p.rsplit('/',1)[-1],line=n) for p,n in frames])))
+              if not ok:
+                  raise SystemExit(1)
           PY
