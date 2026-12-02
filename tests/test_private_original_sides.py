@@ -2,6 +2,8 @@
 import copy
 import datetime as dt
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -108,10 +110,22 @@ def test_real_restore_incremental_reuse_mutable_versions_and_remote_cold_read(re
     # The independent recovery path needs neither database nor writer credentials.
     def unavailable(*a, **k):pytest.fail('Cold reader attempted a database call')
     monkeypatch.setattr(sides, 'rpc', unavailable)
-    for name in ('SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'AD4_PRIVATE_ARCHIVE_TOKEN'):
-        monkeypatch.delenv(name, raising=False)
+    credentials=('SUPABASE_URL','SUPABASE_SERVICE_KEY','SUPABASE_SERVICE_ROLE_KEY',
+                 'AD4_PRIVATE_ARCHIVE_TOKEN','AD4_PRIVATE_ARCHIVE_READ_TOKEN','GH_TOKEN','GITHUB_TOKEN')
+    for name in credentials:
+        monkeypatch.setenv(name,'fixture-credential')
+    actual_run=subprocess.run
+    launches=[]
+    def offline_run(command,**kwargs):
+        assert command[0]=='node'
+        assert 'PATH' in kwargs['env'] and not any(name in kwargs['env'] for name in credentials)
+        launches.append(command[0])
+        return actual_run(command,**kwargs)
+    monkeypatch.setattr(subprocess,'run',offline_run)
     verified = sides.verify_restore(document, tmp_path / 'cold.json')
     assert verified['verified'] and verified['tables'] == 19 and verified['rows'] == 38
+    assert verified['ledger_reads']['accounts']==1 and verified['ledger_reads']['entries']==2
+    assert launches==['node'] and all(os.environ[name]=='fixture-credential' for name in credentials)
     assert (tmp_path / 'cold.json').stat().st_mode & 0o777 == 0o600
     with pytest.raises(FileExistsError):sides.verify_restore(document, tmp_path / 'cold.json')
 

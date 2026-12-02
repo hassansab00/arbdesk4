@@ -27,12 +27,16 @@ def test_failed_restore_leaves_no_final_or_temporary_bundle(tmp_path,monkeypatch
 
 def test_final_name_is_absent_during_verification_and_bundle_is_private(tmp_path,monkeypatch):
     target=tmp_path/'private.json'
+    for key in ('SUPABASE_URL','SUPABASE_SERVICE_KEY','AD4_PRIVATE_ARCHIVE_TOKEN','GITHUB_TOKEN'):
+        monkeypatch.setenv(key,'fixture-credential')
     def verify(args,**kwargs):
         temporary=archive.Path(args[-1])
         assert not target.exists()
         assert temporary.stat().st_mode&0o777==0o600
         document=json.loads(temporary.read_text())
         assert hashlib.sha256(document['payload'].encode()).hexdigest()==document['sha256']
+        assert 'PATH' in kwargs['env']
+        assert not any(key in kwargs['env'] for key in ('SUPABASE_URL','SUPABASE_SERVICE_KEY','AD4_PRIVATE_ARCHIVE_TOKEN','GITHUB_TOKEN'))
     monkeypatch.setattr(archive.subprocess,'run',verify)
     result=archive.export(target,call=source())
     assert result['verified'] and result['rows']==1

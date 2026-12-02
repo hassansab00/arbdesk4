@@ -16,6 +16,13 @@ from common import rpc
 ROOT=Path(__file__).resolve().parents[1]
 
 
+def verification_environment():
+    """The offline verifier needs a runtime, not database or Git credentials."""
+    allowed=('PATH','HOME','TMPDIR','TMP','TEMP','LANG','LC_ALL','TZ',
+             'LD_LIBRARY_PATH','SYSTEMROOT','WINDIR')
+    return {key:os.environ[key] for key in allowed if key in os.environ}
+
+
 def export(path, *, call=rpc):
     snapshot=call('begin_original_side_archive')
     raw=snapshot['payload']
@@ -48,7 +55,7 @@ def export(path, *, call=rpc):
             fh.flush()
             os.fsync(fh.fileno())
         subprocess.run(['node',str(ROOT/'tools/restore_original_sides.cjs'),temporary],cwd=ROOT,
-                       check=True,capture_output=True,timeout=300)
+                       check=True,capture_output=True,timeout=300,env=verification_environment())
         # Hard-link publication is atomic and refuses a concurrently created
         # target; os.replace would silently overwrite a different archive.
         os.link(temporary,path)
