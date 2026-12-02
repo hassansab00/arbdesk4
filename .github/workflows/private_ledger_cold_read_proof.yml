@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: ad4-private-ledger-cold-read-proof
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   proof:
     if: >-
