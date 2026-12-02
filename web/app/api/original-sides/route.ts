@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';
 import {privateOperatorOwner,requireOperator,serviceClient} from '../../../lib/operatorAuth';
 import {AUDIT_HORIZONS} from '../../../lib/regressionAudit';
+import {readPrivateLedger,validLedgerCursor} from '../../../lib/privateLedger';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -51,9 +52,13 @@ async function read(request:Request){
  }
  if(op==='ledger'){
   const account=url.searchParams.get('account');if(!account)return fail('Choose a private account.',400);
-  const before=url.searchParams.get('before');if(before&&!/^\d{1,18}$/.test(before))return fail('Invalid ledger cursor.',400);
+  const before=url.searchParams.get('before')||null;if(!validLedgerCursor(before))return fail('Invalid ledger cursor.',400);
   const {data,error}=await client.rpc('read_original_side_ledger',{p_owner:id,p_account:account,p_before:before||null});
-  return error?fail(error.message,403):answer({data,error:null});
+  if(error)return fail(error.message,403);
+  // Live SQL authorizes this exact owner/account before any archive request.
+  // A configured private failure is explicit; it cannot hide missing history.
+  const token=process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN;
+  return answer({data:token?await readPrivateLedger(data,id,account,before,token):data,error:null});
  }
  if(op!=='history'&&op!=='export')return fail('Unknown private paper read.',400);
  const from=url.searchParams.get('from'),to=url.searchParams.get('to');

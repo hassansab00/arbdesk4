@@ -4,6 +4,8 @@ import datetime as dt
 import json
 import os
 import subprocess
+import gzip
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -166,3 +168,73 @@ def test_recovery_namespace_is_private_and_existing_clocks_install_the_restore_r
         assert 'supabase/migrations' in body and 'tests/database' in body
         assert 'setup-node@v4' in body and 'npm ci --prefix tests/database --ignore-scripts' in body
         assert workflow['jobs'][job]['concurrency']['group'] == 'ad4-private-archive-writer'
+
+
+def test_canonical_account_assets_preserve_precision_membership_and_private_receipts(repos, monkeypatch):
+    root, remote, source = prepare(repos, monkeypatch)
+    actual_export = sides.original.export
+    def checked_export(*args, **kwargs):
+        try:
+            return actual_export(*args, **kwargs)
+        except subprocess.CalledProcessError as error:
+            pytest.fail(error.stderr.decode())
+    monkeypatch.setattr(sides.original, 'export', checked_export)
+    # Fixture-only zero-net micro amounts, multiple pages, and bigint IDs
+    # above JavaScript's safe integer range; original cash stays 10.25.
+    for n in range(202):
+        source.data['original_side_ledger'].append(source.ledger(9007199254740993 + n,
+            0.000001 if n % 2 else -0.000001))
+    source.data['original_side_ledger'] += [source.ledger(9223372036854775806, 0.000001),
+                                          source.ledger(9223372036854775807, -0.000001)]
+    second = '44444444-4444-4444-8444-444444444444'
+    other = '55555555-5555-4555-8555-555555555555'
+    policy = '66666666-6666-4666-8666-666666666666'
+    source.data['original_side_owners'].append(dict(owner_id=other, created_at=STAMP))
+    source.data['original_side_policies'].append(dict(policy_id=policy, owner_id=other, config={}, created_at=STAMP))
+    source.data['original_side_accounts'].append(dict(source.data['original_side_accounts'][0],
+        account_id=second, owner_id=other, policy_id=policy))
+    source.data['original_side_ledger'].append(dict(source.ledger(2, 10.25), account_id=second))
+    result = run(root)
+    assert result['ok']
+    state = json.loads((root / writer.private.MIRROR).read_text())['tables'][sides.DATASET]
+    pointer = state['ledger']
+    index_path = root / pointer['file']
+    reader.verify_file(index_path, root=root, commit=result['remote_commit'])
+    index = json.loads(index_path.read_text())
+    assert sides.sha(index_path.read_bytes()) == pointer['sha256']
+    assert index['reader_sha256'] == sides.LEDGER_READER
+    assert index['snapshot_at'] == state['through'] and not index['live_retirement_allowed']
+    counts = {}
+    for account in index['accounts']:
+        entries = []
+        for page in account['pages']:
+            path = root / page['file']
+            reader.verify_file(path, root=root, commit=result['remote_commit'])
+            assert sides.sha(path.read_bytes()) == page['sha256']
+            packet = json.loads(gzip.decompress(path.read_bytes()))
+            assert packet['owner_id'] == account['owner_id'] and packet['account_id'] == account['account_id']
+            assert packet['reader_sha256'] == sides.LEDGER_READER
+            assert set(packet) == {'schema', 'owner_id', 'account_id', 'reader_sha256', 'entries'}
+            assert len(packet['entries']) == page['rows']
+            entries.extend(packet['entries'])
+        counts[account['account_id']] = len(entries)
+        assert len(entries) == account['entries']
+        assert [e['entry_id'] for e in entries] == sorted(
+            [str(e['entry_id']) for e in source.data['original_side_ledger'] if e['account_id'] == account['account_id']],
+            key=int, reverse=True)
+        if account['account_id'] == ACCOUNT:
+            assert len(account['pages']) == 3
+            assert entries[0]['entry_id'] == '9223372036854775807'
+            assert entries[0]['cash_delta'] == '-0.000001'
+    assert counts == {ACCOUNT:205, second:1}
+    # These are owner-scoped read assets, not generic raw mirror previews.
+    assert 'original_side_evidence' not in writer.mirror.TABLES
+
+
+def test_pinned_web_ledger_reader_matches_the_actual_canonical_sql():
+    root = Path(__file__).resolve().parents[1]
+    sql = (root / 'supabase/migrations/20261111214539_original_call_side_evidence.sql').read_text()
+    start = sql.index('create or replace function public.read_original_side_ledger(')
+    end = sql.index('\nend $$;', start) + len('\nend $$;')
+    assert hashlib.sha256(sql[start:end].encode()).hexdigest() == sides.LEDGER_READER
+    assert sides.LEDGER_READER in (root / 'web/lib/privateLedger.ts').read_text()
