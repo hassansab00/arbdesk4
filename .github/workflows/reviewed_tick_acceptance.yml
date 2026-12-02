@@ -4,6 +4,9 @@ on:
     types: [opened]
     paths: ['.github/workflows/reviewed_tick_acceptance.yml']
 permissions: {}
+concurrency:
+  group: ad4-reviewed-tick-acceptance
+  cancel-in-progress: true
 jobs:
   dispatch:
     if: >-
