@@ -1,0 +1,88 @@
+name: Private call-history read acceptance
+'on':
+  push:
+    branches:
+    - ops/private-call-history-proof-20261202
+permissions:
+  contents: read
+concurrency:
+  group: private-call-history-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.repository == 'hassansab00/arbdesk4' && github.actor == 'hassansab00' && github.ref == 'refs/heads/ops/private-call-history-proof-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    env:
+      PYTHONPATH: scripts
+      AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: a166d3a837e9a306ec949abc8b9032518c41cee6
+        persist-credentials: false
+        sparse-checkout: 'scripts
+
+          tools
+
+          supabase/migrations
+
+          tests/database'
+        sparse-checkout-cone-mode: true
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+    - run: pip install -r requirements.runtime.txt
+    - run: npm ci --prefix tests/database --ignore-scripts
+    - name: Preserve original evidence and same-snapshot history inputs privately
+      run: python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-call-history-proof" --tables
+        original_side_evidence
+    - name: Verify the single committed history asset without database or Git credentials
+      run: 'python - <<''PY''
+
+        import os,subprocess,sys
+
+        from pathlib import Path
+
+        import archive_original_sides as original
+
+        import private_archive_snapshot as archive
+
+        root=Path(os.environ[''RUNNER_TEMP''])/''ad4-call-history-proof''
+
+        commit=archive.git(root,''rev-parse'',''HEAD'')
+
+        child="\nimport json,sys,tempfile\nfrom pathlib import Path\nsys.path.insert(0,''scripts'')\nimport private_original_sides
+        as sides\nroot=Path(sys.argv[1]);commit=sys.argv[2]\ndocument=sides.read_history(root,commit)\ndata=json.loads(document[''payload''])\nmanifest=json.loads(data[''manifest''][''payload''])\nregistered=next(x[''rows'']
+        for x in manifest[''entities''] if x[''table'']==''original_side_calls'')\nwith tempfile.TemporaryDirectory()
+        as work:\n    result=sides.verify_restore(document,Path(work)/''verified.json'')\nassert result[''verified'']
+        and result[''tables'']==19\nhistory=result[''history_reads'']\nassert history[''verified''] and history[''dependency_tables'']==7
+        and history[''calls'']==registered\nassert history[''alternate_stake_reads'']>0 and len(history[''source_functions''])==6\nstate=json.loads((root/''data/mirror/manifest.json'').read_text())[''tables''][sides.DATASET]\nitem=state[''history_bundle'']\nprint(json.dumps(dict(verified=True,credential_free=True,private_commit=commit,\n    original_tables=result[''tables''],original_rows=result[''rows''],registered_calls=registered,\n    history_reads=history,compressed_bytes=item[''bytes''],uncompressed_bytes=item[''uncompressed_bytes''],\n    read_assets=1,live_retirement_allowed=False)))\n"
+
+        subprocess.run([sys.executable,''-c'',child,str(root),commit],env=original.verification_environment(),check=True,timeout=360)
+
+        PY'
+
+  ci_dispatch:
+    if: github.repository == 'hassansab00/arbdesk4' && github.actor == 'hassansab00' && github.ref == 'refs/heads/ops/private-call-history-proof-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const owner=context.repo.owner,repo=context.repo.repo,ref='build/private-history-read-proof';
+            const {data:head}=await github.rest.git.getRef({owner,repo,ref:'heads/'+ref});
+            if(head.object.sha!=='a166d3a837e9a306ec949abc8b9032518c41cee6')throw new Error('Reviewed history source moved');
+            await github.rest.actions.createWorkflowDispatch({owner,repo,workflow_id:'tests.yml',ref});
