@@ -36,6 +36,58 @@ ENTITIES = dict(original_side_owners='owner_id', original_side_rule_receipts='ru
     original_side_stage_events='event_id')
 MUTABLE = {'original_side_accounts', 'original_side_orders'}
 COLUMNS = ['entity', 'record_id', 'source_sha256', 'source_json']
+LEDGER = 'data/original_sides/ledger'
+LEDGER_READER = '4d6ef346f6d38fe84c1d22254a03eeaf48241131b38c17b1e8f95b83cc876e3d'
+
+
+def publish_ledger(root, projection, data):
+    """Publish only the original SQL's immutable entries, separately by account.
+
+    The offline database has already proved exact rows and financial reads.
+    Plans, balances, mutable order state and session credentials are not assets.
+    """
+    frozen = membership(data['manifest'])
+    if (projection.get('schema') != 1 or projection.get('reader_sha256') != LEDGER_READER
+            or projection.get('snapshot_at') != frozen['snapshot_at']
+            or projection.get('membership_sha256') != data['manifest']['sha256']):
+        raise ValueError('Canonical private ledger projection required')
+    packets = {p['table']: p['rows'] for p in data['packets']}
+    accounts = {r['account_id']: r['owner_id'] for r in map(json.loads, packets['original_side_accounts'])}
+    expected = {account: set() for account in accounts}
+    for row in map(json.loads, packets['original_side_ledger']):
+        expected[row['account_id']].add(str(row['entry_id']))
+    selections, paths, seen = [], [], set()
+    for account in projection['accounts']:
+        key, owner = account['account_id'], account['owner_id']
+        if key in seen or key not in accounts or owner != accounts[key]:
+            raise ValueError('Private ledger account membership differs')
+        seen.add(key)
+        entries = account['entries']
+        ids = [r['entry_id'] for r in entries]
+        if (len(ids) != len(set(ids)) or set(ids) != expected[key]
+                or ids != sorted(ids, key=int, reverse=True)):
+            raise ValueError('Private ledger entries differ from frozen membership')
+        pages = []
+        for start in range(0, len(entries), 100):
+            group = entries[start:start + 100]
+            raw = json.dumps(dict(schema=1, reader_sha256=LEDGER_READER,
+                account_id=key, owner_id=owner, entries=group), sort_keys=True, separators=(',', ':')).encode()
+            blob = gzip.compress(raw, mtime=0)
+            relative = f'{LEDGER}/{sha(blob)}.json.gz'
+            publish_immutable(archive.checked_path(root, relative), blob)
+            pages.append(dict(file=relative, sha256=sha(blob), bytes=len(blob), rows=len(group),
+                              max_id=group[0]['entry_id'], min_id=group[-1]['entry_id']))
+            paths.append(relative)
+        selections.append(dict(account_id=key, owner_id=owner, entries=len(entries), pages=pages))
+    if seen != set(accounts):
+        raise ValueError('Private ledger account projection is incomplete')
+    index = dict(schema=1, reader_sha256=LEDGER_READER, snapshot_at=frozen['snapshot_at'],
+                 membership_sha256=data['manifest']['sha256'], accounts=selections,
+                 live_retirement_allowed=False)
+    raw = (json.dumps(index, sort_keys=True, separators=(',', ':')) + '\n').encode()
+    relative = f'{LEDGER}/index-{sha(raw)}.json'
+    publish_immutable(archive.checked_path(root, relative), raw)
+    return dict(file=relative, sha256=sha(raw)), [*paths, relative]
 
 
 def sha(raw):
@@ -227,9 +279,11 @@ def export(root, manifest, today):
 
     with tempfile.TemporaryDirectory(prefix='ad4-private-original-side-') as scratch:
         bundle = Path(scratch) / 'verified.json'
-        original.export(bundle, call=cached_call)
+        ledger_output = Path(scratch) / 'ledger.json'
+        original.export(bundle, call=cached_call, ledger_output=ledger_output)
         document = json.loads(bundle.read_text())
         data = json.loads(document['payload'])
+        ledger_projection = json.loads(ledger_output.read_text())
     # All source pages, account/ledger reconciliation and exact database
     # restore succeeded before any file or catalog pointer can be published.
     stamp = frozen['snapshot_at']
@@ -277,5 +331,6 @@ def export(root, manifest, today):
     # before the shared manifest selects this snapshot.
     if json.loads(restored['payload']) != data:
         raise ValueError('Private original-side reconstruction differs from its verified bundle')
+    state['ledger'], ledger_paths = publish_ledger(root, ledger_projection, data)
     manifest['tables'][DATASET] = state
-    return downloaded, 'independently restored private original-side snapshot', [relative]
+    return downloaded, 'independently restored private original-side snapshot', [relative, *ledger_paths]

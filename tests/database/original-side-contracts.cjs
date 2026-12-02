@@ -220,7 +220,20 @@ module.exports=async function(db){
   }
  }
  const restore=require('../../tools/restore_original_sides.cjs').restore;
- const restored=await restore({payload,sha256:crypto.createHash('sha256').update(payload).digest('hex')},{ledgerChecks});
+ const ledgerDirectory=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ad4-ledger-assets-'));
+ const ledgerOutput=path.join(ledgerDirectory,'canonical.json');
+ const restored=await restore({payload,sha256:crypto.createHash('sha256').update(payload).digest('hex')},{ledgerChecks,ledgerOutput});
+ const assets=JSON.parse(fs.readFileSync(ledgerOutput,'utf8'));
+ assert.equal(fs.statSync(ledgerOutput).mode&0o777,0o600,'canonical private assets are never public files');
+ assert.equal(assets.reader_sha256,restored.ledger_reads.reader_sha256);
+ assert.equal(assets.membership_sha256,archive.sha256);
+ for(const a of assets.accounts){
+  const expected=[];let before=null;
+  for(;;){const page=(await q('select public.read_original_side_ledger($1,$2,$3::bigint) value',[a.owner_id,a.account_id,before]))[0].value;
+   expected.push(...page.entries);if(!page.truncated)break;before=page.next_before;}
+  assert.deepEqual(a.entries,expected,'every published entry is the exact original PostgreSQL response');
+ }
+ fs.rmSync(ledgerDirectory,{recursive:true});
  assert.ok(restored.verified&&restored.rows>0,'full private snapshot restores with exact original row arithmetic and references');
  assert.ok(restored.ledger_reads.accounts>0&&restored.ledger_reads.entries>0,'actual canonical SQL reads frozen ledger entries offline');
  assert.ok(restored.ledger_reads.pages>restored.ledger_reads.accounts,'cold SQL pagination visits every later page');
