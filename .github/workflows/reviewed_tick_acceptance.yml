@@ -1,0 +1,31 @@
+name: One reviewed Tick acceptance dispatch
+on:
+  pull_request:
+    types: [opened]
+    paths: ['.github/workflows/reviewed_tick_acceptance.yml']
+permissions: {}
+jobs:
+  dispatch:
+    if: >-
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == 'hassansab00/arbdesk4' &&
+      github.event.pull_request.head.ref == 'ops/reviewed-tick-acceptance-001' &&
+      github.actor == 'hassansab00'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Dispatch the existing Tick once on the reviewed main
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const expected = 'd00ff5b1e9058358b041d65f2d2ed32bcd61c37a';
+            const {data} = await github.rest.git.getRef({owner:'hassansab00',repo:'arbdesk4',ref:'heads/main'});
+            if (data.object.sha !== expected) throw new Error('Main changed; review its source before dispatch.');
+            await github.rest.actions.createWorkflowDispatch({
+              owner:'hassansab00',repo:'arbdesk4',workflow_id:'tick.yml',ref:'main',
+              inputs:{dry_run:'false',at:'',clock_dispatch_id:''}
+            });
+            core.info('Dispatched one existing current-time Tick on reviewed source ' + expected);
