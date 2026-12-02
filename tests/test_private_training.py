@@ -263,7 +263,7 @@ def test_public_source_data_changes_are_rejected(monkeypatch):
         training.assert_source_clean()
 
 
-def test_daily_station_learning_prepares_private_inputs_after_ingest_before_learning():
+def test_daily_station_learning_prepares_private_inputs_before_ingest_and_learning():
     import yaml
     doc = yaml.safe_load((training.archive.SOURCE_ROOT / '.github/workflows/pipeline_daily.yml').read_text())
     job = doc['jobs']['daily']
@@ -272,6 +272,8 @@ def test_daily_station_learning_prepares_private_inputs_after_ingest_before_lear
     prep = next(i for i,s in enumerate(steps) if s.get('name') == 'Prepare verified private station-learning inputs')
     ingest = next(i for i,s in enumerate(steps) if 'scripts/forecast_nightly.py' in s.get('run',''))
     learning = next(i for i,s in enumerate(steps) if 'scripts/strategy_learn.py' in s.get('run',''))
-    assert ingest < prep < learning
+    assert prep < ingest < learning
+    assert job['env']['AD4_PRIVATE_ARCHIVE_READ_COMMIT'] == 'unavailable'
+    assert '--with-history forecasts,forecast_models,observations,books,ladders,probabilities,resolution' in steps[prep]['run']
     assert '--with-training' in steps[prep]['run']
     assert "evidence_only != true" in steps[prep]['if']

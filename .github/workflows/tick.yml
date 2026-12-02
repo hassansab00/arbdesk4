@@ -56,6 +56,8 @@ jobs:
       AD4_PRIVATE_TRAINING_COMMIT: unavailable
       AD4_PRIVATE_MODEL_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
       AD4_PRIVATE_MODEL_COMMIT: unavailable
+      AD4_PRIVATE_ARCHIVE_READ_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
+      AD4_PRIVATE_ARCHIVE_READ_COMMIT: unavailable
     runs-on: ubuntu-latest
     # 5 minutes from 9 Oct (was 3). The longest this job can honestly run:
     # the deadline below (110 s, starting 2-4 s in), then the NWS steps, which
@@ -85,15 +87,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-          # data/archive/forecasts: regime's history reaches below the
-          # database's keep there (scripts/weather_history.py, P1.6 phase 2).
+          # Historical forecasts are mounted from the verified private snapshot.
           sparse-checkout: |
             scripts
             requirements.runtime.txt
             data/models/remaining_day/current.json
             data/models/remaining_day/challenger_rd3.json
             data/models/remaining_day/late_hours.json
-            data/archive/forecasts
             requirements.wxpredict.txt
             tools/wxpredict
             data/models/wxrd
@@ -115,14 +115,14 @@ jobs:
           key: tick-primary-venv-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('requirements.wxpredict.txt') }}
       - if: steps.venv.outputs.cache-hit != 'true'
         run: python -m venv .venv && .venv/bin/pip install -q -r requirements.wxpredict.txt
-      # Dedicated capture settings never switch other archive consumers.
-      # A failed preparation remains an explicit private-reader refusal.
+      # Complete private historical inputs and active capture/model receipts.
+      # A failed preparation refuses history without a stale source fallback.
       - name: Prepare verified private weather captures
         if: ${{ !cancelled() }}
         timeout-minutes: 2
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-        run: PYTHONPATH=scripts:tools .venv/bin/python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models
+        run: PYTHONPATH=scripts:tools .venv/bin/python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models --with-history forecasts
 
       - name: Trade prints, started beside the other steps (replaces n8n P0.4)
         # IN THE BACKGROUND, NOT LAST (28 Sep). Run last, the trade prints got

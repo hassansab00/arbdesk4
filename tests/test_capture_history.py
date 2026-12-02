@@ -140,17 +140,18 @@ def test_prepare_fetches_only_metadata_and_selected_files_and_restores_environme
     assert not any('fixture-credential' in str(c) for c in commands)
 
 
-def test_production_capture_mount_fails_closed_without_changing_other_readers():
+def test_production_capture_and_historical_mounts_fail_closed():
     import yaml
     for name in ('pipeline_intraday.yml', 'tick.yml'):
         doc = yaml.safe_load((ROOT / '.github/workflows' / name).read_text())
         job = next(iter(doc['jobs'].values()))
         assert job['env']['AD4_PRIVATE_CAPTURE_COMMIT'] == 'unavailable'
         assert 'runner.' not in job['env']['AD4_PRIVATE_CAPTURE_ROOT']
-        assert 'AD4_PRIVATE_ARCHIVE_READ_ROOT' not in job['env']
+        assert job['env']['AD4_PRIVATE_ARCHIVE_READ_ROOT'] == job['env']['AD4_PRIVATE_CAPTURE_ROOT']
+        assert job['env']['AD4_PRIVATE_ARCHIVE_READ_COMMIT'] == 'unavailable'
         steps = job['steps']
         i = next(i for i,s in enumerate(steps) if s.get('name') == 'Prepare verified private weather captures')
-        assert '--github-env' in steps[i]['run']
+        assert '--github-env' in steps[i]['run'] and '--with-history forecasts' in steps[i]['run']
         assert steps[i]['timeout-minutes'] == 2
         assert not steps[i].get('continue-on-error')
         assert i < next(j for j,s in enumerate(steps) if 'scripts/tick.py' in s.get('run','') or 'scripts/probability_engine.py' in s.get('run',''))

@@ -560,7 +560,12 @@ def test_forecasts_run_inside_the_daily_pipeline_now():
     assert runs.get("pipeline_daily.yml") == 30
     doc = dict(workflows())["pipeline_daily.yml"]
     steps = [st for st in next(iter(doc["jobs"].values()))["steps"] if "run" in st]
-    first = next(st for st in steps if "pip install" not in st["run"])
+    # Read-only private preparation is setup; forecasts remain the first
+    # producer and must still precede every outcome/skill/learning stage.
+    first = next(st for st in steps if "pip install" not in st["run"]
+                 and "private_capture_prepare.py" not in st["run"])
+    preparation = next(st for st in steps if "private_capture_prepare.py" in st["run"])
+    assert steps.index(preparation) < steps.index(first)
     assert first["run"].strip() == "python scripts/forecast_nightly.py", first
 
 
