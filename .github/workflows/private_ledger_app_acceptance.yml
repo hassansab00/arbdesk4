@@ -1,0 +1,87 @@
+name: Private ledger application acceptance
+'on':
+  push:
+    branches:
+    - ops/private-ledger-app-proof-20261202
+permissions:
+  contents: read
+concurrency:
+  group: private-ledger-app-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.repository == 'hassansab00/arbdesk4' && github.actor == 'hassansab00' && github.ref == 'refs/heads/ops/private-ledger-app-proof-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    env:
+      PYTHONPATH: scripts
+      AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: 79a34407186473fe9e22a10ab621c4ad37a90170
+        persist-credentials: false
+        sparse-checkout: 'scripts
+
+          tools
+
+          supabase/migrations
+
+          tests/database
+
+          web'
+        sparse-checkout-cone-mode: true
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+    - run: pip install -r requirements.runtime.txt
+    - run: npm ci --prefix tests/database --ignore-scripts
+    - run: npm ci --prefix web --ignore-scripts
+    - run: web/node_modules/.bin/tsc -p web/tests/tsconfig.routes.json
+    - name: Preserve original-side evidence and canonical account assets privately
+      run: python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-ledger-app" --tables original_side_evidence
+    - name: Verify committed application ledger reads without database or Git credentials
+      run: "python - <<'PY'\nimport json,os,subprocess,tempfile\nfrom pathlib import Path\nimport private_original_sides\
+        \ as sides\nimport archive_original_sides as original\nimport private_archive_snapshot as archive\nroot=Path(os.environ['RUNNER_TEMP'])/'ad4-ledger-app'\n\
+        commit=archive.git(root,'rev-parse','HEAD')\ndocument=sides.read(root,commit)\nwith tempfile.TemporaryDirectory()\
+        \ as work:\n    bundle=Path(work)/'source.json'\n    with os.fdopen(os.open(bundle,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'w')\
+        \ as stream:json.dump(document,stream)\n    proof=Path(work)/'app-proof.cjs'\n    proof.write_text(\"const\
+        \ fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict'),cp=require('node:child_process');\\\
+        nconst {restore}=require(path.resolve('tools/restore_original_sides.cjs'));\\nconst {readPrivateLedger}=require(path.resolve('web/.route-test/lib/privateLedger.js'));\\\
+        nconst repo='hassansab00/Arbdesk4-archive-001',root=process.argv[2],commit=process.argv[3],bundle=process.argv[4];\\\
+        nassert.match(commit,/^[a-f0-9]{40}$/);\\nfor(const key of Object.keys(process.env))assert.ok(!/^(SUPABASE_|GITHUB_|GH_TOKEN$|AD4_PRIVATE_ARCHIVE_)/.test(key),'offline\
+        \ app verifier inherited credentials');\\nconst cache=new Map();\\nfunction stored(name){\\n assert.match(name,/^[a-zA-Z0-9_./-]+$/);assert.ok(!name.split('/').includes('..'));\\\
+        n if(!cache.has(name)){\\n  const r=cp.spawnSync('git',['-C',root,'show',commit+':'+name],{maxBuffer:32*1024*1024});\\\
+        n  assert.equal(r.status,0,'pinned private file unavailable');cache.set(name,r.stdout);\\n }\\n return cache.get(name);\\\
+        n}\\nconst fetcher=async(url,options)=>{\\n const u=new URL(url),base='/repos/'+repo;assert.equal(u.origin,'https://api.github.com');assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');\\\
+        n assert.equal(options.headers.Authorization,'Bearer offline-noncredential');\\n if(u.pathname===base)return\
+        \ Response.json({full_name:repo,private:true,visibility:'private',archived:false,disabled:false});\\n if(u.pathname===base+'/git/ref/heads/main')return\
+        \ Response.json({object:{sha:commit}});\\n assert.equal(u.searchParams.get('ref'),commit);assert.ok(u.pathname.startsWith(base+'/contents/'));\\\
+        n return new Response(stored(u.pathname.slice((base+'/contents/').length)));\\n};\\n(async()=>{\\n const\
+        \ temp=fs.mkdtempSync(path.join(os.tmpdir(),'ad4-canonical-app-'));\\n try{\\n  const output=path.join(temp,'canonical.json');\\\
+        n  const proof=await restore(JSON.parse(fs.readFileSync(bundle,'utf8')),{ledgerOutput:output});\\n  const\
+        \ projection=JSON.parse(fs.readFileSync(output,'utf8'));let pages=0,cases=0;\\n  for(const a of projection.accounts){\\\
+        n   const original=a.entries;\\n   for(const live of [original,[],original.filter((_,i)=>i%2===0)]){\\n\
+        \    let before=null;\\n    for(;;){\\n     const retained=live.filter(e=>before===null||BigInt(e.entry_id)<BigInt(before));\\\
+        n     const expected=original.filter(e=>before===null||BigInt(e.entry_id)<BigInt(before));\\n     const\
+        \ entries=retained.slice(0,100),metadata={allocation_plans:[{fixture_live_marker:true}],stage_events:[{fixture_live_marker:true}]};\\\
+        n     const hot={...metadata,entries,next_before:entries.at(-1)?.entry_id??null,truncated:retained.length>100};\\\
+        n     const result=await readPrivateLedger(hot,a.owner_id,a.account_id,before,'offline-noncredential',fetcher);\\\
+        n     assert.deepEqual(result.entries,expected.slice(0,100));assert.equal(result.next_before,expected.slice(0,100).at(-1)?.entry_id??null);\\\
+        n     assert.equal(result.truncated,expected.length>100);assert.equal(result.archive.state,'verified');\\\
+        n     assert.deepEqual(result.allocation_plans,metadata.allocation_plans);assert.deepEqual(result.stage_events,metadata.stage_events);\\\
+        n     pages++;if(!result.truncated)break;before=result.next_before;assert.ok(pages<50000);\\n    }\\n  \
+        \  cases++;\\n   }\\n   const wrong=a.owner_id==='00000000-0000-0000-0000-000000000001'?'00000000-0000-0000-0000-000000000002':'00000000-0000-0000-0000-000000000001';\\\
+        n   await assert.rejects(readPrivateLedger({entries:[],next_before:null,truncated:false,allocation_plans:[],stage_events:[]},wrong,a.account_id,null,'offline-noncredential',fetcher),/owner\
+        \ differs/);\\n  }\\n  console.log(JSON.stringify({verified:true,credential_free:true,private_commit:commit,tables:proof.tables,restored_rows:proof.rows,ledger_entries:proof.ledger_reads.entries,accounts:projection.accounts.length,pages,cases,reader_sha256:projection.reader_sha256,live_retirement_allowed:false}));\\\
+        n }finally{fs.rmSync(temp,{recursive:true,force:true});}\\n})().catch(()=>{console.error('Private application\
+        \ ledger acceptance refused; no payload was published.');process.exitCode=1;});\\n\")\n    subprocess.run(['node',str(proof),str(root),commit,str(bundle)],env=original.verification_environment(),check=True,timeout=360)\n\
+        PY"
