@@ -88,7 +88,7 @@ function validateMembership(manifest,packets){
  }
  return packetMap;
 }
-async function restore(document,{ledgerChecks=[],ledgerOutput=null}={}){
+async function restore(document,{ledgerChecks=[],ledgerOutput=null,historyChecks=[]}={}){
  const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
  if(hash(document.payload)!==document.sha256)throw Error('private archive data hash mismatch');
  const data=JSON.parse(document.payload);
@@ -138,12 +138,14 @@ async function restore(document,{ledgerChecks=[],ledgerOutput=null}={}){
   if(Number(unbalanced)!==0)throw Error('restored private account does not reconcile with immutable ledger');
   const assets=ledgerOutput?[]:null;
   const ledger_reads=await verifyLedgerReads(db,sql,ledgerChecks,assets);
+  const history_reads=data.history?await require('./restore_original_side_history.cjs').verifyHistoryReads(db,data.history,manifest,sql,historyChecks):null;
+  if(historyChecks.length&&!history_reads)throw Error('private history dependencies required for read checks');
   // Only the exact canonical SQL projection leaves this credential-free
   // process. Private row bodies go to a new mode-0600 file, never stdout.
   if(ledgerOutput)fs.writeFileSync(ledgerOutput,JSON.stringify({schema:1,
    reader_sha256:ledger_reads.reader_sha256,snapshot_at:manifest.snapshot_at,
    membership_sha256:data.manifest.sha256,accounts:assets}),{flag:'wx',mode:0o600});
-  return {verified:true,tables:manifest.entities.length,rows,sha256:document.sha256,ledger_reads};
+  return {verified:true,tables:manifest.entities.length,rows,sha256:document.sha256,ledger_reads,...(history_reads?{history_reads}:{})};
  }finally{await db.close();}
 }
 module.exports={restore};

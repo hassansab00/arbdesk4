@@ -38,7 +38,10 @@ def export(path, *, call=rpc, ledger_output=None):
         if len(rows)!=entity['rows']:
             raise ValueError('private archive row count mismatch')
         packets.append(dict(table=entity['table'],rows=rows))
-    body=json.dumps(dict(manifest=snapshot,packets=packets),separators=(',',':'))
+    data=dict(manifest={k:snapshot[k] for k in ('payload','sha256')},packets=packets)
+    if 'history' in snapshot:
+        data['history']=snapshot['history']
+    body=json.dumps(data,separators=(',',':'))
     document=json.dumps(dict(payload=body,sha256=hashlib.sha256(body.encode()).hexdigest()),separators=(',',':'))
     path=Path(path).resolve()
     if path.is_relative_to(ROOT) and not path.is_relative_to(ROOT/'.private'):

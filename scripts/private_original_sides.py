@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import zlib
 
 import archive_original_sides as original
 from archive_files import publish_immutable
@@ -38,6 +39,58 @@ MUTABLE = {'original_side_accounts', 'original_side_orders'}
 COLUMNS = ['entity', 'record_id', 'source_sha256', 'source_json']
 LEDGER = 'data/original_sides/ledger'
 LEDGER_READER = '4d6ef346f6d38fe84c1d22254a03eeaf48241131b38c17b1e8f95b83cc876e3d'
+HISTORY = 'data/original_sides/history'
+HISTORY_RAW_LIMIT = 128 * 1024 * 1024
+HISTORY_COMPRESSED_LIMIT = 32 * 1024 * 1024
+
+
+def publish_history_bundle(root, document, stamp):
+    """One verified private asset for a later SQL reader; never a browser blob."""
+    raw = document['payload'].encode()
+    if sha(raw) != document['sha256'] or len(raw) > HISTORY_RAW_LIMIT:
+        raise ValueError('Private history bundle exceeds its verified input bound')
+    blob = gzip.compress(raw, mtime=0)
+    if len(blob) > HISTORY_COMPRESSED_LIMIT:
+        raise ValueError('Private history bundle exceeds its compressed read bound')
+    relative = f'{HISTORY}/{sha(blob)}.json.gz'
+    publish_immutable(archive.checked_path(root, relative), blob)
+    return dict(file=relative, sha256=sha(blob), bytes=len(blob), uncompressed_bytes=len(raw),
+                payload_sha256=document['sha256'], snapshot_at=stamp,
+                live_retirement_allowed=False), relative
+
+
+def read_history(root, commit):
+    """Service-only full SQL inputs for all owners, not an owner response.
+
+    Verify the committed single asset before independent SQL restore/read proof.
+    Do not expose this through generic archive catalogs or raw download routes.
+    """
+    root = Path(root).resolve()
+    reader.verify_file(root / archive.MIRROR, root=root, commit=commit)
+    state = json.loads((root / archive.MIRROR).read_text())['tables'][DATASET]
+    item = state.get('history_bundle')
+    if (not isinstance(item, dict) or not isinstance(item.get('file'), str)
+            or not re.fullmatch(HISTORY + r'/[a-f0-9]{64}\.json\.gz', item['file'])
+            or item['file'] != f"{HISTORY}/{item.get('sha256')}.json.gz"
+            or item.get('snapshot_at') != state['through'] or item.get('live_retirement_allowed') is not False
+            or type(item.get('bytes')) is not int or not 0 < item['bytes'] <= HISTORY_COMPRESSED_LIMIT
+            or type(item.get('uncompressed_bytes')) is not int or not 0 < item['uncompressed_bytes'] <= HISTORY_RAW_LIMIT):
+        raise ValueError('Complete private history read bundle is not published')
+    target = archive.checked_path(root, item['file'])
+    reader.verify_file(target, root=root, commit=commit)
+    blob = target.read_bytes()
+    if len(blob) != item['bytes'] or sha(blob) != item['sha256']:
+        raise ValueError('Private history bundle differs from its receipt')
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    raw = decoder.decompress(blob, HISTORY_RAW_LIMIT + 1)
+    if (not decoder.eof or decoder.unused_data or decoder.unconsumed_tail
+            or len(raw) != item['uncompressed_bytes'] or sha(raw) != item['payload_sha256']):
+        raise ValueError('Private history bundle decoded identity differs')
+    document = dict(payload=raw.decode(), sha256=sha(raw))
+    data = json.loads(document['payload'])
+    if 'history' not in data or membership(data['manifest'])['snapshot_at'] != item['snapshot_at']:
+        raise ValueError('Private history bundle lacks frozen dependency membership')
+    return document
 
 
 def publish_ledger(root, projection, data):
@@ -206,7 +259,10 @@ def _document(root, state, *, commit=None):
         if set(rows) != set(members) or len(rows) != entity['rows']:
             raise ValueError('Original-side frozen membership differs from its private chunks')
         packets.append(dict(table=name, rows=[rows[k] for k in members]))
-    body = json.dumps(dict(manifest=doc['manifest'], packets=packets), separators=(',', ':'))
+    data = dict(manifest=doc['manifest'], packets=packets)
+    if 'history' in doc:
+        data['history'] = doc['history']
+    body = json.dumps(data, separators=(',', ':'))
     return dict(payload=body, sha256=sha(body.encode())), doc
 
 
@@ -258,7 +314,8 @@ def export(root, manifest, today):
     def cached_call(name, args=None):
         nonlocal frozen, downloaded
         if name == 'begin_original_side_archive':
-            envelope = rpc(name)
+            snapshot = rpc('begin_original_side_history_archive')
+            envelope = dict(snapshot['original'], history=snapshot['history'])
             frozen = membership(envelope)
             for entity in frozen['entities']:
                 if entity['table'] not in MUTABLE:
@@ -319,6 +376,9 @@ def export(root, manifest, today):
             _chunk(root, registered[filename])
             selections[name].append(filename)
     doc = dict(schema=1, manifest=data['manifest'], entities=selections, live_retirement_allowed=False)
+    if 'history' not in data:
+        raise ValueError('Private history dependency snapshot required')
+    doc['history'] = data['history']
     raw = (json.dumps(doc, sort_keys=True, separators=(',', ':')) + '\n').encode()
     relative = f'{SNAPSHOTS}/{sha(raw)}.json'
     publish_immutable(archive.checked_path(root, relative), raw)
@@ -332,5 +392,6 @@ def export(root, manifest, today):
     if json.loads(restored['payload']) != data:
         raise ValueError('Private original-side reconstruction differs from its verified bundle')
     state['ledger'], ledger_paths = publish_ledger(root, ledger_projection, data)
+    state['history_bundle'], history_path = publish_history_bundle(root, document, stamp)
     manifest['tables'][DATASET] = state
-    return downloaded, 'independently restored private original-side snapshot', [relative, *ledger_paths]
+    return downloaded, 'independently restored private original-side snapshot', [relative, *ledger_paths, history_path]

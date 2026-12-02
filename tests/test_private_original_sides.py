@@ -40,6 +40,7 @@ class Source:
         self.bad_page = False
         self.bad_hash = False
         self.round = 0
+        self.history_fault = None
 
     def ledger(self, key, amount):
         return dict(entry_id=key, account_id=ACCOUNT, event_key=f'synthetic-funding-{key}', event_type='funding',
@@ -47,6 +48,27 @@ class Source:
                     detail={}, recorded_at=STAMP)
 
     def __call__(self, name, args=None):
+        if name == 'begin_original_side_history_archive':
+            original = self('begin_original_side_archive')
+            hashes = json.loads((sides.original.ROOT / 'tests/fixtures/original_side_reader_contracts.json').read_text())
+            tables = ['day_max_prediction_entries', 'paper_orders', 'paper_accounts',
+                      'paper_position_settlements', 'paper_trades', 'v_venue_market_resolution', 'bands']
+            data = dict(schema=2, snapshot_at=json.loads(original['payload'])['snapshot_at'],
+                source_functions=hashes, dependencies={table:dict(count=0,rows=[]) for table in tables},
+                owners=sorted({r['owner_id'] for r in self.data['original_side_owners'] + self.data['original_side_accounts']}),
+                capacity=dict(bytes=0,limit_bytes=67108864,capture_allowed=True,cold_tier_ready=False,temporary_bridge=True),
+                live_retirement_allowed=False,coverage='fixture read dependencies, not whole-table backups')
+            if self.history_fault == 'source_hash':data['source_functions'][next(iter(hashes))]='0'*64
+            if self.history_fault == 'missing_table':data['dependencies'].pop('bands')
+            if self.history_fault == 'unknown_field':data['dependencies']['bands']=dict(count=1,rows=[json.dumps(dict(
+                band_id='77777777-7777-4777-8777-777777777777',band_label='synthetic',unexpected='must not disappear'))])
+            if self.history_fault == 'snapshot':data['snapshot_at']=STAMP
+            if self.history_fault == 'owners':data['owners']=[]
+            if self.history_fault == 'capacity':data['capacity']=None
+            body = json.dumps(data)
+            result = dict(original=original, history=dict(payload=body,sha256=sides.sha(body.encode())))
+            if self.history_fault == 'no_history':result.pop('history')
+            return result
         if name == 'begin_original_side_archive':
             self.round += 1
             entities = []
@@ -104,6 +126,8 @@ def test_real_restore_incremental_reuse_mutable_versions_and_remote_cold_read(re
     result = run(root)
     assert result['ok'] and result['tables'][sides.DATASET]['rows_exported'] == 2
     document = sides.read(root, result['remote_commit'])
+    compact = sides.read_history(root, result['remote_commit'])
+    assert json.loads(compact['payload']) == json.loads(document['payload'])
     assert decoded(document) == source.data
     for path, raw in before.items():
         assert path.read_bytes() == raw
@@ -127,7 +151,10 @@ def test_real_restore_incremental_reuse_mutable_versions_and_remote_cold_read(re
     verified = sides.verify_restore(document, tmp_path / 'cold.json')
     assert verified['verified'] and verified['tables'] == 19 and verified['rows'] == 38
     assert verified['ledger_reads']['accounts']==1 and verified['ledger_reads']['entries']==2
-    assert launches==['node'] and all(os.environ[name]=='fixture-credential' for name in credentials)
+    assert verified['history_reads']['verified'] and verified['history_reads']['dependency_tables']==7
+    compact_result = sides.verify_restore(compact, tmp_path / 'history-inputs.json')
+    assert compact_result['history_reads'] == verified['history_reads']
+    assert launches==['node','node'] and all(os.environ[name]=='fixture-credential' for name in credentials)
     assert (tmp_path / 'cold.json').stat().st_mode & 0o777 == 0o600
     with pytest.raises(FileExistsError):sides.verify_restore(document, tmp_path / 'cold.json')
 
@@ -238,3 +265,48 @@ def test_pinned_web_ledger_reader_matches_the_actual_canonical_sql():
     end = sql.index('\nend $$;', start) + len('\nend $$;')
     assert hashlib.sha256(sql[start:end].encode()).hexdigest() == sides.LEDGER_READER
     assert sides.LEDGER_READER in (root / 'web/lib/privateLedger.ts').read_text()
+
+
+@pytest.mark.parametrize('fault', ['source_hash','missing_table','unknown_field','snapshot','owners','capacity','no_history'])
+def test_invalid_history_inputs_cannot_advance_private_evidence_window(repos, monkeypatch, fault):
+    root, remote, source = prepare(repos, monkeypatch)
+    assert run(root)['ok']
+    before = json.loads((root / writer.private.MIRROR).read_text())['tables'][sides.DATASET]
+    source.history_fault = fault
+    result = run(root)
+    assert not result['ok'] and not result['tables'][sides.DATASET]['ok']
+    assert json.loads((root / writer.private.MIRROR).read_text())['tables'][sides.DATASET] == before
+
+
+def test_original_recovery_without_new_history_inputs_remains_readable(repos, monkeypatch, tmp_path):
+    root, remote, source = prepare(repos, monkeypatch)
+    result = run(root)
+    document = sides.read(root, result['remote_commit'])
+    data = json.loads(document['payload'])
+    data.pop('history')
+    body = json.dumps(data, separators=(',', ':'))
+    prior = dict(payload=body, sha256=sides.sha(body.encode()))
+    verified = sides.verify_restore(prior, tmp_path / 'old-version.json')
+    assert verified['verified'] and verified['tables'] == 19
+    assert 'history_reads' not in verified
+
+
+def test_compact_history_read_refuses_changed_committed_bytes(repos, monkeypatch):
+    root, remote, source = prepare(repos, monkeypatch)
+    result = run(root)
+    state = json.loads((root / writer.private.MIRROR).read_text())['tables'][sides.DATASET]
+    (root / state['history_bundle']['file']).write_bytes(b'changed fixture')
+    with pytest.raises(reader.PrivateArchiveUnavailable):
+        sides.read_history(root, result['remote_commit'])
+
+
+@pytest.mark.parametrize('limit', ['HISTORY_RAW_LIMIT','HISTORY_COMPRESSED_LIMIT'])
+def test_compact_history_bounds_cannot_publish_partial_read_input(repos, monkeypatch, limit):
+    root, remote, source = prepare(repos, monkeypatch)
+    result = run(root)
+    document = sides.read_history(root, result['remote_commit'])
+    before = {p:p.read_bytes() for p in (root / sides.HISTORY).iterdir()}
+    monkeypatch.setattr(sides, limit, 1)
+    with pytest.raises(ValueError, match='bound'):
+        sides.publish_history_bundle(root, document, STAMP)
+    assert {p:p.read_bytes() for p in (root / sides.HISTORY).iterdir()} == before
