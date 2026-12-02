@@ -4,6 +4,7 @@ const lib=require('../.route-test/lib/privateArchive.js');
 const {archiveAssetQuery}=require('../.route-test/lib/privateMirror.js');
 const auth=require('../.route-test/lib/operatorAuth.js');
 const route=require('../.route-test/app/api/private-archive/route.js');
+const archiveRoute=require('../.route-test/app/api/archive/route.js');
 const commit='a'.repeat(40),token='fixture-private-credential',cookie='b'.repeat(64);
 const query=()=>new URLSearchParams('dataset=forecasts&from=2026-10-01&to=2026-10-01');
 function fixture(){
@@ -169,4 +170,79 @@ test('mirror requests keep the strict owner gate before any repository access',a
  auth.serviceClient=()=>null;global.fetch=async()=>{throw new Error('GitHub must not be called');};
  try{const r=await route.GET(new Request('https://desk.example/api/private-archive?source=mirror'));assert.equal(r.status,401);assert.match(r.headers.get('cache-control'),/private, no-store/);}
  finally{auth.serviceClient=prior;global.fetch=fetchBefore;}
+});
+
+async function archiveEnvironment(values,run){
+ const previous=Object.fromEntries(Object.keys(values).map(key=>[key,process.env[key]]));
+ try{
+  for(const [key,value] of Object.entries(values)){
+   if(value===undefined)delete process.env[key];else process.env[key]=value;
+  }
+  return await run();
+ }finally{
+  for(const [key,value] of Object.entries(previous)){
+   if(value===undefined)delete process.env[key];else process.env[key]=value;
+  }
+ }
+}
+
+test('the default archive uses configured private storage and keeps the owner gate',async()=>{
+ const prior=auth.serviceClient,fetchBefore=global.fetch,f=fixture();
+ auth.serviceClient=()=>null;global.fetch=f.fetcher;
+ try{await archiveEnvironment({AD4_PRIVATE_ARCHIVE_READ_TOKEN:token,AD4_PRIVATE_ARCHIVE_WEB:undefined},async()=>{
+  const r=await archiveRoute.GET(new Request('https://desk.example/api/archive'));
+  assert.equal(r.status,401);assert.match(r.headers.get('cache-control'),/private, no-store/);
+  assert.equal(f.calls.length,0);
+ });}finally{auth.serviceClient=prior;global.fetch=fetchBefore;}
+});
+
+test('the ordinary archive tab reads pinned private files without a second activation flag',async()=>{
+ const prior=auth.serviceClient,fetchBefore=global.fetch,f=fixture();
+ auth.serviceClient=()=>({rpc:async()=>({data:'fixture-owner',error:null})});global.fetch=f.fetcher;
+ try{await archiveEnvironment({AD4_PRIVATE_ARCHIVE_READ_TOKEN:token,AD4_PRIVATE_ARCHIVE_WEB:undefined},async()=>{
+  const r=await archiveRoute.GET(new Request('https://desk.example/api/archive?'+query(),
+   {headers:{cookie:'ad4-original-side-owner='+cookie}}));
+  assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/private, no-store/);
+  const body=await r.json();assert.equal(body.private_commit,commit);assert.equal(body.returned,1);
+  assert.equal(JSON.stringify(body).includes(token),false);
+  assert.ok(f.calls.every(([url])=>url.startsWith('https://api.github.com/repos/'+lib.PRIVATE_ARCHIVE_REPO)));
+ });}finally{auth.serviceClient=prior;global.fetch=fetchBefore;}
+});
+
+test('a failed configured private source cannot fall back to public or bundled history',async()=>{
+ const prior=auth.serviceClient,fetchBefore=global.fetch,f=fixture();f.setPublic();
+ auth.serviceClient=()=>({rpc:async()=>({data:'fixture-owner',error:null})});global.fetch=f.fetcher;
+ try{await archiveEnvironment({AD4_PRIVATE_ARCHIVE_READ_TOKEN:token,AD4_PRIVATE_ARCHIVE_WEB:undefined},async()=>{
+  const r=await archiveRoute.GET(new Request('https://desk.example/api/archive',
+   {headers:{cookie:'ad4-original-side-owner='+cookie}}));
+  assert.equal(r.status,503);assert.equal(f.calls.length,1);
+  assert.match(r.headers.get('cache-control'),/private, no-store/);
+ });}finally{auth.serviceClient=prior;global.fetch=fetchBefore;}
+});
+
+test('an explicit private mode with no read token stays unavailable after authentication',async()=>{
+ const prior=auth.serviceClient,fetchBefore=global.fetch;
+ auth.serviceClient=()=>({rpc:async()=>({data:'fixture-owner',error:null})});
+ global.fetch=async()=>{throw Error('No repository read without a configured token');};
+ try{await archiveEnvironment({AD4_PRIVATE_ARCHIVE_READ_TOKEN:undefined,AD4_PRIVATE_ARCHIVE_WEB:'1'},async()=>{
+  const r=await archiveRoute.GET(new Request('https://desk.example/api/archive',
+   {headers:{cookie:'ad4-original-side-owner='+cookie}}));
+  assert.equal(r.status,503);assert.match((await r.json()).error,/AD4_PRIVATE_ARCHIVE_READ_TOKEN/);
+ });}finally{auth.serviceClient=prior;global.fetch=fetchBefore;}
+});
+
+test('unconfigured local builds and explicit legacy rollback retain their source',async()=>{
+ const prior=auth.serviceClient,fetchBefore=global.fetch;
+ auth.serviceClient=()=>{throw Error('Legacy source does not use private owner authentication');};
+ global.fetch=async()=>{throw Error('No token means no repository request');};
+ try{
+  for(const values of [
+   {AD4_PRIVATE_ARCHIVE_READ_TOKEN:undefined,AD4_PRIVATE_ARCHIVE_WEB:undefined},
+   {AD4_PRIVATE_ARCHIVE_READ_TOKEN:token,AD4_PRIVATE_ARCHIVE_WEB:'0'},
+  ])await archiveEnvironment({...values,GITHUB_ARCHIVE_TOKEN:undefined,GITHUB_DISPATCH_TOKEN:undefined,GITHUB_TOKEN:undefined},async()=>{
+   const r=await archiveRoute.GET(new Request('https://desk.example/api/archive'));
+   assert.equal(r.status,200);const body=await r.json();
+   assert.notEqual(body.repo,lib.PRIVATE_ARCHIVE_REPO);assert.equal(body.private_commit,undefined);
+  });
+ }finally{auth.serviceClient=prior;global.fetch=fetchBefore;}
 });
