@@ -1,0 +1,96 @@
+name: Private ledger cold read proof
+on:
+  pull_request:
+    types: [opened, reopened]
+    paths: ['.github/workflows/private_ledger_cold_read_proof.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ad4-private-ledger-cold-read-proof
+  cancel-in-progress: false
+jobs:
+  proof:
+    if: >-
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == 'hassansab00/arbdesk4' &&
+      github.event.pull_request.head.ref == 'ops/private-ledger-cold-read-proof-001' &&
+      github.actor == 'hassansab00'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d00ff5b1e9058358b041d65f2d2ed32bcd61c37a
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tools
+            supabase/migrations
+            tests/database
+            requirements.wxpredict.txt
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install -r requirements.wxpredict.txt
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: npm ci --prefix tests/database --ignore-scripts
+      - name: Fetch pinned evidence using the existing private runner credential
+        env:
+          PYTHONPATH: scripts
+          AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+        run: |
+          python - <<'PY'
+          import os, subprocess
+          from pathlib import Path
+          import requests
+          import private_archive_snapshot as archive
+          repo = "hassansab00/Arbdesk4-archive-001"
+          token = os.environ["AD4_PRIVATE_ARCHIVE_TOKEN"]
+          response = requests.get("https://api.github.com/repos/" + repo,
+              headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json"},
+              timeout=20, allow_redirects=False)
+          response.raise_for_status()
+          meta = response.json()
+          assert meta.get("full_name") == repo and meta.get("private") is True
+          assert meta.get("visibility") == "private" and not meta.get("archived") and not meta.get("disabled")
+          root = Path(os.environ["RUNNER_TEMP"]) / "ad4-private-ledger-proof"
+          auth = archive.git_environment(repo, token)
+          try:
+              subprocess.run(["git", "clone", "--filter=blob:none", "--no-checkout", "--no-tags",
+                  "--depth", "1", "https://github.com/" + repo + ".git", str(root)],
+                  env=auth, check=True, capture_output=True, timeout=600)
+              archive.git(root, "fetch", "--depth", "1", "origin", "3c30769ea574b4be35e3e920fcf3337ce5c4965d", env=auth)
+              archive.git(root, "sparse-checkout", "set", "--no-cone",
+                  "/data/private_archive_snapshot.json", "/data/mirror/manifest.json",
+                  "/data/mirror/original_side_evidence/", "/data/original_sides/snapshots/", env=auth)
+              archive.git(root, "checkout", "--detach", "3c30769ea574b4be35e3e920fcf3337ce5c4965d", env=auth)
+          except Exception as error:
+              raise SystemExit("Pinned private checkout failed: " + type(error).__name__) from None
+          assert archive.git(root, "rev-parse", "HEAD") == "3c30769ea574b4be35e3e920fcf3337ce5c4965d"
+          print("Pinned private evidence checkout complete; no private rows printed.")
+          PY
+      - name: Restore and read retained ledgers without database or Git credentials
+        env:
+          PYTHONPATH: scripts
+          AD4_PRIVATE_ARCHIVE_READ_ROOT: ${{ runner.temp }}/ad4-private-ledger-proof
+          AD4_PRIVATE_ARCHIVE_READ_COMMIT: 3c30769ea574b4be35e3e920fcf3337ce5c4965d
+        run: |
+          python - <<'PY'
+          import datetime as dt, json, os, subprocess
+          from pathlib import Path
+          import private_original_sides as sides
+          for name in ("SUPABASE_URL", "SUPABASE_SERVICE_KEY", "SUPABASE_SERVICE_ROLE_KEY",
+                       "AD4_PRIVATE_ARCHIVE_TOKEN", "AD4_PRIVATE_ARCHIVE_READ_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"):
+              assert not os.environ.get(name), "Verifier inherited an authentication credential"
+          assert not any(k.startswith("GIT_CONFIG_") for k in os.environ)
+          source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          assert source == "d00ff5b1e9058358b041d65f2d2ed32bcd61c37a"
+          root = Path(os.environ["AD4_PRIVATE_ARCHIVE_READ_ROOT"])
+          document = sides.read(root, "3c30769ea574b4be35e3e920fcf3337ce5c4965d")
+          result = sides.verify_restore(document, Path(os.environ["RUNNER_TEMP"]) / "verified-original-side-cold.json")
+          assert result["verified"] and result["tables"] == 19
+          assert result["ledger_reads"]["accounts"] > 0 and result["ledger_reads"]["entries"] > 0
+          print(json.dumps(dict(result, source_commit=source, private_commit="3c30769ea574b4be35e3e920fcf3337ce5c4965d",
+              credential_free=True, live_retirement_allowed=False,
+              verified_at=dt.datetime.now(dt.timezone.utc).isoformat()), sort_keys=True))
+          PY
