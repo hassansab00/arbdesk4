@@ -203,14 +203,57 @@ module.exports=async function(db){
  await q(`insert into arbdesk_private.original_side_ledger(account_id,event_key,event_type,cash_delta,reserved_delta,detail)
   select $1,'cold-read-fixture:'||n,'fixture_read_precision',case when n%2=0 then .000001::numeric else -.000001::numeric end,0,'{}'::jsonb
   from generate_series(1,202) n`,[settlementAccount]);
- const archive=(await q('select public.begin_original_side_archive() r'))[0].r;
+ // Link a synthetic frozen call to an actual completed legacy fixture order.
+ // Original legacy tables/guards and recorded arithmetic remain in the oracle.
+ const legacy=(await q(`select o.order_id::text,o.plan_id::text,o.account_id::text,o.band_id::text,o.side,
+  b.market_id::text,b.band_label,b.token_yes,b.token_no
+  from public.paper_orders o join public.paper_accounts a using(account_id) join public.bands b using(band_id)
+  where a.access_mode='single_desk' and a.owner_id is null and o.action='BUY' and o.status in ('filled','partial')
+   and o.plan_id is not null and exists(select 1 from public.paper_trades t where t.order_id=o.order_id and t.closed_at is not null)
+   and not exists(select 1 from public.day_max_prediction_entries e where e.plan_id=o.plan_id)
+  order by o.order_id limit 1`))[0];
+ assert.ok(legacy,'a real closed legacy fixture order is required for history equivalence');
+ const legacyCall='f5555555-0000-0000-0000-000000000090',otherOwner='f5555555-0000-0000-0000-000000000099';
+ await q('insert into arbdesk_private.original_side_owners(owner_id) values($1)',[otherOwner]);
+ await q(`insert into arbdesk_private.original_side_calls(call_id,city_key,target_date,checkpoint,source_kind,frozen_at,source,identity,eligibility,cutoff_at,registered_at)
+  select $1,city_key||'_legacy',target_date,checkpoint,source_kind,frozen_at,source,identity||$3::jsonb,eligibility,cutoff_at,registered_at
+  from arbdesk_private.original_side_calls where call_id=$2`,[legacyCall,p.checkpoint_id,{predicted_band_id:legacy.band_id,predicted_band_label:legacy.band_label,
+   market_id:legacy.market_id,token_yes:legacy.token_yes,token_no:legacy.token_no}]);
+ await q(`insert into public.day_max_prediction_entries(city_key,target_date,checkpoint_id,account_id,decision_id,plan_id,stake_ceiling,snapshot)
+  select city_key,target_date,call_id,$2,9007199254740993::bigint,$3,10,'{}'::jsonb from arbdesk_private.original_side_calls where call_id=$1`,[legacyCall,legacy.account_id,legacy.plan_id]);
+ const historyName=fs.readdirSync(path.join(__dirname,'../../supabase/migrations')).filter(n=>/_original_side_history_(read_snapshot|reader_contract)\.sql$/.test(n)).sort();
+ assert.equal(historyName.length,2);
+ const historyMigration=historyName.map(n=>fs.readFileSync(path.join(__dirname,'../../supabase/migrations',n),'utf8')).join('\n');
+ await db.exec(historyMigration);await db.exec(historyMigration);
+ const permissions=(await q("select has_function_privilege('anon','public.begin_original_side_history_archive()','execute') a,has_function_privilege('authenticated','public.begin_original_side_history_archive()','execute') b,has_function_privilege('service_role','public.begin_original_side_history_archive()','execute') c"))[0];
+ assert.deepEqual(permissions,{a:false,b:false,c:true});
+ const spec=(await q("select provolatile,prosecdef,proconfig from pg_proc where oid='public.begin_original_side_history_archive()'::regprocedure"))[0];
+ assert.equal(spec.provolatile,'s');assert.equal(spec.prosecdef,true);assert.ok(spec.proconfig.includes('search_path=""'));
+ await db.exec('begin isolation level repeatable read read only');
+ const frozenHistory=(await q('select public.begin_original_side_history_archive() r'))[0].r;
+ const archive=frozenHistory.original;
  const manifest=JSON.parse(archive.payload),packets=[];
  for(const entity of manifest.entities){
   let rows=entity.mutable_snapshot??[];
   for(let i=0;i<(entity.immutable_ids?.length??0);i+=25){rows.push(...(await q('select public.read_original_side_archive_rows($1,$2) r',[entity.table,entity.immutable_ids.slice(i,i+25)]))[0].r);}
   packets.push({table:entity.table,rows});
  }
- const crypto=require('node:crypto'),payload=JSON.stringify({manifest:archive,packets});
+ const crypto=require('node:crypto'),payload=JSON.stringify({manifest:archive,packets,history:frozenHistory.history});
+ const historyChecks=[];
+ for(const id of [p.checkpoint_id,splitId,legacyCall])for(const stake of ['0.01','10','12.5','1000000']){
+  historyChecks.push({owner,call:id,stake,expected:(await q('select public.read_original_side_call($1,$2,null,$3::numeric) value',[owner,id,stake]))[0].value});
+ }
+ const legacyExpected=historyChecks.find(c=>c.call===legacyCall&&c.stake==='10').expected;
+ const legacyReceipt=legacyExpected.sides[legacy.side].paper_orders.find(o=>o.order_id===legacy.order_id);
+ assert.equal(legacyReceipt.source_kind,'recorded_v1_ledger');
+ assert.equal(legacyReceipt.paper_net_pnl,(await q('select sum(net_pnl)::text amount from public.paper_trades where order_id=$1 and closed_at is not null',[legacy.order_id]))[0].amount);
+ for(const id of [p.checkpoint_id,legacyCall])historyChecks.push({owner:otherOwner,call:id,stake:'12.5',
+  expected:(await q('select public.read_original_side_call($1,$2,null,12.5) value',[otherOwner,id]))[0].value});
+ for(const stake of ['10','12.5']){
+  const date=(await q('select target_date::text as target_date_text from arbdesk_private.original_side_calls where call_id=$1',[p.checkpoint_id]))[0].target_date_text;
+  const expected=(await q('select public.read_original_side_history($1,$2::date,$2::date,null,null,null,$3::numeric,0,100) value',[owner,date,stake]))[0].value;
+  historyChecks.push({kind:'history',owner,from:date,to:date,stake,expected});
+ }
  const ledgerChecks=[];
  for(const a of await q('select owner_id::text owner,account_id::text account from arbdesk_private.original_side_accounts')){
   const ids=(await q('select entry_id::text id from arbdesk_private.original_side_ledger where account_id=$1 order by entry_id desc',[a.account])).map(r=>r.id);
@@ -219,10 +262,14 @@ module.exports=async function(db){
    ledgerChecks.push({...a,before,expected});
   }
  }
+ await db.exec('rollback');
  const restore=require('../../tools/restore_original_sides.cjs').restore;
  const ledgerDirectory=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ad4-ledger-assets-'));
  const ledgerOutput=path.join(ledgerDirectory,'canonical.json');
- const restored=await restore({payload,sha256:crypto.createHash('sha256').update(payload).digest('hex')},{ledgerChecks,ledgerOutput});
+ const restored=await restore({payload,sha256:crypto.createHash('sha256').update(payload).digest('hex')},{ledgerChecks,ledgerOutput,historyChecks});
+ assert.ok(restored.history_reads.verified&&restored.history_reads.calls>0);
+ assert.equal(restored.history_reads.dependency_tables,7);
+ assert.equal(restored.history_reads.response_checks,historyChecks.length);
  const assets=JSON.parse(fs.readFileSync(ledgerOutput,'utf8'));
  assert.equal(fs.statSync(ledgerOutput).mode&0o777,0o600,'canonical private assets are never public files');
  assert.equal(assets.reader_sha256,restored.ledger_reads.reader_sha256);
@@ -240,6 +287,24 @@ module.exports=async function(db){
  assert.equal(restored.ledger_reads.entries,Number((await q('select count(*) n from arbdesk_private.original_side_ledger'))[0].n));
  const wrongLedger=structuredClone(ledgerChecks);wrongLedger[0].expected.entries[0].cash_delta='999999.000001';
  await assert.rejects(()=>restore({payload,sha256:crypto.createHash('sha256').update(payload).digest('hex')},{ledgerChecks:wrongLedger}),/differs from its original response/);
+ const wrongHistory=structuredClone(historyChecks);wrongHistory[0].expected.predicted_band_label='changed fixture';
+ await assert.rejects(()=>restore({payload,sha256:crypto.createHash('sha256').update(payload).digest('hex')},{historyChecks:wrongHistory}),/differs from its original response/);
+ const calculateSource=require('../../tools/restore_original_side_history.cjs').functionSource(
+  fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261111214539_original_call_side_evidence.sql'),'utf8'),
+  'arbdesk_private.original_side_calculate').source;
+ const changedDefaults=calculateSource.replace('p_max_shares numeric default null','p_max_shares numeric default 1');
+ assert.notEqual(changedDefaults,calculateSource);
+ await db.exec('begin');
+ const bodyBefore=(await q("select prosrc from pg_proc where oid='arbdesk_private.original_side_calculate(jsonb,numeric,numeric,numeric)'::regprocedure"))[0].prosrc;
+ await db.exec(changedDefaults);
+ assert.equal((await q("select prosrc from pg_proc where oid='arbdesk_private.original_side_calculate(jsonb,numeric,numeric,numeric)'::regprocedure"))[0].prosrc,bodyBefore,'default-only drift does not alter a body-only hash');
+ const alteredContracts=JSON.parse((await q('select public.begin_original_side_history_archive() value'))[0].value.history.payload).source_functions;
+ await db.exec('rollback');
+ const changedData=JSON.parse(payload),changedHistory=JSON.parse(changedData.history.payload);
+ changedHistory.source_functions=alteredContracts;changedData.history.payload=JSON.stringify(changedHistory);
+ changedData.history.sha256=crypto.createHash('sha256').update(changedData.history.payload).digest('hex');
+ const changedContractPayload=JSON.stringify(changedData);
+ await assert.rejects(()=>restore({payload:changedContractPayload,sha256:crypto.createHash('sha256').update(changedContractPayload).digest('hex')}),/live and restored canonical history SQL differ/);
  const restoreData=async(data)=>{
   data.manifest.sha256=crypto.createHash('sha256').update(data.manifest.payload).digest('hex');
   const body=JSON.stringify(data);
@@ -281,6 +346,7 @@ module.exports=async function(db){
  await assert.rejects(()=>q('update arbdesk_private.original_side_orders set side=\'YES\' where order_id=$1',[order.order_id]),/immutable/);
  await assert.rejects(()=>q('update arbdesk_private.original_side_accounts set cash=cash+100'),/ledger/);
  await db.exec('set role anon');
+ await assert.rejects(()=>q('select public.begin_original_side_history_archive()'),/permission denied/);
  await assert.rejects(()=>q('select public.read_original_side_desk($1)',[owner]),/permission denied/);
  await assert.rejects(()=>q('select * from arbdesk_private.original_side_books'),/permission denied/);
  await assert.rejects(()=>q('select arbdesk_private.original_side_ladder_matches($1,$2)',[arrayContext,ladder]),/permission denied/);
