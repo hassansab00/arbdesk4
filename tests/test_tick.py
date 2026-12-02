@@ -601,19 +601,27 @@ def test_every_repo_file_the_tick_reads_is_checked_out():
         assert any(needed == p or needed.startswith(p.rstrip("/") + "/") for p in paths), (name, needed)
 
 
-def test_the_forecast_archive_regime_reads_is_checked_out():
-    """Every tick prices through regime.classify, whose history reads through
-    weather_history: below the database's keep it reads data/archive/forecasts
-    and refuses (StaleCheckout) when the newest prune's file is not there. At
-    a 60-day window and a 60-day keep it reads nothing from it; at 30 it
-    would refuse every hour without this path."""
+def test_the_forecast_archive_regime_reads_is_mounted_privately_before_tick():
+    """Regime needs complete history below the live database boundary.
+
+    The private mount must provide that dataset before tick starts, retain
+    its commit gate, and refuse failed preparation. Actual private-file and
+    prune-boundary reads are covered by the historical reader contracts.
+    """
+    import shlex
     import weather_history
-    step = next(s for s in next(iter(_tick_yml()["jobs"].values()))["steps"]
-                if str(s.get("uses", "")).startswith("actions/checkout"))
-    paths = step["with"]["sparse-checkout"].split()
+    job = next(iter(_tick_yml()["jobs"].values()))
+    steps = job["steps"]
+    prep = next(s for s in steps if "scripts/private_capture_prepare.py" in s.get("run", ""))
+    args = shlex.split(prep["run"])
     dataset = weather_history.SOURCES["weather_forecasts"]["dataset"]
-    assert f"data/archive/{dataset}" in paths
-    assert weather_history.archive_files(dataset), "no forecast archive file is committed"
+    assert dataset in args[args.index("--with-history") + 1].split(",")
+    assert "--github-env" in args
+    assert not prep.get("continue-on-error")
+    assert job["env"]["AD4_PRIVATE_ARCHIVE_READ_ROOT"] == job["env"]["AD4_PRIVATE_CAPTURE_ROOT"]
+    assert job["env"]["AD4_PRIVATE_ARCHIVE_READ_COMMIT"] == "unavailable"
+    tick_step = next(s for s in steps if "private_model_runner.py scripts/tick.py" in s.get("run", ""))
+    assert steps.index(prep) < steps.index(tick_step)
 
 
 def test_dispatch_inputs_never_reach_the_shell_line():

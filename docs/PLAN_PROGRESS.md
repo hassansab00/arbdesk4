@@ -3,6 +3,28 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## Private historical worker storage — 2 Dec
+
+PR #541 mounts complete required legacy datasets from one verified private
+commit before forecast gap checks, regime reads, skill measurement, station
+learning and queued backtests. Private preparation keeps its failure and
+commit gates. The forecast ingest remains the first actual producer; model
+recipes, frozen predictions, financial rules and learning gates are unchanged.
+
+The legacy seed reconciliation copies exact committed source bytes, validates
+complete CSV counts and verifies the private remote publication. A source
+revision that shares an earlier private filename is preserved separately;
+neither version is replaced. Historical file, original-reader and live-boundary
+proofs passed, followed by existing tick and shadow entry-point dry runs.
+Whole repository CI and a normal run on the final main remain acceptance
+requirements. The tick test now checks the private mount, its pinned identity,
+failure behavior and ordering instead of requiring a public archive checkout.
+
+PRs #539 and #540 already provide private retained raw-book reconciliation and
+independently restored original-side recovery. Owner-safe app cold reads,
+capacity recovery and measured billable egress remain separate open work.
+No live retirement, deletion, compaction or billing change is enabled here.
+
 ## Original-bucket YES/NO paper integration — 12 Nov
 
 Continuation found an actual intraday encoding defect: frozen noon/peak
