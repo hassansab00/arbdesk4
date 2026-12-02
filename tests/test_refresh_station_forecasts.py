@@ -226,3 +226,18 @@ def test_completed_day_respects_the_existing_observation_floor(monkeypatch, n_ob
     labels, detail = rf.forward_labels(lambda *a, **k: rows, fixture()[0], NOW)
     assert bool(labels) == (n_obs >= 12)
     assert bool(detail['days']) == (n_obs >= 12)
+
+
+def test_a_provider_outage_stays_failed_and_does_not_publish_or_relabel_old_weather(monkeypatch):
+    import common
+    logs=[]
+    cities=fixture()[0]
+    monkeypatch.setattr(common, 'get_cities', lambda: cities)
+    monkeypatch.setattr(common, 'rest_all', lambda *a, **k: [])
+    monkeypatch.setattr(rf, 'forward_labels', lambda *a: ({},{'days':[],'error':None}))
+    monkeypatch.setattr(rf, 'fetch', lambda *a: ([],[],['seoul']))
+    monkeypatch.setattr(common, 'upsert_replace', lambda *a: pytest.fail('no forecast received'))
+    monkeypatch.setattr(common, 'log_run', lambda *a: logs.append(a))
+    assert rf.main([])==1
+    assert len(logs)==1 and logs[0][:3]==(rf.JOB,'error',0)
+    assert logs[0][3]['raw_rows']==0 and logs[0][3]['unreached']==['seoul']
