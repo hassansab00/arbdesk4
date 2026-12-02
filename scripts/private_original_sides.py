@@ -177,7 +177,7 @@ def verify_restore(document, path):
         stream.write(json.dumps(document, separators=(',', ':')))
     import subprocess
     result = subprocess.run(['node', str(original.ROOT / 'tools/restore_original_sides.cjs'), str(path)],
-                            capture_output=True, timeout=300)
+                            capture_output=True, timeout=300, env=original.verification_environment())
     if result.returncode:
         raise ValueError('Private original-side independent restore refused')
     result = json.loads(result.stdout)

@@ -12,6 +12,55 @@ const ENTITIES={original_side_owners:'owner_id',original_side_rule_receipts:'rul
  original_side_execution_events:'order_id',original_side_resolution_receipts:'proof_hash',
  original_side_settlements:'settlement_id',original_side_ledger:'entry_id',original_side_stage_events:'event_id'};
 const MUTABLE=new Set(['original_side_accounts','original_side_orders']);
+const {isDeepStrictEqual}=require('node:util');
+
+/** Execute the actual ledger reader over the restored tables, without a
+ * database connection or a JavaScript reimplementation of financial SQL.
+ * This is a cold-read proof, not an app switch or permission to retire rows.
+ */
+async function verifyLedgerReads(db,sql,checks){
+ const marker='create or replace function public.read_original_side_ledger(';
+ const start=sql.indexOf(marker),end=sql.indexOf('\nend $$;',start);
+ if(start<0||end<0||sql.indexOf(marker,start+1)>=0)throw Error('canonical private ledger reader required');
+ const source=sql.slice(start,end+'\nend $$;'.length);
+ await db.exec(source);
+ const accounts=(await db.query('select owner_id::text,account_id::text from arbdesk_private.original_side_accounts order by account_id')).rows;
+ let pages=0,entries=0;
+ for(const account of accounts){
+  const expected=(await db.query('select l.entry_id::text from arbdesk_private.original_side_ledger l where l.account_id=$1 order by l.entry_id desc',[account.account_id])).rows.map(r=>r.entry_id);
+  const seen=[];let before=null;
+  await db.exec('begin read only');
+  try{
+   for(;;){
+    const page=(await db.query('select public.read_original_side_ledger($1,$2,$3::bigint) value',[account.owner_id,account.account_id,before])).rows[0].value;
+    if(!Array.isArray(page.entries)||page.entries.length>100)throw Error('restored private ledger page invalid');
+    for(const entry of page.entries){
+     if(typeof entry.entry_id!=='string'||! /^-?\d+$/.test(entry.entry_id)
+      ||typeof entry.cash_delta!=='string'||typeof entry.reserved_delta!=='string'
+      ||(before!==null&&BigInt(entry.entry_id)>=BigInt(before)))throw Error('restored private ledger cursor or numeric receipt changed');
+     seen.push(entry.entry_id);
+    }
+    pages++;
+    if(!page.truncated)break;
+    if(!page.entries.length||page.next_before!==page.entries.at(-1).entry_id)throw Error('restored private ledger pagination did not advance');
+    before=page.next_before;
+    if(pages>50000)throw Error('restored private ledger page bound exceeded');
+   }
+  }finally{await db.exec('rollback');}
+  if(!isDeepStrictEqual(seen,expected))throw Error('restored private ledger reads omit or duplicate frozen entries');
+  entries+=seen.length;
+  const wrong=account.owner_id==='00000000-0000-0000-0000-000000000001'?'00000000-0000-0000-0000-000000000002':'00000000-0000-0000-0000-000000000001';
+  let denied=false;
+  try{await db.query('select public.read_original_side_ledger($1,$2)',[wrong,account.account_id]);}
+  catch(error){if(!/private_account_owner_required/.test(error.message))throw error;denied=true;}
+  if(!denied)throw Error('restored private ledger failed its owner boundary');
+ }
+ for(const check of checks){
+  const value=(await db.query('select public.read_original_side_ledger($1,$2,$3::bigint) value',[check.owner,check.account,check.before??null])).rows[0].value;
+  if(!isDeepStrictEqual(value,check.expected))throw Error('restored private ledger read differs from its original response');
+ }
+ return {accounts:accounts.length,pages,entries,reader_sha256:crypto.createHash('sha256').update(source).digest('hex')};
+}
 function validateMembership(manifest,packets){
  if(!Array.isArray(manifest.entities)||!Array.isArray(packets)
   ||manifest.entities.length!==Object.keys(ENTITIES).length||packets.length!==manifest.entities.length)
@@ -37,7 +86,7 @@ function validateMembership(manifest,packets){
  }
  return packetMap;
 }
-async function restore(document){
+async function restore(document,{ledgerChecks=[]}={}){
  const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
  if(hash(document.payload)!==document.sha256)throw Error('private archive data hash mismatch');
  const data=JSON.parse(document.payload);
@@ -80,7 +129,8 @@ async function restore(document){
     where l.account_id=a.account_id) ledger on true
    where a.cash is distinct from ledger.cash or a.reserved_cash is distinct from ledger.reserved`)).rows[0].n;
   if(Number(unbalanced)!==0)throw Error('restored private account does not reconcile with immutable ledger');
-  return {verified:true,tables:manifest.entities.length,rows,sha256:document.sha256};
+  const ledger_reads=await verifyLedgerReads(db,sql,ledgerChecks);
+  return {verified:true,tables:manifest.entities.length,rows,sha256:document.sha256,ledger_reads};
  }finally{await db.close();}
 }
 module.exports={restore};

@@ -198,6 +198,11 @@ module.exports=async function(db){
  await q('select public.record_original_side_settlement($1,$2)',[splitId,noWins]);assert.equal(await cash(),105.383,'100 - 9.997 + 15.38');
  const settledProjection=(await q('select arbdesk_private.original_side_projection($1,$2,$3,10) r',[splitId,owner,settlementAccount]))[0].r;
  assert.equal(settledProjection.prediction_outcome,'miss');assert.equal(Number(settledProjection.sides.NO.paper_orders[0].paper_net_pnl),5.383);
+ // Fixture-only, exactly zero net cash: exercise multiple pages and decimal
+ // text preservation without changing the account's frozen balance.
+ await q(`insert into arbdesk_private.original_side_ledger(account_id,event_key,event_type,cash_delta,reserved_delta,detail)
+  select $1,'cold-read-fixture:'||n,'fixture_read_precision',case when n%2=0 then .000001::numeric else -.000001::numeric end,0,'{}'::jsonb
+  from generate_series(1,202) n`,[settlementAccount]);
  const archive=(await q('select public.begin_original_side_archive() r'))[0].r;
  const manifest=JSON.parse(archive.payload),packets=[];
  for(const entity of manifest.entities){
@@ -206,8 +211,22 @@ module.exports=async function(db){
   packets.push({table:entity.table,rows});
  }
  const crypto=require('node:crypto'),payload=JSON.stringify({manifest:archive,packets});
- const restored=await require('../../tools/restore_original_sides.cjs').restore({payload,sha256:crypto.createHash('sha256').update(payload).digest('hex')});
+ const ledgerChecks=[];
+ for(const a of await q('select owner_id::text owner,account_id::text account from arbdesk_private.original_side_accounts')){
+  const ids=(await q('select entry_id::text id from arbdesk_private.original_side_ledger where account_id=$1 order by entry_id desc',[a.account])).map(r=>r.id);
+  for(const before of [null,'1','9223372036854775807',...ids.filter((id,i)=>i===99||i===199)]){
+   const expected=(await q('select public.read_original_side_ledger($1,$2,$3::bigint) value',[a.owner,a.account,before]))[0].value;
+   ledgerChecks.push({...a,before,expected});
+  }
+ }
+ const restore=require('../../tools/restore_original_sides.cjs').restore;
+ const restored=await restore({payload,sha256:crypto.createHash('sha256').update(payload).digest('hex')},{ledgerChecks});
  assert.ok(restored.verified&&restored.rows>0,'full private snapshot restores with exact original row arithmetic and references');
+ assert.ok(restored.ledger_reads.accounts>0&&restored.ledger_reads.entries>0,'actual canonical SQL reads frozen ledger entries offline');
+ assert.ok(restored.ledger_reads.pages>restored.ledger_reads.accounts,'cold SQL pagination visits every later page');
+ assert.equal(restored.ledger_reads.entries,Number((await q('select count(*) n from arbdesk_private.original_side_ledger'))[0].n));
+ const wrongLedger=structuredClone(ledgerChecks);wrongLedger[0].expected.entries[0].cash_delta='999999.000001';
+ await assert.rejects(()=>restore({payload,sha256:crypto.createHash('sha256').update(payload).digest('hex')},{ledgerChecks:wrongLedger}),/differs from its original response/);
  const restoreData=async(data)=>{
   data.manifest.sha256=crypto.createHash('sha256').update(data.manifest.payload).digest('hex');
   const body=JSON.stringify(data);
