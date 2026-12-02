@@ -314,7 +314,14 @@ def _get(url, params, label, timeout_s=None):
         # requests applies a scalar separately to connect and read.
         if timeout_s is not None:
             timeout = (min(3.0, timeout / 2), timeout / 2)
-        r = requests.get(url, params=params, timeout=timeout)
+        # Forward retries reuse TCP/TLS connections instead of opening a new
+        # connection for every city group. Existing test fakes, timeouts,
+        # missing-city rounds and provider Retry-After gates still apply.
+        if timeout_s is not None:
+            from common import _get as pooled_get
+            r = pooled_get(url, params=params, timeout=timeout)
+        else:
+            r = requests.get(url, params=params, timeout=timeout)
         if timeout_s is not None and r.status_code in {429, 503}:
             value = (getattr(r, 'headers', None) or {}).get('Retry-After')
             wait = 0.0

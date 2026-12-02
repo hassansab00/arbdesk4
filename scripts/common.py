@@ -470,6 +470,34 @@ def upsert_replace(table, rows, on_conflict, chunk=500):
     h["Prefer"] = "resolution=merge-duplicates,return=minimal"
     return _post_rows(table, rows, h, {"on_conflict": on_conflict}, chunk, "replace")
 
+# Reviewed input readers only: they SELECT the currently available evidence,
+# and do not freeze calls, score outcomes, write heartbeats or move capital.
+# Transport retries must never turn an ambiguous write into a second write.
+READ_ONLY_RESEARCH_RPCS = frozenset({'shared_weather_inputs', 'temperature_inputs'})
+
+
+def _read_research_rpc(fn, params, timeout):
+    # Share the caller's existing budget and reserve time for its subsequent
+    # capture/score stages. A retry gets the time left, not a fresh allowance.
+    with request_deadline(time.monotonic() + timeout):
+        for attempt in range(2):
+            try:
+                return _rpc_once(fn, params, timeout)
+            except (requests.ConnectionError, requests.Timeout,
+                    requests.exceptions.ChunkedEncodingError, requests.HTTPError) as error:
+                response = getattr(error, 'response', None)
+                status = response.status_code if response is not None else None
+                if attempt or (isinstance(error, requests.HTTPError)
+                               and status not in {408, 429, 502, 503, 504}):
+                    raise
+                delay = _retry_after(response) if response is not None else None
+                delay = .25 if delay is None else delay
+                left = _request_end.get() - time.monotonic()
+                if not 0 <= delay < left - 1:
+                    raise
+                _budget_sleep(delay)
+
+
 def rpc(fn, params=None, timeout=120):
     """POST to a PostgREST RPC, putting the SERVER's message in the exception.
 
@@ -482,6 +510,12 @@ def rpc(fn, params=None, timeout=120):
     if fn == 'refresh_page_cache' and not params:
         from page_cache_refresh import refresh
         return refresh(timeout=timeout, rpc_fn=rpc)
+    if fn in READ_ONLY_RESEARCH_RPCS:
+        return _read_research_rpc(fn, params, timeout)
+    return _rpc_once(fn, params, timeout)
+
+
+def _rpc_once(fn, params, timeout):
     r = _post(f"{_cfg()['url']}/rest/v1/rpc/{fn}", headers=_headers(),
                       data=json.dumps(params or {}), timeout=timeout)
     if r.status_code >= 400:
