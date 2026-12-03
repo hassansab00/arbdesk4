@@ -1,7 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{createHash}=require('node:crypto'),{gzipSync}=require('node:zlib');
 const lib=require('../.route-test/lib/privateHistory.js'),auth=require('../.route-test/lib/operatorAuth.js'),route=require('../.route-test/app/api/original-sides/route.js');
 const contracts=require('../lib/server/originalSideSql.json'),engine=require('../lib/server/originalSideEngine.cjs');
-const repo='hassansab00/Arbdesk4-archive-001',commit='a'.repeat(40),owner='11111111-1111-4111-8111-111111111111',call='22222222-2222-4222-8222-222222222222';
+const repo='hassansab00/Arbdesk4-archive-001',commit='a'.repeat(40),owner='abcdefab-1111-4111-8111-111111111111',call='abcdefab-2222-4222-8222-222222222222';
 const stamp='2026-12-02T00:00:00+00:00',hash=b=>createHash('sha256').update(b).digest('hex');
 const original={call_id:call,city_key:'fixture',target_date:'2026-12-02',checkpoint:'d1_eve',source_kind:'prediction_checkpoints',frozen_at:stamp,
  source:{decided_at:stamp,engine_version:'synthetic-fixture'},identity:{predicted_band_label:'20°C',market_id:'44444444-4444-4444-8444-444444444444'},eligibility:'eligible',cutoff_at:null,registered_at:stamp};
@@ -49,6 +49,8 @@ test('one committed input asset produces a stake-specific result and every read 
  const f=fixture(),r=await lib.readPrivateHistory(f.client,owner,scope,'fixture-private-read',f.fetcher);
  assert.equal(r.call_id,call);assert.equal(r.sides.YES.comparison_stake,'12.5');assert.equal(r.sides.NO.paper_orders.length,0);assert.equal(r.archive.private_commit,commit);assert.equal(r.archive.live_retirement_allowed,false);
  assert.deepEqual(f.rpcs,['authorize_original_side_read','read_original_side_inputs']);assert.equal(f.calls.length,5);
+ const upper=await lib.readPrivateHistory(f.client,owner.toUpperCase(),{...scope,call:call.toUpperCase()},'fixture-private-read',f.fetcher);
+ assert.equal(upper.call_id,call);assert.equal(upper.archive.state,'verified');assert.ok(!f.rpcs.includes('read_original_side_call'),'UUID case keeps the same archived identity');
  f.flags({badRepo:true});await assert.rejects(()=>lib.readPrivateHistory(f.client,owner,scope,'fixture-private-read',f.fetcher),/active and private/);
  f.flags({badRepo:false,deny:true});f.calls.length=0;await assert.rejects(()=>lib.readPrivateHistory(f.client,owner,scope,'fixture-private-read',f.fetcher),lib.PrivateHistoryAccessError);assert.equal(f.calls.length,0);
 });

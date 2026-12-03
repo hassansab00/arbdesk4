@@ -19,6 +19,7 @@ module.exports=async function(db,data,checks){
   assert.deepEqual(await engine.execute(p,hot,check.owner,scope,PGlite),check.expected,'entire original response, arbitrary stake and legacy arithmetic agree');reads++;
  }
  assert.equal(starts,1,'one initialized engine serves different owners/stakes without retaining their input rows');
+ assert.equal(engine.diagnostics().index_builds,1,'unchanged snapshot identities/hashes are indexed once, without reparsing full books on each read');
  const owner=checks[0].owner,check=checks.find(c=>c.kind!=='history'&&c.owner===owner&&c.stake==='10'),scope={op:'call',call:check.call,stake:'10',account:null};
  const p=engine.prepare(data,scope),hot=await current(owner,scope,p),coldOnly=structuredClone(hot);
  for(const name of ['original_side_calls','original_side_quotes','original_side_books','original_side_settlements'])coldOnly.packets[name]=[];
@@ -60,6 +61,9 @@ module.exports=async function(db,data,checks){
  const s={op:'resolve',rows,stake:'12.5',account:null},prepared=engine.prepare(data,s),h=await current(owner,s,prepared);
  const expected=(await q('select public.resolve_original_side_history_rows($1,$2,null,12.5) value',[owner,rows]))[0].value;
  assert.deepEqual(await engine.execute(prepared,h,owner,s,PGlite),expected,'registered exact-source identity is unchanged');
+ const canonicalStake={...s,stake:'0000010.000000'},cp=engine.prepare(data,canonicalStake),ch=await current(owner,canonicalStake,cp);
+ const canonicalExpected=(await q('select public.resolve_original_side_history_rows($1,$2,null,$3::numeric) value',[owner,rows,canonicalStake.stake]))[0].value;
+ assert.deepEqual(await engine.execute(cp,ch,owner,canonicalStake,PGlite),canonicalExpected,'PostgreSQL canonicalizes a valid decimal stake, including leading zeros');
  console.log(`original-side runtime: ${reads} complete golden responses, late correction, cold-only subset, first/later/empty pages and exact identity passed`);
  await engine.dispose();
 };

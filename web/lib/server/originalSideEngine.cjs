@@ -7,13 +7,13 @@ const SCHEMAS={day_max_prediction_entries:'checkpoint_id uuid,account_id uuid,de
  paper_orders:'order_id uuid,plan_id uuid,account_id uuid,status text,reason text,requested_at timestamptz,side text,action text,band_id uuid,result jsonb',
  paper_accounts:'account_id uuid,access_mode text,owner_id uuid',paper_position_settlements:'account_id uuid,band_id uuid,side text,proof_id text,payout numeric,shares numeric',
  paper_trades:'trade_id uuid,order_id uuid,closed_at timestamptz,net_pnl numeric',v_venue_market_resolution:'market_id uuid,winning_band_id uuid,resolution_state text',bands:'band_id uuid,band_label text'};
-let shared=null,busy=false;
+let shared=null,busy=false,engineStarts=0,indexBuilds=0;
 async function discard(){if(shared){const db=shared.db;shared=null;await db.close();}}
 async function dispose(){if(busy)throw Error('Private reader is active.');await discard();}
 async function openEngine(Factory){
  if(shared&&shared.Factory!==Factory)await discard();
  if(shared)return shared.db;
- const db=new Factory();
+ const db=new Factory();engineStarts++;
  try{
   await db.exec("set timezone='UTC';create schema arbdesk_private;"+sql.ddl);
   // Only the local reader omits writer foreign keys. It never connects to
@@ -32,24 +32,38 @@ async function openEngine(Factory){
   shared={db,Factory};return db;
  }catch(error){await db.close();throw error;}
 }
+const documents=new WeakMap();
+function record(table,raw){
+ const p=JSON.parse(raw),r={id:p[PK[table]],call:p.call_id,account:p.account_id,allocation:p.allocation_id,snapshot:p.snapshot_id,owner:p.owner_id,raw,hash:hash(raw)};
+ if(!r.id)throw Error('Retained packet key required.');
+ if(table==='original_side_calls')r.meta={call_id:p.call_id,city_key:p.city_key,target_date:p.target_date,checkpoint:p.checkpoint,frozen_at:p.frozen_at,source_kind:p.source_kind,
+  identity:{predicted_band_label:p.identity?.predicted_band_label??null,market_id:p.identity?.market_id??null},
+  source:{engine_version:p.source?.engine_version??null,decided_at:p.source?.decided_at??null,predictive_context:{source_computed_at:p.source?.predictive_context?.source_computed_at??null}}};
+ return r;
+}
+function indexDocument(data){
+ if(documents.has(data))return documents.get(data);
+ indexBuilds++;
+ const packets=Object.fromEntries(data.packets.map(p=>[p.table,p.rows])),index={};
+ for(const table of Object.keys(PK)){
+  index[table]=(packets[table]||[]).map(raw=>record(table,raw));
+  if(new Set(index[table].map(r=>r.id)).size!==index[table].length)throw Error('Retained packet identity is duplicated.');
+ }
+ index.books=new Map(index.original_side_books.map(r=>[r.id,r]));
+ const value={index,packets};documents.set(data,value);return value;
+}
 function prepare(data,scope){
- const packets=Object.fromEntries(data.packets.map(p=>[p.table,p.rows]));
- const calls=(packets.original_side_calls||[]).map(raw=>JSON.parse(raw)).filter(c=>scope.op==='call'?c.call_id===scope.call:
+ const {index,packets}=indexDocument(data),calls=index.original_side_calls.filter(r=>{const c=r.meta;return scope.op==='call'?c.call_id===scope.call:
   scope.op==='history'?c.target_date>=scope.from&&c.target_date<=scope.to&&(!scope.cities||scope.cities.includes(c.city_key))&&(!scope.checkpoints||scope.checkpoints.includes(c.checkpoint)):
-  scope.rows.some(r=>r.city_key===c.city_key&&r.target_date===c.target_date&&r.checkpoint===c.checkpoint));
- const ids=new Set(calls.map(c=>c.call_id)),books=new Map((packets.original_side_books||[]).map(raw=>[JSON.parse(raw).snapshot_id,raw])),known={};
- for(const raw of packets.original_side_quotes||[]){const q=JSON.parse(raw);if(ids.has(q.call_id)&&books.has(q.snapshot_id)){
-  if(!known[q.snapshot_id])known[q.snapshot_id]={sha256:hash(books.get(q.snapshot_id)),calls:[]};
-  if(!known[q.snapshot_id].calls.includes(q.call_id))known[q.snapshot_id].calls.push(q.call_id);
- }}
- const metadata=calls.map(c=>({call_id:c.call_id,city_key:c.city_key,target_date:c.target_date,checkpoint:c.checkpoint,frozen_at:c.frozen_at,source_kind:c.source_kind,
-  identity:{predicted_band_label:c.identity.predicted_band_label,market_id:c.identity.market_id},source:{engine_version:c.source.engine_version??null,decided_at:c.source.decided_at??null,
-   predictive_context:{source_computed_at:c.source.predictive_context?.source_computed_at??null}}}));
- const allocations=new Set((packets.original_side_orders||[]).map(raw=>JSON.parse(raw)).filter(o=>ids.has(o.call_id)).map(o=>o.allocation_id));
- const knownRows=Object.fromEntries(REUSABLE.map(table=>[table,Object.fromEntries((packets[table]||[]).filter(raw=>{
-  const p=JSON.parse(raw);return table==='original_side_allocations'?allocations.has(p.allocation_id):ids.has(p.call_id);
- }).map(raw=>[JSON.parse(raw)[PK[table]],hash(raw)]))]));
- return {metadata,known,knownRows,packets};
+  scope.rows.some(r=>r.city_key===c.city_key&&r.target_date===c.target_date&&r.checkpoint===c.checkpoint);});
+ const ids=new Set(calls.map(c=>c.id)),known={};
+ for(const q of index.original_side_quotes)if(ids.has(q.call)&&index.books.has(q.snapshot)){
+  if(!known[q.snapshot])known[q.snapshot]={sha256:index.books.get(q.snapshot).hash,calls:[]};
+  if(!known[q.snapshot].calls.includes(q.call))known[q.snapshot].calls.push(q.call);
+ }
+ const allocations=new Set(index.original_side_orders.filter(r=>ids.has(r.call)).map(r=>r.allocation));
+ const knownRows=Object.fromEntries(REUSABLE.map(table=>[table,Object.fromEntries(index[table].filter(r=>table==='original_side_allocations'?allocations.has(r.id):ids.has(r.call)).map(r=>[r.id,r.hash]))]));
+ return {metadata:calls.map(r=>r.meta),known,knownRows,packets,index};
 }
 async function execute(prepared,hot,owner,scope,PGliteClass=null){
  if(hot?.schema!==1||hot.owner_id!==owner||hot.account_id!==(scope.account??null)||hot.live_retirement_allowed!==false||!isDeepStrictEqual(hot.source_functions,sql.fingerprints)
@@ -60,27 +74,27 @@ async function execute(prepared,hot,owner,scope,PGliteClass=null){
  const merged={};
  for(const [table,pk]of Object.entries(PK)){
   const rows=new Map();
-  for(const raw of prepared.packets[table]||[]){const p=JSON.parse(raw);
-   if((['original_side_calls','original_side_quotes','original_side_settlements','original_side_orders'].includes(table)&&selected.has(p.call_id))||table==='original_side_books'||table==='original_side_allocations')rows.set(p[pk],raw);
+  for(const r of prepared.index[table]){
+   if((['original_side_calls','original_side_quotes','original_side_settlements','original_side_orders'].includes(table)&&selected.has(r.call))||table==='original_side_books'||table==='original_side_allocations')rows.set(r.id,r);
   }
   if(!Array.isArray(hot.packets[table])||hot.packets[table].length>50000)throw Error('Bounded current private packets required.');
-  const fresh=new Set();for(const raw of hot.packets[table]){if(typeof raw!=='string')throw Error('Exact current packet text required.');const p=JSON.parse(raw),key=p[pk];
+  const fresh=new Set();for(const raw of hot.packets[table]){if(typeof raw!=='string')throw Error('Exact current packet text required.');const r=record(table,raw),key=r.id;
    if(!key||fresh.has(key))throw Error('Unique current packet key required.');fresh.add(key);
-   if(rows.has(key)&&!['original_side_orders','original_side_accounts'].includes(table)&&hash(rows.get(key))!==hash(raw))throw Error('Live and retained immutable evidence disagree.');rows.set(key,raw);
+   if(rows.has(key)&&!['original_side_orders','original_side_accounts'].includes(table)&&rows.get(key).hash!==r.hash)throw Error('Live and retained immutable evidence disagree.');rows.set(key,r);
   }merged[table]=rows;
  }
  for(const table of REUSABLE){const refs=hot.row_refs[table];if(!Array.isArray(refs)||refs.length>50000)throw Error('Bounded current immutable receipts required.');
-  const seen=new Set();for(const ref of refs){const raw=merged[table].get(ref.id);if(seen.has(ref.id)||!raw||hash(raw)!==ref.sha256)throw Error('Current and retained immutable receipts disagree.');seen.add(ref.id);}
+  const seen=new Set();for(const ref of refs){const r=merged[table].get(ref.id);if(seen.has(ref.id)||!r||r.hash!==ref.sha256)throw Error('Current and retained immutable receipts disagree.');seen.add(ref.id);}
  }
  // Current authorization replaces archived accounts, never the converse.
  const accounts=merged.original_side_accounts;
- for(const raw of accounts.values())if(JSON.parse(raw).owner_id!==owner)throw Error('Current private account belongs to another owner.');
- merged.original_side_orders=new Map([...merged.original_side_orders].filter(([,raw])=>{const p=JSON.parse(raw);return accounts.has(p.account_id)&&(!scope.account||p.account_id===scope.account);}));
- const allocationIDs=new Set([...merged.original_side_orders.values()].map(raw=>JSON.parse(raw).allocation_id));
+ for(const r of accounts.values())if(r.owner!==owner)throw Error('Current private account belongs to another owner.');
+ merged.original_side_orders=new Map([...merged.original_side_orders].filter(([,r])=>accounts.has(r.account)&&(!scope.account||r.account===scope.account)));
+ const allocationIDs=new Set([...merged.original_side_orders.values()].map(r=>r.allocation));
  merged.original_side_allocations=new Map([...merged.original_side_allocations].filter(([id])=>allocationIDs.has(id)));
- const bookIDs=new Set([...merged.original_side_quotes.values()].map(raw=>JSON.parse(raw).snapshot_id).filter(Boolean));
+ const bookIDs=new Set([...merged.original_side_quotes.values()].map(r=>r.snapshot).filter(Boolean));
  merged.original_side_books=new Map([...merged.original_side_books].filter(([id])=>bookIDs.has(id)));
- for(const ref of hot.book_refs){const raw=merged.original_side_books.get(ref.snapshot_id);if(bookIDs.has(ref.snapshot_id)&&(!raw||hash(raw)!==ref.sha256))throw Error('Current direct-book receipt differs.');}
+ for(const ref of hot.book_refs){const r=merged.original_side_books.get(ref.snapshot_id);if(bookIDs.has(ref.snapshot_id)&&(!r||r.hash!==ref.sha256))throw Error('Current direct-book receipt differs.');}
  for(const id of bookIDs)if(!merged.original_side_books.has(id))throw Error('Selected direct-book evidence missing.');
  if(merged.original_side_calls.size!==selected.size||[...selected].some(id=>!merged.original_side_calls.has(id)))throw Error('Selected original call is unavailable.');
  if(busy)throw Error('Private engine requires serialized reads.');busy=true;
@@ -89,7 +103,7 @@ async function execute(prepared,hot,owner,scope,PGliteClass=null){
   db=await openEngine(PGliteClass||require('@electric-sql/pglite').PGlite);
   await db.exec('begin');transaction=true;
   await db.query('insert into auth.users values($1)',[owner]);
-  for(const [table,rows]of Object.entries(merged))if(rows.size)await db.query(`insert into arbdesk_private.${table} overriding system value select * from jsonb_populate_recordset(null::arbdesk_private.${table},$1::jsonb)`,['['+[...rows.values()].join(',')+']']);
+  for(const [table,rows]of Object.entries(merged))if(rows.size)await db.query(`insert into arbdesk_private.${table} overriding system value select * from jsonb_populate_recordset(null::arbdesk_private.${table},$1::jsonb)`,['['+[...rows.values()].map(r=>r.raw).join(',')+']']);
   for(const [table,ddl]of Object.entries(SCHEMAS)){
    const packet=hot.dependencies[table];if(!packet||!Array.isArray(packet.rows)||packet.count!==packet.rows.length||packet.count>50000||!packet.rows.every(x=>typeof x==='string'))throw Error('Complete current dependency projection required.');
    if(packet.rows.length)await db.query(`insert into public.${table} select * from jsonb_populate_recordset(null::public.${table},$1::jsonb)`,['['+packet.rows.join(',')+']']);
@@ -113,8 +127,9 @@ async function execute(prepared,hot,owner,scope,PGliteClass=null){
    if(scope.op==='call')value=results.get(scope.call)??null;
    else{
     if(!Array.isArray(hot.mapping)||hot.mapping.length!==scope.rows.length)throw Error('Complete original-row mapping required.');
+    const stake=(await db.query('select $1::numeric::text stake',[scope.stake])).rows[0].stake;
     value={rows:hot.mapping.map((m,i)=>{if(m.index!==i||m.row_key!==(scope.rows[i].row_key??null)||(m.call_id!==null&&!results.has(m.call_id)))throw Error('Original-row identity mapping differs.');
-     return {row_key:m.row_key,call:m.call_id===null?null:results.get(m.call_id),reason:m.call_id===null?'no_proven_original_call_link':null};}),truncated:false,comparison_stake:scope.stake};
+     return {row_key:m.row_key,call:m.call_id===null?null:results.get(m.call_id),reason:m.call_id===null?'no_proven_original_call_link':null};}),truncated:false,comparison_stake:stake};
    }
   }
   await db.exec('rollback');transaction=false;complete=true;return value;
@@ -132,4 +147,4 @@ async function execute(prepared,hot,owner,scope,PGliteClass=null){
   finally{busy=false;}
  }
 }
-module.exports={prepare,execute,SCHEMAS,dispose};
+module.exports={prepare,execute,SCHEMAS,dispose,diagnostics:()=>({engine_starts:engineStarts,index_builds:indexBuilds})};

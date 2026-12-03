@@ -30,6 +30,7 @@ export class PrivateHistoryAccessError extends Error{}
  * every time; no result/authorization cache, one engine, at most three waiters. */
 export async function readPrivateHistory(client:Client,owner:string,scope:Scope,token:string,fetcher:typeof fetch=fetch){
  if(!uuid(owner)||(scope.account!==null&&!uuid(scope.account))||!token)throw Error('Verified private reader identity required.');
+ owner=owner.toLowerCase();scope={...scope,account:scope.account?.toLowerCase()??null,...(scope.call?{call:scope.call.toLowerCase()}:{})};
  const deadline=Date.now()+45000;
  const rpc=(name:string,args:Record<string,unknown>)=>{const remaining=deadline-Date.now();if(remaining<=0)throw Error('Private history deadline exceeded.');const query=client.rpc(name,args);return query.abortSignal?query.abortSignal(AbortSignal.timeout(Math.min(10000,remaining))):query;};
  const allowed=await rpc('authorize_original_side_read',{p_owner:owner,p_account:scope.account});

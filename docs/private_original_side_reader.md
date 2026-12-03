@@ -12,6 +12,8 @@ checks the committed manifest/file receipt and checks the compressed and
 decoded identities. A process may reuse decoded input by hash, size and
 snapshot; it never caches a result or authorization. All-owner packets stay
 inside the server and remain excluded from generic archive catalogs.
+Immutable identity/hash indexes are built once per decoded snapshot. Full
+book packets remain unchanged raw strings and are not reparsed on every read.
 
 The service selects exact registered calls and supplies current pagination,
 current owner accounts/orders, current legacy read projections and current
