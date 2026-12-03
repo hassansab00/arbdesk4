@@ -56,11 +56,13 @@ function rowFor(roster:Obj,f:Obj|undefined,records:Obj[],blocked?:string):PtRow{
  const unique=new Set(valid.map(e=>e.stages.settlement.data.settledBucket));let evaluation:Obj|undefined;
  if(unique.size===1)evaluation=valid[0];else if(unique.size>1)warnings.push('Conflicting verified settlement evidence; score held.');
  const settled=evaluation?.stages.settlement.data,scores=evaluation?.stages.learning?.data||{};
+ const published=Date.parse(f.recordedAt),windowStart=Date.parse(sources.observationWindowUTC?.[0]);
+ const late=Number.isFinite(published)&&Number.isFinite(windowStart)?published>=windowStart:null;
  const legs=stages.decision?.data?.legs||[];
  const quoteIdentityVerified=legs.length?legs.every((l:Obj)=>l.bucket===primary&&text(l.tokenId)!==null&&(!v2||number(l.modelSideProbability)!==null&&Math.abs(l.modelSideProbability-(l.side==='YES'?c.probability:1-c.probability))<1e-8)):null;
  if(quoteIdentityVerified===false)warnings.push('Saved quote identities do not match primary bucket/ladder.');
  return {...empty,id:f.id,station:text(sources.station),checkpoint:text(f.checkpoint),modelVersion:text(f.modelVersion),origin:origin(f),primary,raw,weather,pattern,market,
- probability:legacyPoint?null:number(c.probability),issuedAt:text(f.issuedAt),recordedAt:text(f.recordedAt),cutoff:text(c.forecastCutoffAt),late:sources.chronology?String(sources.chronology).includes('late'):null,
+ probability:legacyPoint?null:number(c.probability),issuedAt:text(f.issuedAt),recordedAt:text(f.recordedAt),cutoff:text(c.forecastCutoffAt),late,
  policy:text(c.outputPolicy?.version)||text(c.selectionPolicy?.version)||text(c.primarySource),weights,calibration:number(c.temperatureCalibration),warnings:[...new Set(warnings)],blockers,
  stages:Object.entries(stages).map(([name,s])=>({name,status:(s as Obj).status||'missing'})),ladders,
  settlement:{outcome:unique.size>1?'conflict':settled?.outcome||'pending',bucket:text(settled?.settledBucket),evaluationId:text(evaluation?.id),logLoss:settled?.probabilityScoresAvailable?number(scores.bucketLogLoss):null,brier:settled?.probabilityScoresAvailable?number(scores.bucketBrier):null},
