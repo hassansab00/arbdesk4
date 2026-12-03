@@ -203,6 +203,14 @@ def incremental(root, names, token, *, today=None):
                   live_retirement_allowed=False)
     if definitions is not None:
         result['definitions'] = definitions
+    if results.get('original_side_evidence', {}).get('ok'):
+        from private_original_sides import register_preserved
+        try:
+            result['original_side_preservation'] = register_preserved(root, remote)
+        except Exception:
+            result['original_side_preservation'] = dict(ok=False,
+                reason='Committed evidence retained; source receipt registration failed', live_retirement_allowed=False)
+            result['ok'] = False
     return result
 
 

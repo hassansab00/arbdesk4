@@ -41,6 +41,8 @@ class Source:
         self.bad_hash = False
         self.round = 0
         self.history_fault = None
+        self.preserved = {}
+        self.registration_failure = False
 
     def ledger(self, key, amount):
         return dict(entry_id=key, account_id=ACCOUNT, event_key=f'synthetic-funding-{key}', event_type='funding',
@@ -48,7 +50,14 @@ class Source:
                     detail={}, recorded_at=STAMP)
 
     def __call__(self, name, args=None):
-        if name == 'begin_original_side_history_archive':
+        if name == 'register_original_side_preservation_v1':
+            if self.registration_failure:
+                raise TimeoutError('fixture registration failure')
+            assert args['p_proof']['entity'] == sides.CONTINUITY_ENTITY
+            for record in args['p_rows']:
+                self.preserved[record['record_id']] = record['source_sha256']
+            return dict(verified_rows=len(args['p_rows']),live_retirement_allowed=False)
+        if name in ('begin_original_side_history_archive', 'begin_original_side_continuity_archive_v1'):
             original = self('begin_original_side_archive')
             hashes = json.loads((sides.original.ROOT / 'tests/fixtures/original_side_reader_contracts.json').read_text())
             tables = ['day_max_prediction_entries', 'paper_orders', 'paper_accounts',
@@ -76,7 +85,14 @@ class Source:
                 rows = sorted(self.data[table], key=lambda r:r[pk])
                 key = 'mutable_snapshot' if table in sides.MUTABLE else 'immutable_ids'
                 members = [json.dumps(r, sort_keys=True) if table in sides.MUTABLE else str(r[pk]) for r in rows]
-                entities.append(dict(table=table, pk=pk, rows=len(rows), **{key:members}))
+                entity = dict(table=table, pk=pk, rows=len(rows), **{key:members})
+                if table not in sides.MUTABLE:
+                    hashes = {str(r[pk]):sides.sha(json.dumps(r,sort_keys=True).encode()) for r in rows}
+                    if table == sides.CONTINUITY_ENTITY:
+                        hashes = dict(self.preserved, **hashes)
+                        entity['preserved_ids'] = sorted(self.preserved)
+                    entity.update(immutable_ids=list(hashes),immutable_sha256=hashes,rows=len(hashes))
+                entities.append(entity)
             raw = json.dumps(dict(schema_version='20261111214539', snapshot_at=f'2026-12-01T10:{self.round:02d}:00+00:00',
                                   entities=entities, sessions='excluded_ephemeral_owner_credentials_reissue_after_restore'))
             return dict(payload=raw, sha256='f'*64 if self.bad_hash else sides.sha(raw.encode()))
@@ -106,6 +122,64 @@ def run(root):
 def decoded(document):
     data = json.loads(document['payload'])
     return {p['table']: [json.loads(r) for r in p['rows']] for p in data['packets']}
+
+
+def evaluation_fixture(source):
+    call = '44444444-4444-4444-8444-444444444444'
+    quote = '55555555-5555-4555-8555-555555555555'
+    key = '66666666-6666-4666-8666-666666666666'
+    source.data['original_side_calls'] = [dict(call_id=call,city_key='fixture',target_date='2026-12-01',
+        checkpoint='d1_eve',source_kind='prediction_checkpoints',frozen_at=STAMP,source={},
+        identity={},eligibility='unverified',cutoff_at=STAMP,registered_at=STAMP)]
+    source.data['original_side_quotes'] = [dict(attempt_id=quote,call_id=call,side='YES',quote_kind='missing',
+        status='blocked',reason='fixture_missing',requested_at=STAMP,received_at=STAMP,receipt={},snapshot_id=None)]
+    source.data[sides.CONTINUITY_ENTITY] = [dict(evaluation_id=key,quote_id=quote,
+        calculation_version='fixture',stake=10,result={},created_at=STAMP)]
+    return key
+
+
+def test_committed_leaf_receipts_allow_replay_without_missing_live_duplicates(repos, monkeypatch, tmp_path):
+    root, remote, source = prepare(repos, monkeypatch)
+    key = evaluation_fixture(source)
+    first = run(root)
+    assert first['ok'] and first['original_side_preservation']['verified_rows'] == 1
+    assert source.preserved[key] == sides.sha(json.dumps(source.data[sides.CONTINUITY_ENTITY][0],sort_keys=True).encode())
+    expected = copy.deepcopy(source.data)
+    source.data[sides.CONTINUITY_ENTITY] = []
+    repeated = run(root)
+    assert repeated['ok'] and repeated['original_side_preservation']['verified_rows'] == 0
+    document = sides.read(root, repeated['remote_commit'])
+    assert decoded(document) == expected
+    assert sides.verify_restore(document, tmp_path/'leaf.json')['verified']
+    assert not repeated['live_retirement_allowed']
+
+
+def test_registration_failure_retains_the_remote_copy_and_retries_idempotently(repos, monkeypatch):
+    root, remote, source = prepare(repos, monkeypatch)
+    evaluation_fixture(source)
+    source.registration_failure = True
+    failed = run(root)
+    assert not failed['ok'] and failed['tables'][sides.DATASET]['ok']
+    assert failed['remote_commit'] == git(remote,'rev-parse','main')
+    assert not failed['original_side_preservation']['ok']
+    assert decoded(sides.read(root,failed['remote_commit'])) == source.data
+    source.registration_failure = False
+    retry = run(root)
+    assert retry['ok'] and retry['original_side_preservation']['verified_rows'] == 1
+
+
+def test_registration_does_not_run_before_the_remote_commit_matches(repos, monkeypatch):
+    root, remote, source = prepare(repos, monkeypatch)
+    evaluation_fixture(source)
+    original_git = writer.private.git
+    def fail_push(path,*args,**kwargs):
+        if args and args[0] == 'push' and '--dry-run' not in args:
+            raise writer.private.SnapshotError('fixture refused push')
+        return original_git(path,*args,**kwargs)
+    monkeypatch.setattr(writer.private,'git',fail_push)
+    with pytest.raises(writer.private.SnapshotError,match='refused push'):
+        run(root)
+    assert not source.preserved
 
 
 def test_real_restore_incremental_reuse_mutable_versions_and_remote_cold_read(repos, monkeypatch, tmp_path):
@@ -159,7 +233,7 @@ def test_real_restore_incremental_reuse_mutable_versions_and_remote_cold_read(re
     with pytest.raises(FileExistsError):sides.verify_restore(document, tmp_path / 'cold.json')
 
 
-@pytest.mark.parametrize('fault', ['bad_page', 'bad_hash', 'disappeared', 'unbalanced', 'unknown_field'])
+@pytest.mark.parametrize('fault', ['bad_page', 'bad_hash', 'disappeared', 'unbalanced', 'unknown_field', 'changed_immutable'])
 def test_refused_source_never_selects_an_unverified_snapshot(repos, monkeypatch, fault):
     root, remote, source = prepare(repos, monkeypatch)
     assert run(root)['ok']
@@ -169,6 +243,7 @@ def test_refused_source_never_selects_an_unverified_snapshot(repos, monkeypatch,
     if fault == 'disappeared':source.data['original_side_books'].pop(0)
     elif fault == 'unbalanced':source.data['original_side_accounts'][0]['cash'] += 1
     elif fault == 'unknown_field':source.data['original_side_books'][-1]['unexpected'] = 'must not be lost'
+    elif fault == 'changed_immutable':source.data['original_side_books'][0]['payload']['levels'][0]['price'] = '0.3300'
     else:setattr(source, fault, True)
     result = run(root)
     assert result['ok'] is False and result['tables'][sides.DATASET]['ok'] is False

@@ -83,6 +83,13 @@ function validateMembership(manifest,packets){
    ||Object.hasOwn(entity,mutable?'immutable_ids':'mutable_snapshot')
    ||!members.every(x=>typeof x==='string'))throw Error('invalid private archive frozen membership');
   if(!mutable&&new Set(members).size!==members.length)throw Error('duplicate private archive membership key');
+  if(Object.hasOwn(entity,'immutable_sha256')){
+   const hashes=entity.immutable_sha256;
+   if(mutable||!hashes||Array.isArray(hashes)||typeof hashes!=='object'
+    ||!isDeepStrictEqual(Object.keys(hashes).sort(),[...members].sort())
+    ||!Object.values(hashes).every(h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h)))
+    throw Error('private archive source fingerprints invalid');
+  }
   const rows=packetMap.get(entity.table);
   if(!rows||rows.length!==entity.rows||!rows.every(x=>typeof x==='string'))throw Error('private archive entity count mismatch');
  }
@@ -115,6 +122,7 @@ async function restore(document,{ledgerChecks=[],ledgerOutput=null,historyChecks
      ?(await db.query('select $1::jsonb->>$2 key',[packet,entity.pk])).rows[0].key:String(value);
     if(ids.has(key))throw Error('duplicate private archive key');ids.add(key);
     if(entity.immutable_ids&&!entity.immutable_ids.includes(key))throw Error('packet outside frozen membership');
+    if(entity.immutable_sha256&&entity.immutable_sha256[key]!==hash(packet))throw Error('packet differs from frozen source fingerprint');
     await db.query(`insert into arbdesk_private.${entity.table} overriding system value select * from jsonb_populate_record(null::arbdesk_private.${entity.table},$1::jsonb)`,[packet]);
    }
    const differences=(await db.query(`select count(*) n from(
