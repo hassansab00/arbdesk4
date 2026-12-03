@@ -16,6 +16,7 @@ jobs:
       run:
         working-directory: source
     env:
+      AD4_HISTORY_PRODUCTION_CHECK: 'true'
       AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
