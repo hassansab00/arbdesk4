@@ -1,0 +1,52 @@
+name: Private full legacy recovery proof
+on:
+  push:
+    branches: [ops/private-legacy-recovery-proof-20261203]
+permissions:
+  contents: read
+concurrency:
+  group: ad4-full-legacy-proof-20261203
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.repository == 'hassansab00/arbdesk4' && github.actor == 'hassansab00' && github.ref == 'refs/heads/ops/private-legacy-recovery-proof-20261203'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: source
+    env:
+      AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: proof
+          persist-credentials: false
+          sparse-checkout: .github/scripts/private_legacy_recovery_proof.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 8e0f85a79e413d5df8e6c00172bcb6700dda1902
+          path: source
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tools
+            supabase/migrations
+            tests/database
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: pip install -r requirements.runtime.txt
+      - run: npm ci --prefix tests/database --ignore-scripts
+      - name: Validate proof script
+        run: python -m py_compile "$GITHUB_WORKSPACE/proof/.github/scripts/private_legacy_recovery_proof.py"
+      - name: Preserve, repeat, compare mirrors and restore without credentials
+        run: PYTHONPATH=scripts python "$GITHUB_WORKSPACE/proof/.github/scripts/private_legacy_recovery_proof.py"
