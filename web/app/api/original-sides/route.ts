@@ -2,9 +2,11 @@ import {NextResponse} from 'next/server';
 import {privateOperatorOwner,requireOperator,serviceClient} from '../../../lib/operatorAuth';
 import {AUDIT_HORIZONS} from '../../../lib/regressionAudit';
 import {readPrivateLedger,validLedgerCursor} from '../../../lib/privateLedger';
+import {readPrivateHistory,PrivateHistoryAccessError} from '../../../lib/privateHistory';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
+export const maxDuration=60;
 const COOKIE='ad4-original-side-owner';
 const headers={'Cache-Control':'private, no-store, max-age=0','Vary':'Cookie, Authorization'};
 const answer=(data:unknown,status=200)=>NextResponse.json(data,{status,headers});
@@ -47,6 +49,7 @@ async function read(request:Request){
   const call=url.searchParams.get('call');if(!call||!/^[a-f0-9-]{36}$/i.test(call))return fail('An exact original call is required.',400);
   const stake=url.searchParams.get('stake')??'10';
   if(!/^\d{1,7}(\.\d{1,6})?$/.test(stake)||Number(stake)<=0||Number(stake)>1000000)return fail('Invalid comparison stake.',400);
+  if(process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN)return answer({data:await readPrivateHistory(client,id,{op:'call',call,account:url.searchParams.get('account')||null,stake},process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN),error:null});
   const {data,error}=await client.rpc('read_original_side_call',{p_owner:id,p_call:call,p_account:url.searchParams.get('account')||null,p_stake:stake});
   return error?fail(error.message,503):answer({data,error:null});
  }
@@ -68,6 +71,10 @@ async function read(request:Request){
  const cities=url.searchParams.get('cities')?.split(',').filter(Boolean)??null;
  const checkpoints=url.searchParams.get('checkpoints')?.split(',').filter(Boolean)??null;
  if(cities&&(cities.length>60||cities.some(x=>!/^[a-z0-9_]+$/.test(x))))return fail('Invalid city scope.',400);
+ if(process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN){
+  const response=answer({data:await readPrivateHistory(client,id,{op:'history',from,to,cities,checkpoints,account:url.searchParams.get('account')||null,stake,offset},process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN),error:null});
+  if(op==='export')response.headers.set('Content-Disposition','attachment; filename="original-bucket-sides.json"');return response;
+ }
  const {data,error}=await client.rpc('read_original_side_history',{p_owner:id,p_from:from,p_to:to,p_cities:cities,
   p_checkpoints:checkpoints,p_account:url.searchParams.get('account')||null,p_stake:stake,p_offset:offset,p_limit:100});
  if(error)return fail(error.message,503);
@@ -91,6 +98,10 @@ async function write(request:Request){
  const id=await owner(request,client);if(!id)return fail('Private owner session required for paper evidence.',401);
  if(body.op==='resolve'){
   if(!Array.isArray(body.rows)||body.rows.length>300)return fail('At most 300 exact source rows per read.',400);
+  const stake=String(body.stake??'10');if(!/^\d{1,7}(\.\d{1,6})?$/.test(stake)||Number(stake)<=0||Number(stake)>1000000)return fail('Invalid comparison stake.',400);
+  if(body.rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))return fail('Exact source rows required.',400);
+  if(body.account!=null&&typeof body.account!=='string')return fail('Invalid private account.',400);
+  if(process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN)return answer({data:await readPrivateHistory(client,id,{op:'resolve',rows:body.rows,account:typeof body.account==='string'?body.account:null,stake},process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN),error:null});
   const {data,error}=await client.rpc('resolve_original_side_history_rows',{p_owner:id,p_rows:body.rows,p_account:body.account||null,p_stake:body.stake??'10'});
   return error?fail(error.message,503):answer({data,error:null});
  }
@@ -107,5 +118,5 @@ async function write(request:Request){
  }
  return fail('Unknown private paper command.',400);
 }
-export async function GET(request:Request){try{return await read(request);}catch{return fail('Private evidence could not be read; no result was assumed.',503);}}
-export async function POST(request:Request){try{return await write(request);}catch{return fail('Private paper request could not complete; check its retained stage before retrying.',503);}}
+export async function GET(request:Request){try{return await read(request);}catch(error){return error instanceof PrivateHistoryAccessError?fail(error.message,403):fail('Private evidence could not be read; no result was assumed.',503);}}
+export async function POST(request:Request){try{return await write(request);}catch(error){return error instanceof PrivateHistoryAccessError?fail(error.message,403):fail('Private paper request could not complete; check its retained stage before retrying.',503);}}
