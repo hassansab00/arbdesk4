@@ -1,0 +1,106 @@
+name: Private historical app read acceptance
+on:
+  push:
+    branches: [ops/private-history-app-acceptance-20261203]
+permissions:
+  contents: read
+concurrency:
+  group: ad4-history-app-acceptance-20261203
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.repository == 'hassansab00/arbdesk4' && github.actor == 'hassansab00' && github.ref == 'refs/heads/ops/private-history-app-acceptance-20261203'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a510db072d32276b6e7c9fd5d7e7299b25d4e152
+          persist-credentials: false
+          sparse-checkout: |
+            web
+            supabase/migrations
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --prefix web --ignore-scripts
+      - name: Compile actual application reader
+        run: web/node_modules/.bin/tsc -p web/tests/tsconfig.routes.json
+      - name: Compare bounded real private reads with original live SQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'AD4_PRIVATE_HISTORY_PROOF'
+          const assert=require('node:assert/strict'),{createHash}=require('node:crypto'),{gunzipSync}=require('node:zlib');
+          const {readPrivateHistory}=require(process.cwd()+'/web/.route-test/lib/privateHistory.js');
+          const REPO='hassansab00/Arbdesk4-archive-001',SOURCE='a510db072d32276b6e7c9fd5d7e7299b25d4e152';
+          const token=process.env.AD4_PRIVATE_ARCHIVE_TOKEN,key=process.env.SUPABASE_SERVICE_KEY,url=process.env.SUPABASE_URL;
+          const hash=s=>createHash('sha256').update(s).digest('hex');let stage='configuration',lastRpc=null,metrics=[];
+          async function rpc(name,args){
+           lastRpc=name;const started=performance.now();
+           const r=await fetch(url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(12000),redirect:'error'});
+           if(!r.ok)throw Error('bounded service read failed');const bytes=Buffer.from(await r.arrayBuffer()),data=JSON.parse(bytes.toString());
+           const value={data,error:null};metrics.push({name,bytes:bytes.length,ms:Math.round(performance.now()-started),...(name==='read_original_side_inputs'?{input:data}:{})});return value;
+          }
+          const client={rpc};
+          async function github(path,raw=false){const r=await fetch('https://api.github.com/repos/'+REPO+path,{headers:{Authorization:'Bearer '+token,Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json'},signal:AbortSignal.timeout(12000),redirect:'error'});if(!r.ok)throw Error('private setup read failed');return Buffer.from(await r.arrayBuffer());}
+          const clean=v=>{const c=structuredClone(v);delete c.archive;delete c.capacity;return c;};
+          function ordered(v){if(Array.isArray(v))return v.map(ordered);if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,ordered(v[k])]));return v;}
+          const digest=v=>hash(JSON.stringify(ordered(v)));
+          async function oracle(owner,s){
+           if(s.op==='call')return (await rpc('read_original_side_call',{p_owner:owner,p_call:s.call,p_account:s.account,p_stake:s.stake})).data;
+           if(s.op==='history')return (await rpc('read_original_side_history',{p_owner:owner,p_from:s.from,p_to:s.to,p_cities:s.cities??null,p_checkpoints:s.checkpoints??null,p_account:s.account,p_stake:s.stake,p_offset:s.offset,p_limit:100})).data;
+           return (await rpc('resolve_original_side_history_rows',{p_owner:owner,p_rows:s.rows,p_account:s.account,p_stake:s.stake})).data;
+          }
+          (async()=>{
+           assert.ok(token&&key&&url);stage='verified-private-setup';
+           // Service/operator proof setup may read all-owner recovery inputs. The app
+           // helper below independently authorizes its owner before any GitHub access.
+           const meta=JSON.parse((await github('')).toString());assert.equal(meta.full_name,REPO);assert.equal(meta.private,true);assert.equal(meta.visibility,'private');
+           const commit=JSON.parse((await github('/git/ref/heads/main')).toString()).object.sha;assert.match(commit,/^[a-f0-9]{40}$/);
+           const raw=path=>github('/contents/'+path+'?ref='+commit,true);
+           const receipt=JSON.parse((await raw('data/private_archive_snapshot.json')).toString());assert.equal(receipt.destination.repo,REPO);assert.equal(receipt.destination.private,true);
+           const checked=async path=>{const b=await raw(path),p=receipt.files[path];assert.equal(b.length,p.bytes);assert.equal(hash(b),p.sha256);return b;};
+           const mirror=JSON.parse((await checked('data/mirror/manifest.json')).toString()),p=mirror.tables.original_side_evidence.history_bundle;
+           assert.equal(p.file,'data/original_sides/history/'+p.sha256+'.json.gz');assert.equal(p.live_retirement_allowed,false);assert.equal(p.snapshot_at,mirror.tables.original_side_evidence.through);
+           const compressed=await checked(p.file);assert.ok(compressed.length<=32*1024*1024);assert.equal(hash(compressed),p.sha256);
+           const decoded=gunzipSync(compressed,{maxOutputLength:128*1024*1024});assert.equal(decoded.length,p.uncompressed_bytes);assert.equal(hash(decoded),p.payload_sha256);
+           const data=JSON.parse(decoded),history=JSON.parse(data.history.payload),packets=Object.fromEntries(data.packets.map(p=>[p.table,p.rows]));
+           const owner=history.owners[0];assert.match(owner,/^[a-f0-9-]{36}$/);
+           const calls=packets.original_side_calls.map(raw=>JSON.parse(raw)),quotes=packets.original_side_quotes.map(raw=>JSON.parse(raw));
+           const selected=calls.find(c=>c.source_kind==='prediction_checkpoints'&&quotes.some(q=>q.call_id===c.call_id&&q.status==='captured'));assert.ok(selected);
+           const legacyIDs=new Set(history.dependencies.day_max_prediction_entries.rows.map(raw=>JSON.parse(raw).checkpoint_id));const legacy=calls.find(c=>legacyIDs.has(c.call_id));assert.ok(legacy);
+           const counts=new Map();for(const c of calls)counts.set(c.target_date,(counts.get(c.target_date)||0)+1);const dates=[...counts.keys()].sort();let window;
+           for(let i=0;i<dates.length-1;i++)if(counts.get(dates[i])+counts.get(dates[i+1])>100){window=[dates[i],dates[i+1]];break;}assert.ok(window);
+           const row=c=>({row_key:'proof-'+c.call_id,city_key:c.city_key,target_date:c.target_date,checkpoint:c.checkpoint,predicted_band_label:c.identity.predicted_band_label,
+            called_at:c.checkpoint==='day_ahead'?c.source.predictive_context?.source_computed_at:c.source.decided_at,engine_version:c.source.engine_version});
+           const scopes=[{op:'call',call:selected.call_id,stake:'10',account:null},{op:'call',call:selected.call_id,stake:'12.5',account:null},{op:'call',call:legacy.call_id,stake:'12.5',account:null},
+            {op:'history',from:window[0],to:window[1],offset:0,stake:'12.5',account:null},{op:'history',from:window[0],to:window[1],offset:100,stake:'12.5',account:null},
+            {op:'history',from:window[0],to:window[1],offset:Math.ceil((counts.get(window[0])+counts.get(window[1]))/100)*100,stake:'12.5',account:null},
+            {op:'resolve',rows:[row(selected),row(legacy)],stake:'12.5',account:null}];
+           const results=[];
+           for(let i=0;i<scopes.length;i++){
+            stage='canonical-case-'+i;const s=scopes[i];metrics=[];const before=await oracle(owner,s),oldBytes=metrics.at(-1).bytes;metrics=[];
+            const started=performance.now(),actual=await readPrivateHistory(client,owner,s,token),ms=Math.round(performance.now()-started),reads=metrics.slice();
+            const after=await oracle(owner,s);assert.deepEqual(clean(before),clean(after));assert.deepEqual(clean(actual),clean(before));assert.equal(actual.archive.live_retirement_allowed,false);
+            const input=reads.find(r=>r.name==='read_original_side_inputs').input;
+            if('capacity'in actual)assert.deepEqual(actual.capacity,input.capacity);
+            results.push({case:i,op:s.op,stake:s.stake,rows:s.op==='history'?actual.rows.length:s.op==='resolve'?actual.rows.length:1,canonical_sha256:digest(clean(before)),
+             response_body_bytes_original:oldBytes,response_body_bytes_inputs:reads.reduce((n,r)=>n+r.bytes,0),rpc_reads:reads.length,reader_ms:ms,
+             retained_private_commit:actual.archive.private_commit,new_book_packets:input.packets.original_side_books.length,
+             new_immutable_packets:['original_side_calls','original_side_quotes','original_side_settlements','original_side_allocations'].reduce((n,k)=>n+input.packets[k].length,0)});
+           }
+           assert.equal(results[3].rows,100);assert.ok(results[4].rows>0);assert.equal(results[5].rows,0);
+           stage='access-denial';let privateRequests=0;
+           await assert.rejects(()=>readPrivateHistory(client,'00000000-0000-0000-0000-000000000001',scopes[0],token,async()=>{privateRequests++;throw Error('must not fetch');}));assert.equal(privateRequests,0);
+           console.log(JSON.stringify({verified:true,source_commit:SOURCE,setup_private_commit:commit,scenarios:results.length,results,
+            equality_scope:'identity, financial results, pagination and page summary; current capacity matches scoped live input snapshot',
+            transport_scope:'decoded HTTP response body bytes; not monthly billable egress',maximum_rss_kib:process.resourceUsage().maxRSS,live_retirement_allowed:false}));
+          })().catch(error=>{console.error(JSON.stringify({verified:false,stage,last_rpc:lastRpc,error_class:error.constructor.name,error_code:typeof error.code==='string'&&/^[A-Z0-9_]{1,50}$/.test(error.code)?error.code:null}));process.exit(1);});
+          AD4_PRIVATE_HISTORY_PROOF
