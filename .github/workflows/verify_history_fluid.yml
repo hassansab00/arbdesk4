@@ -1,0 +1,72 @@
+name: Verify explicit history runtime configuration
+on:
+  push:
+    branches: [ops/history-fluid-verify-20261203]
+permissions:
+  contents: read
+concurrency:
+  group: ad4-history-fluid-verification-20261203
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.repository == 'hassansab00/arbdesk4' && github.actor == 'hassansab00' && github.ref == 'refs/heads/ops/history-fluid-verify-20261203'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: db7aa8cf561fc8c894e1cfec8f9d3b628d81b5cb
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            tests/database/package-lock.json
+            web/package-lock.json
+      - run: pip install -r requirements.txt -r requirements.temperature.txt
+      - run: npm ci --prefix tests/database --ignore-scripts
+      - run: npm ci --prefix web --ignore-scripts
+      - name: Prepare explicit standard runtime without changing other settings
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          p=Path('web/vercel.json')
+          value=json.loads(p.read_text())
+          value['fluid']=True
+          p.write_text(json.dumps(value,indent=2)+'\n')
+          PY
+      - name: Check the complete prepared source
+        shell: bash
+        run: |
+          set -uo pipefail
+          PYTHONPATH=scripts python -m pytest tests/ -q > "$RUNNER_TEMP/ad4-fluid-python.log" 2>&1 &
+          ad4_python_pid=$!
+          npm test --prefix tests/database > "$RUNNER_TEMP/ad4-fluid-db.log" 2>&1 &
+          ad4_db_pid=$!
+          (cd web && npm run typecheck && npm run test:routes && npm run test:private-archive && npm run build) > "$RUNNER_TEMP/ad4-fluid-web.log" 2>&1 &
+          ad4_web_pid=$!
+          failed=0
+          wait "$ad4_python_pid" || failed=1
+          wait "$ad4_db_pid" || failed=1
+          wait "$ad4_web_pid" || failed=1
+          cat "$RUNNER_TEMP/ad4-fluid-python.log"
+          cat "$RUNNER_TEMP/ad4-fluid-db.log"
+          cat "$RUNNER_TEMP/ad4-fluid-web.log"
+          exit "$failed"
+      - name: Record exact tested source identities
+        run: |
+          git add web/vercel.json
+          git diff --cached --check
+          python3 - <<'PY'
+          import subprocess,json,hashlib
+          from pathlib import Path
+          b=Path('web/vercel.json').read_bytes()
+          tree=subprocess.check_output(['git','write-tree'],text=True).strip()
+          print(json.dumps(dict(verified=True,kind='prepared_fluid_runtime',source_commit='db7aa8cf561fc8c894e1cfec8f9d3b628d81b5cb',tree_sha=tree,config_blob_sha=hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest(),config_bytes=len(b),live_retirement_allowed=False)))
+          PY
