@@ -7,6 +7,7 @@ import { readAllRows } from "@/lib/readAll";
 import { DataState } from "@/components/DataState";
 import SharedWeatherForward from "@/components/SharedWeatherForward";
 import TemperatureResearch from "@/components/TemperatureResearch";
+import PolythermModel from "@/components/PolythermModel";
 import PredictiveSectionNav from "@/components/PredictiveSectionNav";
 import PredictiveAccuracyGuide from "@/components/PredictiveAccuracyGuide";
 import PredictionHindsight from "@/components/PredictionHindsight";
@@ -783,6 +784,7 @@ function PredictiveContent() {
         moment={moment} setMoment={setMoment} />
       </div>
 
+      <PolythermModel />
       <SharedWeatherForward />
       <TemperatureResearch />
       <div id="predictive-predictors" className="scroll-mt-20" tabIndex={-1}>
