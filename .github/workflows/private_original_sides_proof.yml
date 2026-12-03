@@ -3,7 +3,7 @@ name: Private original-side recovery proof
 on:
   workflow_dispatch:
   push:
-    branches: ['ops/private-original-sides-proof-20261201']
+    branches: ['ops/private-continuity-proof-20261203']
 
 permissions:
   contents: read
@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   verify:
+    if: github.repository == 'hassansab00/arbdesk4' && github.actor == 'hassansab00' && github.ref == 'refs/heads/ops/private-continuity-proof-20261203'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
@@ -27,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ab7603786d718cc773bc4f5bec4023a264f66512
           persist-credentials: false
           sparse-checkout: |
             scripts
