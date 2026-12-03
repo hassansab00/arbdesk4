@@ -33,6 +33,10 @@ and stake limits. Archive input is bounded to 32 MiB compressed /128 MiB
 decoded. The process runs one engine, allows at most three waiting reads and
 expires a wait after ten seconds. Live RPC and GitHub transports are bounded;
 failed published inputs never silently return older results or public data.
+The initialized PostgreSQL engine is reused, while every request's local input
+rows, owner and capacity are cleared before it is released. Financial reads
+run in their own read-only transaction. A failed load/read/cleanup discards
+the engine; no prior owner's inputs can be reused as current evidence.
 
 This reader does not authorize retirement. Account balance guards still need
 the live ledger; legacy projections are not complete table backups. Source

@@ -1,7 +1,8 @@
 /** Original PostgreSQL responses are the oracle, not repeated JS arithmetic. */
 const assert=require('node:assert/strict');
 module.exports=async function(db,data,checks){
- const q=async(s,p)=>(await db.query(s,p)).rows,engine=require('../../web/lib/server/originalSideEngine.cjs'),{PGlite}=require('@electric-sql/pglite');
+ const q=async(s,p)=>(await db.query(s,p)).rows,engine=require('../../web/lib/server/originalSideEngine.cjs'),{PGlite:BasePGlite}=require('@electric-sql/pglite');
+ let starts=0;function PGlite(){starts++;return new BasePGlite();}
  const permission=(await q(`select has_function_privilege('anon','public.read_original_side_inputs(uuid,jsonb,jsonb,jsonb,jsonb)','execute') a,
   has_function_privilege('authenticated','public.authorize_original_side_read(uuid,uuid)','execute') b,
   has_function_privilege('service_role','public.read_original_side_inputs(uuid,jsonb,jsonb,jsonb,jsonb)','execute') c`))[0];
@@ -17,6 +18,7 @@ module.exports=async function(db,data,checks){
   for(const name of ['original_side_calls','original_side_quotes','original_side_settlements','original_side_allocations'])assert.equal(hot.packets[name].length,0,'unchanged immutable payload is represented by a checked current hash');
   assert.deepEqual(await engine.execute(p,hot,check.owner,scope,PGlite),check.expected,'entire original response, arbitrary stake and legacy arithmetic agree');reads++;
  }
+ assert.equal(starts,1,'one initialized engine serves different owners/stakes without retaining their input rows');
  const owner=checks[0].owner,check=checks.find(c=>c.kind!=='history'&&c.owner===owner&&c.stake==='10'),scope={op:'call',call:check.call,stake:'10',account:null};
  const p=engine.prepare(data,scope),hot=await current(owner,scope,p),coldOnly=structuredClone(hot);
  for(const name of ['original_side_calls','original_side_quotes','original_side_books','original_side_settlements'])coldOnly.packets[name]=[];
@@ -25,6 +27,10 @@ module.exports=async function(db,data,checks){
  await assert.rejects(()=>engine.execute(p,bad,owner,scope,PGlite),/contract differs/);
  const badReceipt=structuredClone(hot);badReceipt.row_refs.original_side_calls[0].sha256='0'.repeat(64);
  await assert.rejects(()=>engine.execute(p,badReceipt,owner,scope,PGlite),/immutable receipts disagree/);
+ const malformed=structuredClone(hot);malformed.dependencies.bands={count:1,rows:[JSON.stringify({band_id:'00000000-0000-0000-0000-000000000001',band_label:'synthetic failure',unexpected:'must be refused'})]};
+ await assert.rejects(()=>engine.execute(p,malformed,owner,scope,PGlite),/typed restoration/);
+ assert.deepEqual(await engine.execute(p,hot,owner,scope,PGlite),check.expected,'failed typed load discards its engine and leaves no stale rows/owner for the next read');
+ assert.equal(starts,2,'only a failed engine is replaced');
  const account=(await q('select account_id from arbdesk_private.original_side_accounts where owner_id=$1 limit 1',[owner]))[0].account_id;
  await assert.rejects(()=>q('select public.authorize_original_side_read($1,$2)',['00000000-0000-0000-0000-000000000001',account]),/owner_required|account_owner_required/);
  await assert.rejects(()=>q('select public.read_original_side_inputs($1,$2,$3,$4)',[owner,{op:'history',from:'2026-01-01',to:'2026-03-01'},[],{}]),/bounded_history/);
@@ -55,4 +61,5 @@ module.exports=async function(db,data,checks){
  const expected=(await q('select public.resolve_original_side_history_rows($1,$2,null,12.5) value',[owner,rows]))[0].value;
  assert.deepEqual(await engine.execute(prepared,h,owner,s,PGlite),expected,'registered exact-source identity is unchanged');
  console.log(`original-side runtime: ${reads} complete golden responses, late correction, cold-only subset, first/later/empty pages and exact identity passed`);
+ await engine.dispose();
 };
