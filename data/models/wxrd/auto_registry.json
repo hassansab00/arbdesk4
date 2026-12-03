@@ -1,0 +1,261 @@
+{
+ "current": {
+  "available_at": "2026-11-19T05:28:24.950538+00:00",
+  "metadata": "data/models/wxrd/candidates/wxrd-auto-20261119-581983a494d3.json",
+  "metadata_sha256": "c7bde681450134778daf3f13c7355fd06ed4511578d65dc099110872307005fd",
+  "model_sha256": "581983a494d3e175631f8df0e4a55df9f40dac6ce53610eb5274da455b5be6f3",
+  "schema": 1,
+  "variant": "wxrd_auto"
+ },
+ "history": [
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-15",
+   "report": "data/eval/wxpredict/cycles/2026-10-15.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-16",
+   "report": "data/eval/wxpredict/cycles/2026-10-16.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-17",
+   "report": "data/eval/wxpredict/cycles/2026-10-17.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-18",
+   "report": "data/eval/wxpredict/cycles/2026-10-18.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-19",
+   "report": "data/eval/wxpredict/cycles/2026-10-19.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-20",
+   "report": "data/eval/wxpredict/cycles/2026-10-20.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-21",
+   "report": "data/eval/wxpredict/cycles/2026-10-21.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-22",
+   "report": "data/eval/wxpredict/cycles/2026-10-22.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-23",
+   "report": "data/eval/wxpredict/cycles/2026-10-23.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-24",
+   "report": "data/eval/wxpredict/cycles/2026-10-24.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-25",
+   "report": "data/eval/wxpredict/cycles/2026-10-25.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-26",
+   "report": "data/eval/wxpredict/cycles/2026-10-26.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-27",
+   "report": "data/eval/wxpredict/cycles/2026-10-27.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-28",
+   "report": "data/eval/wxpredict/cycles/2026-10-28.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "night": "2026-10-29",
+   "report": "data/eval/wxpredict/cycles/2026-10-29.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait",
+   "fitted": false,
+   "night": "2026-10-30",
+   "report": "data/eval/wxpredict/cycles/2026-10-30.json"
+  },
+  {
+   "action": "bootstrap",
+   "decision": "awaiting forward validation",
+   "fitted": true,
+   "model_id": "wxrd-auto-20261031-695ab16e3825",
+   "night": "2026-10-31",
+   "report": "data/eval/wxpredict/cycles/bootstrap_2026-10-31.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-10-31",
+   "report": "data/eval/wxpredict/cycles/2026-10-31.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-01",
+   "report": "data/eval/wxpredict/cycles/2026-11-01.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-02",
+   "report": "data/eval/wxpredict/cycles/2026-11-02.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-03",
+   "report": "data/eval/wxpredict/cycles/2026-11-03.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-04",
+   "report": "data/eval/wxpredict/cycles/2026-11-04.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-05",
+   "report": "data/eval/wxpredict/cycles/2026-11-05.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-06",
+   "report": "data/eval/wxpredict/cycles/2026-11-06.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-07",
+   "report": "data/eval/wxpredict/cycles/2026-11-07.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-08",
+   "report": "data/eval/wxpredict/cycles/2026-11-08.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-09",
+   "report": "data/eval/wxpredict/cycles/2026-11-09.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-10",
+   "report": "data/eval/wxpredict/cycles/2026-11-10.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-11",
+   "report": "data/eval/wxpredict/cycles/2026-11-11.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-12",
+   "report": "data/eval/wxpredict/cycles/2026-11-12.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-13",
+   "report": "data/eval/wxpredict/cycles/2026-11-13.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-14",
+   "report": "data/eval/wxpredict/cycles/2026-11-14.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-15",
+   "report": "data/eval/wxpredict/cycles/2026-11-15.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "wait forward",
+   "fitted": false,
+   "night": "2026-11-16",
+   "report": "data/eval/wxpredict/cycles/2026-11-16.json"
+  },
+  {
+   "action": "cycle",
+   "decision": "forward rejected",
+   "fitted": false,
+   "night": "2026-11-18",
+   "report": "data/eval/wxpredict/cycles/2026-11-18.json",
+   "retired_candidate": {
+    "available_at": "2026-10-31T08:36:00.507628+00:00",
+    "metadata": "data/models/wxrd/candidates/wxrd-auto-20261031-695ab16e3825.json",
+    "metadata_sha256": "f3ab8880882826f9bb71542b27ec821702959bca9023858004a3f988e60138eb",
+    "model_sha256": "695ab16e382567352333852a0bdebf70d7233954c3465913964ddcb333c644f0",
+    "schema": 1,
+    "variant": "wxrd_auto"
+   }
+  },
+  {
+   "action": "bootstrap",
+   "decision": "awaiting forward validation",
+   "fitted": true,
+   "model_id": "wxrd-auto-20261119-581983a494d3",
+   "night": "2026-11-19",
+   "report": "data/eval/wxpredict/cycles/bootstrap_2026-11-19.json"
+  }
+ ],
+ "paused": false,
+ "schema": 1
+}

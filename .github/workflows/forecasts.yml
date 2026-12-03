@@ -1,0 +1,80 @@
+name: Forecasts (Open-Meteo Previous Runs)
+run-name: ${{ inputs.clock_dispatch_id && format('AD4 clock {0}', inputs.clock_dispatch_id) || github.workflow }}
+# Each resumable link is bounded to 25 job minutes, including setup.
+# The wrapper invokes scripts/ingest_forecasts.py (provenance source).
+on:
+  # STARTED BY HAND AGAIN FROM 4 OCT (plan v2 P6.1, 20261004170000). The clock
+  # no longer dispatches this: pipeline_daily's first step runs the same
+  # ingest_forecasts.py an hour later, and on each of the 7 nights 28 Sep -
+  # 4 Oct it found nothing left to write (0 archive rows), while this chain
+  # cost 15-25 billed minutes a night. What follows is the history.
+  #
+  # IT RUNS ON ITS OWN NOW.
+  #
+  # This was workflow_dispatch only, so the forecast archive was never
+  # extended unless somebody opened Actions and filled in a form. Every input
+  # below already has a working default - blank start/end means "the last ten
+  # days" - so a scheduled run needs no parameters at all and simply catches
+  # up the recent gap.
+  #
+  # 03:36 UTC (was 03:10), ahead of the 04:36 daily pipeline, so the skill and outcome
+  # steps that read this archive see the newest rows rather than yesterday's.
+  # Deliberately not more often: this is a historical archive, and the FORWARD
+  # forecast the desk prices from comes from n8n's P1.5 every three hours.
+  # NO GITHUB CRON (25 Sep): n8n's "AD4 P6.1 - Clock" dispatches this at 03:36 UTC daily.
+  # GitHub's cron started nothing on this repo from 20:04Z on 24 Sep for 12 h;
+  # every scheduled workflow is on the CLOCK table in n8n/P6.1_clock.template.json.
+  workflow_dispatch:
+    inputs:
+      clock_dispatch_id:
+        description: 'Internal clock receipt; leave blank for manual runs'
+        required: false
+        default: ''
+      start:
+        description: 'Start date YYYY-MM-DD (blank = last 10 days)'
+        required: false
+      end:
+        description: 'End date YYYY-MM-DD'
+        required: false
+      auto_continue:
+        description: 'Continue within the declared chain budget'
+        default: 'true'
+      depth:
+        description: 'Internal continuation depth'
+        default: '0'
+      chain_budget_minutes:
+        description: 'Whole-chain job-minute ceiling, 25 to 300'
+        default: '75'
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: forecasts-backfill
+  cancel-in-progress: false
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11', cache: 'pip', cache-dependency-path: 'requirements.runtime.txt' }
+      - run: pip install -r requirements.runtime.txt
+      - name: Bounded resumable backfill
+        run: python scripts/forecast_backfill_job.py
+        env:
+          PYTHONPATH: scripts
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # `inputs` is EMPTY on a schedule event - the defaults declared above
+          # apply to workflow_dispatch only, so a cron run would otherwise
+          # hand the script "" for depth, auto_continue and budget. These
+          # fallbacks are the same values, restated where cron can reach them.
+          # start/end stay blank on purpose: blank means "the last ten days",
+          # which is exactly what a nightly catch-up wants.
+          BACKFILL_START: ${{ inputs.start }}
+          BACKFILL_END: ${{ inputs.end }}
+          BACKFILL_DEPTH: ${{ inputs.depth || '0' }}
+          BACKFILL_AUTO: ${{ inputs.auto_continue || 'true' }}
+          BACKFILL_BUDGET: ${{ inputs.chain_budget_minutes || '75' }}

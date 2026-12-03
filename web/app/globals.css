@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer components {
+  .input {
+    @apply w-full rounded border border-border bg-panel2 px-2 py-1 text-sm font-mono text-text;
+  }
+}
+
+html, body {
+  background: #0b0e14;
+  color: #e6e9f0;
+}
+
+* {
+  border-color: #232a38;
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #232a38; border-radius: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* -------------------------------------------------------------------- */
+/* Live Weather animated condition icons (Task 14 §8.4).                 */
+/* Respects prefers-reduced-motion: falls back to a static icon.         */
+/* -------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .wx-anim * { animation: none !important; }
+}
+
+@keyframes wx-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes wx-drift { from { transform: translateX(-8%); } to { transform: translateX(8%); } }
+@keyframes wx-drift-slow { from { transform: translateX(-4%); } to { transform: translateX(4%); } }
+@keyframes wx-fall {
+  from { transform: translateY(-10%); opacity: 0.9; }
+  to { transform: translateY(110%); opacity: 0.2; }
+}
+@keyframes wx-flash {
+  0%, 92%, 100% { opacity: 0; }
+  94%, 97% { opacity: 1; }
+}
+@keyframes wx-pulse-border {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(79, 140, 255, 0.5); }
+  50% { box-shadow: 0 0 0 6px rgba(79, 140, 255, 0); }
+}
+
+.wx-sun { animation: wx-spin 40s linear infinite; }
+.wx-cloud-fast { animation: wx-drift 6s ease-in-out infinite alternate; }
+.wx-cloud-slow { animation: wx-drift-slow 12s ease-in-out infinite alternate; }
+.wx-drop { animation: wx-fall 1s linear infinite; }
+.wx-flake { animation: wx-fall 3s linear infinite; }
+.wx-bolt { animation: wx-flash 4s linear infinite; }
+.wx-fog-band { animation: wx-drift-slow 10s ease-in-out infinite alternate; }
+
+.peak-pulse { animation: wx-pulse-border 2s ease-in-out infinite; }
+
+/* Card flash when a city posts a new running max (§8.4 card states). */
+@keyframes wx-card-flash {
+  0%   { background-color: rgba(255, 176, 32, 0.28); }
+  100% { background-color: transparent; }
+}
+.wx-flash-card { animation: wx-card-flash 3s ease-out 1; }
+
+/* ---- ArbDesk mark -------------------------------------------------------
+   The sun and snowflake counter-rotate so they stay upright while the pair
+   orbits; without the counter-spin the snowflake arrives upside down at the
+   bottom of every loop.                                                     */
+.ad4-mark { color: theme("colors.text"); overflow: visible; }
+.ad4-orbit { stroke: theme("colors.border"); }
+.ad4-mercury { fill: theme("colors.bad"); }
+.ad4-sun { fill: theme("colors.warn"); stroke: theme("colors.warn"); }
+.ad4-flake { stroke: theme("colors.accent"); fill: none; }
+
+.ad4-spin { transform-origin: 20px 20px; animation: ad4-orbit 18s linear infinite; }
+.ad4-sun, .ad4-flake { animation: ad4-counter 18s linear infinite; }
+.ad4-sun { transform-box: fill-box; transform-origin: center; }
+.ad4-flake { transform-box: fill-box; transform-origin: center; }
+
+@keyframes ad4-orbit   { from { transform: rotate(0deg); }   to { transform: rotate(360deg); } }
+@keyframes ad4-counter { from { transform: rotate(0deg); }   to { transform: rotate(-360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ad4-spin, .ad4-sun, .ad4-flake { animation: none; }
+}
+
+/* ---- charts --------------------------------------------------------------
+   Colours as CSS variables so inline SVG can reach them - an SVG `fill` will
+   not resolve a Tailwind class. Kept in sync with tailwind.config.ts.        */
+:root {
+  --chart-axis: #8a93a6;
+  --chart-grid: #1a2030;
+  --c-accent: #4f8cff;
+  --c-good:   #2ecc71;
+  --c-warn:   #ffb020;
+  --c-bad:    #ff5c5c;
+  --c-muted:  #8a93a6;
+}
+
+/* Entrances, not decoration: each one resolves to the chart's resting state
+   within a few hundred ms, so the first still frame is the finished chart. */
+.chart-draw {
+  stroke-dasharray: 2000;
+  stroke-dashoffset: 2000;
+  animation: chart-draw 900ms ease-out forwards;
+}
+@keyframes chart-draw { to { stroke-dashoffset: 0; } }
+
+.chart-grow { transform-origin: bottom; animation: chart-grow 380ms ease-out both; }
+@keyframes chart-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+.chart-pop { animation: chart-pop 320ms ease-out both; }
+@keyframes chart-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-draw { stroke-dasharray: none; stroke-dashoffset: 0; animation: none; }
+  .chart-grow, .chart-pop { animation: none; }
+}

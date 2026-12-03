@@ -1,0 +1,163 @@
+{
+ "changes_serving": false,
+ "history": [
+  {
+   "decision": "wait",
+   "night": "2026-10-24",
+   "report": "data/eval/wxpredict/current_forecast/2026-10-24.json",
+   "report_sha256": "7c2603a819697507f0e455201e5b5d0a36efbfc205bd6582afaa12263aef07e6"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-10-25",
+   "report": "data/eval/wxpredict/current_forecast/2026-10-25.json",
+   "report_sha256": "67921c557e544c4adb01993aa8d7adcb9a9cbc7f42ebeccd5efcbde55d97df74"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-10-26",
+   "report": "data/eval/wxpredict/current_forecast/2026-10-26.json",
+   "report_sha256": "d9a08419442dd79c2bb423ae826fc1107cece3008fdbd1624b49eb2d5fff712b"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-10-27",
+   "report": "data/eval/wxpredict/current_forecast/2026-10-27.json",
+   "report_sha256": "60336f405197c1c9bbbcc236937e6217af4cfe43a209f381e54ae9b1567ad078"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-10-28",
+   "report": "data/eval/wxpredict/current_forecast/2026-10-28.json",
+   "report_sha256": "48ef8c4da4382ec8e4279db1cc4e2b84a7ecc3ce84c5e602598e75a76aeabfaa"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-10-29",
+   "report": "data/eval/wxpredict/current_forecast/2026-10-29.json",
+   "report_sha256": "819ab013df78112e7b685169af4101793ddf7a0df2d112cc601ed9dd7efed0c2"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-10-30",
+   "report": "data/eval/wxpredict/current_forecast/2026-10-30.json",
+   "report_sha256": "62264f3e867f016e5b519314f82733463833123fdb422750df650cde7983d611"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-10-31",
+   "report": "data/eval/wxpredict/current_forecast/2026-10-31.json",
+   "report_sha256": "8c5fd3077164a0b8af7eb39ad17692d055eaa303dff8bf20867e9be1c5be4fb7"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-01",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-01.json",
+   "report_sha256": "2a699c77076a9fbdcfbad16753c03890bb3255628c736c23decf861b17d1e4dc"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-02",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-02.json",
+   "report_sha256": "1351c044110f46ac3766ecfe3746bae0f24afe6aac6b75883185a0e8bbc41ffc"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-03",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-03.json",
+   "report_sha256": "e1b7b1eb8168da79d1c26ff7c5cacce34662fdc4156ab83cfcdc88e0799090ce"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-04",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-04.json",
+   "report_sha256": "f4fc39d845d36aef52cb26d860742374abe225156f9eeb0d513fc6d97ac05d0a"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-05",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-05.json",
+   "report_sha256": "ea0ebb101f64bef36dfe0312a201fe0c9b4519ce950cad8bdfb1eb2168a276e2"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-06",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-06.json",
+   "report_sha256": "67018e97efb5a22f805a34a198e97965daeaa12ae712857e5b6fa58127c615f8"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-07",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-07.json",
+   "report_sha256": "489516d49e4b080b21521e2a3fe8a175b3d929264bc110f78e9a0f23a004a9c3"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-08",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-08.json",
+   "report_sha256": "a94098473f6f43c47aa0fcc70de1871abf9ac76c9db0b09f4c50f0987122b390"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-09",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-09.json",
+   "report_sha256": "c0bd2c04b681093dacbc322664f89d45e128105008cf15002d55448a112291fb"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-10",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-10.json",
+   "report_sha256": "51999b86577e8c7348b98192f3d9ad25a5e1395c85d7076f051478442b6c2597"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-11",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-11.json",
+   "report_sha256": "4f34e0b88db414139c90af1f43d1c9bb3e222a75d77297f2d6a32b6d54b8fd11"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-12",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-12.json",
+   "report_sha256": "d8d9ef8585fc096c61b47f3b02ccc7c68aa76046ba9638b5279eabfe57ac9271"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-13",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-13.json",
+   "report_sha256": "53f5f4a9e22698f2faf834ae75878c42c883f0a691a0b9325cf2063047d1f38f"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-14",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-14.json",
+   "report_sha256": "1ad3f5f72ebb2cf35ed982a47263b5aac9035cdce71eb2b7923048955335774e"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-15",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-15.json",
+   "report_sha256": "1e16132aaf4d7e86d1c827ceacd27ad6e4b561a22b9ad0d7141956dbb396c361"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-16",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-16.json",
+   "report_sha256": "faf25de324ba02c1bee6fd148a45f9b0c2c2cb3706367a5d662d819b279a6ba8"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-18",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-18.json",
+   "report_sha256": "d8128cd229e9aa3a2d1f169d73fa24de8b5ae292d571279081fd11fbb6325e9e"
+  },
+  {
+   "decision": "wait",
+   "night": "2026-11-19",
+   "report": "data/eval/wxpredict/current_forecast/2026-11-19.json",
+   "report_sha256": "22617a91ff7ed4b60d2b914a54ac0274ba2d77b26063f53c1d543366232dceaa"
+  }
+ ],
+ "paused": false,
+ "schema": 1
+}

@@ -1,0 +1,750 @@
+{
+  "name": "AD4 - P3.1 Email Digests",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveExecutionProgress": false,
+    "saveManualExecutions": false,
+    "executionTimeout": 900
+  },
+  "nodes": [
+    {
+      "id": "trigger-morning",
+      "name": "Morning Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "2 4 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "trigger-eod",
+      "name": "EOD Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        160
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "4 21 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "trigger-manual",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        320
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "config",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        160
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "supabase_url",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "id": "3",
+              "name": "digest_kind",
+              "type": "string",
+              "value": "={{ $json.digest_kind || 'morning' }}"
+            },
+            {
+              "id": "cfg-from-email",
+              "name": "from_email",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "cfg-digest-recipient",
+              "name": "digest_recipient",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "cfg-email-enabled",
+              "name": "email_enabled",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "set-kind-morning",
+      "name": "Tag: morning",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "digest_kind",
+              "type": "string",
+              "value": "morning"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "set-kind-eod",
+      "name": "Tag: eod",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        320
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "digest_kind",
+              "type": "string",
+              "value": "eod"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "switch-kind",
+      "name": "Which digest?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        520,
+        160
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "morning",
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Config').first().json.digest_kind }}",
+                    "rightValue": "morning",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "eod",
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Config').first().json.digest_kind }}",
+                    "rightValue": "eod",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "rpc-morning",
+      "name": "build_morning_brief",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        40
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.supabase_url }}/rest/v1/rpc/build_morning_brief",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi"
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "ad4-supabase",
+          "name": "AD4 Supabase"
+        }
+      }
+    },
+    {
+      "id": "rpc-eod",
+      "name": "build_eod_report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        280
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.supabase_url }}/rest/v1/rpc/build_eod_report",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi"
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "ad4-supabase",
+          "name": "AD4 Supabase"
+        }
+      }
+    },
+    {
+      "id": "render-html",
+      "name": "Render HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const kind = $('Config').first().json.digest_kind;\nconst payload = $input.first().json;\nconst money = (v) => v == null ? '-' : (Math.abs(v) >= 1000 ? '$' + (v/1000).toFixed(1) + 'k' : '$' + Number(v).toFixed(0));\nlet subject, html;\nif (kind === 'morning') {\n  const opps = (payload.top_opportunities || []).slice(0, 15);\n  // Volume sits beside price and edge, not buried: an edge on a band that\n  // has not traded in 24h is a different proposition from the same edge on\n  // a busy one, and the brief has to say which it is.\n  const rows = opps.map(o => {\n    const thin = o.thin_market ? ' style=\"background:#fff4e0\"' : '';\n    return `<tr${thin}><td>${o.display_name || o.city_key}</td><td>${o.band_label || ''}</td><td>${o.side}</td>` +\n      `<td>${(o.market_price*100).toFixed(0)}c</td><td>${(o.model_prob*100).toFixed(0)}%</td>` +\n      `<td>${(o.edge_net_pp*100).toFixed(1)}pp</td><td>${money(o.fillable_usd_5c)}</td>` +\n      `<td>${money(o.volume_usd)}${o.thin_market ? ' &#9888;' : ''}</td><td>${o.n_trades ?? 0}</td><td>${o.regime_label}</td></tr>`;\n  }).join('');\n  const thinCount = opps.filter(o => o.thin_market).length;\n  const totalVol = opps.reduce((s, o) => s + (o.volume_usd || 0), 0);\n  subject = 'AD4 Morning Brief';\n  html = `<h2>AD4 Morning Brief</h2><p>Generated ${payload.generated_at}</p>` +\n    `<p>${opps.length} ranked opportunities &middot; ${money(totalVol)} traded across them in the last 24h` +\n    (thinCount ? ` &middot; <b>${thinCount} on thin-volume bands (shaded)</b>` : '') + `</p>` +\n    `<table border=1 cellpadding=4 style=\"border-collapse:collapse;font-family:system-ui;font-size:13px\">` +\n    `<tr><th>City</th><th>Band</th><th>Side</th><th>Price</th><th>Model P</th><th>Net edge</th>` +\n    `<th>Depth 5c</th><th>Vol 24h</th><th>Trades</th><th>Regime</th></tr>${rows}</table>` +\n    `<p style=\"font-size:12px;color:#666\">Depth is what the current quote can absorb inside 5c of slippage. ` +\n    `Vol 24h is what actually traded. A shaded row is quoted but barely traded - the ladder overstates how much of it you can take.</p>`;\n} else {\n  const trades = payload.settled_today || [];\n  const rows = trades.map(t => `<tr><td>${t.strategy_id}</td><td>${t.band_id}</td><td>${t.side}</td><td>${t.shares}</td><td>${t.net_pnl?.toFixed(2)}</td></tr>`).join('');\n  const byStrategy = payload.net_pnl_by_strategy || {};\n  const stratRows = Object.entries(byStrategy).map(([k,v]) => `<tr><td>${k}</td><td>${Number(v).toFixed(2)}</td></tr>`).join('');\n  subject = 'AD4 End of Day Report';\n  html = `<h2>AD4 End of Day</h2><p>Generated ${payload.generated_at}</p><h3>Net P&L by strategy</h3><table border=1 cellpadding=4>${stratRows}</table><h3>Settled today</h3><table border=1 cellpadding=4><tr><th>Strategy</th><th>Band</th><th>Side</th><th>Shares</th><th>Net P&L</th></tr>${rows}</table><p style=\"font-size:12px;color:#666\">All figures are net. Gross is never shown outside the cost-analysis view.</p>`;\n}\nreturn [{ json: { subject, html } }];"
+      }
+    },
+    {
+      "id": "get-recipient",
+      "name": "Get Recipient",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        160
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.supabase_url }}/rest/v1/settings?key=eq.email_recipient&select=value",
+        "sendHeaders": false,
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "ad4-supabase",
+          "name": "AD4 Supabase"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "send-email",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1560,
+        160
+      ],
+      "parameters": {
+        "fromEmail": "={{ $('Config').first().json.from_email }}",
+        "toEmail": "={{ $('Get Recipient').first().json?.value?.address ?? $('Get Recipient').first().json?.value ?? $('Config').first().json.digest_recipient }}",
+        "subject": "={{ $('Render HTML').first().json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $('Render HTML').first().json.html }}"
+      },
+      "credentials": {
+        "smtp": {
+          "id": "ad4-smtp",
+          "name": "AD4 SMTP"
+        }
+      }
+    },
+    {
+      "id": "summary",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const r = $('Render HTML').first().json;\nconst cfg = $('Config').first().json;\n\n// WHO IT WENT TO, OR WHY IT DID NOT.\n// This used to say \"sent.\" unconditionally - including on an install with no\n// SMTP credential (Send Email disabled, and a disabled n8n node passes its\n// input straight through) and on one where settings has no email_recipient\n// row, which is every fresh install. A digest that reports itself delivered\n// when nothing left the building is the one failure nobody goes looking for.\nconst rec = $('Get Recipient').isExecuted ? $('Get Recipient').first().json : null;\nconst to = rec?.value?.address ?? rec?.value ?? cfg.digest_recipient ?? '';\nconst emailEnabled = /^(1|true|yes|on)$/i.test(String(cfg.email_enabled ?? '').trim());\nconst sent = emailEnabled && !!to;\n\nconst summary = sent\n  ? `AD4 P3.1: ${r.subject} sent to ${to}.`\n  : `AD4 P3.1: ${r.subject} built but NOT sent - ` +\n    (!emailEnabled ? 'email_enabled is off in Config.'\n                   : 'no recipient (settings.email_recipient is missing and ' +\n                     'Config.digest_recipient is empty).');\n\nreturn [{ json: {\n  summary,\n  status: sent ? 'ok' : 'attention',\n  rows: sent ? 1 : 0,\n  log: {\n    p_job: 'P3.1_email_digests',\n    p_status: sent ? 'ok' : 'attention',\n    p_rows: sent ? 1 : 0,\n    p_detail: {\n      summary,\n      subject: r.subject ?? null,\n      sent,\n      recipient: to || null,\n      email_enabled: emailEnabled,\n      digest_kind: cfg.digest_kind ?? null,\n      trigger: $execution.mode,\n      execution_id: $execution.id,\n    },\n  },\n} }];"
+      }
+    },
+    {
+      "id": "trigger-webhook",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        500
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ad4-email-digests",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "ad4-email-digests",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ad4-webhook-key",
+          "name": "AD4 Webhook Key"
+        }
+      }
+    },
+    {
+      "id": "webhook-pick-digest",
+      "name": "Webhook: pick digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        500
+      ],
+      "parameters": {
+        "jsCode": "// POST {\"digest\":\"eod\"} to run the EOD report; anything\n// else (including an empty body) runs the morning brief.\nconst body = $json.body || {};\nconst kind = body.digest === 'eod' ? 'eod' : 'morning';\nreturn [{ json: { digest_kind: kind } }];"
+      }
+    },
+    {
+      "id": "log-run",
+      "name": "Log run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2080,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.supabase_url }}/rest/v1/rpc/log_ingest",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.log) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi"
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "supabaseApi": {
+          "id": "ad4-supabase",
+          "name": "AD4 Supabase"
+        }
+      }
+    },
+    {
+      "id": "respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        2340,
+        160
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Summary').first().json) }}"
+      }
+    },
+    {
+      "id": "sched-check",
+      "name": "Check schedule",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        450,
+        30
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.supabase_url }}/rest/v1/rpc/should_run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_job: \"P3.1_email_digests\", p_trigger: ($('Morning Schedule').isExecuted || $('EOD Schedule').isExecuted) ? \"schedule\" : ($('Webhook Trigger').isExecuted ? \"webhook\" : \"manual\") }) }}",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi"
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "ad4-supabase",
+          "name": "AD4 Supabase"
+        }
+      }
+    },
+    {
+      "id": "sched-gate",
+      "name": "Run now?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        30
+      ],
+      "parameters": {
+        "jsCode": "// AD4-KEY-CHECK\n// THE KEY IS NOT IN THIS FILE ANY MORE, AND THAT IS THE POINT.\n//\n// Every Supabase node in this workflow authenticates with an n8n SUPABASE\n// CREDENTIAL rather than a key pasted into the Config node. That is one place\n// to set it instead of twelve, it is encrypted at rest in n8n, and exporting\n// this workflow can no longer leak it - the old shape had the service key\n// sitting in plain text inside a JSON file that gets emailed around.\n//\n// SET IT UP ONCE, BEFORE IMPORTING ANYTHING:\n//   n8n -> Credentials -> New -> Supabase API\n//     Name         AD4 Supabase        <- this name exactly\n//     Host         https://<your-project-ref>.supabase.co\n//     Service Role the SERVICE ROLE key (Project Settings -> API keys)\n//\n// The name matters because every Supabase node in every AD4 workflow is\n// already bound to a credential called AD4 Supabase. Create it first and\n// n8n links all of them on import - nothing to pick node by node. Import\n// first and the nodes come in unbound, and you pick the credential on each\n// one by hand; it works, it is just ~57 dropdowns instead of zero.\n//\n// The credential sends `apikey` and `Authorization: Bearer` itself, which is\n// exactly what these nodes used to set by hand.\n//\n// WHAT STILL CHECKS THE KEY. This node can no longer read it - a credential\n// is not visible to an expression, by design. Two things downstream do:\n//\n//   the schedule gate, immediately below. sql/ad4_38 revokes should_run from\n//   anon, so a credential holding the publishable key is refused HERE, two\n//   nodes in, before a single row is fetched.\n//\n//   the write guard in the Summary node, which names any refusal the\n//   database gives and refuses to report success on a run that wrote nothing.\n//\n// supabase_url stays in Config because an expression has to build the request\n// URL and cannot read the credential's host. It is not a secret.\n{\n  const cfg = $('Config').first().json ?? {};\n  const url = String(cfg.supabase_url ?? '').trim();\n  if (!url) {\n    throw new Error(\n      'Config -> supabase_url is empty. Set it to exactly ' +\n      'https://<your-project-ref>.supabase.co - no trailing slash and no /rest/v1, ' +\n      'which every node below appends itself. The KEY does not go here: it belongs in ' +\n      'the n8n Supabase credential (Credentials -> New -> Supabase API), which is ' +\n      'where the nodes now read it from.');\n  }\n  if (!/^https:\\/\\//.test(url) || /\\/rest\\b/.test(url) || /\\/$/.test(url)) {\n    throw new Error(\n      `Config -> supabase_url is \"${url}\", which is not the shape every node below ` +\n      'expects: https://<your-project-ref>.supabase.co, no trailing slash, no /rest/v1. ' +\n      'Nothing was fetched and nothing was written.');\n  }\n}\n\n// Ask the database whether this run should do anything.\n//\n// n8n cannot be told from outside not to FIRE a schedule trigger, so the saving\n// is here: returning no items stops every node below, and the execution ends\n// having done two trivial requests instead of the whole job.\n//\n// settings.workflow_schedules owns the answer (sql/ad4_20_schedules.sql) and\n// the Workflows page edits it. A manual or webhook run always proceeds - a Run\n// button that obeyed the cadence would be a Run button that does nothing.\nconst d = $('Check schedule').first().json ?? {};\nconst decision = Array.isArray(d) ? d[0] : d;\n\n// A PERMISSION ERROR IS NOT AN UNAVAILABLE GATE. 42501 here means the key\n// cannot even call should_run, and a key that cannot do that cannot write\n// either - so stop, rather than failing open into a run that writes nothing.\n//\n// THIS NODE CANNOT CHECK THE KEY ITSELF ANY MORE - it is in the credential,\n// which an expression cannot read. So a refusal here is one of two things and\n// both stop the run: the credential holds the anon/publishable key rather than\n// the service role key, or service_role has not been granted what it needs.\n// Either way every write below would be refused the same way, so there is\n// nothing to gain by going on. ad4_38's output tells you which it was.\n//\n// ad4_38 revokes should_run from anon for this reason: it was granted so the\n// Workflows page could preview a cadence, that page reads v_execution_budget\n// instead, and the grant only let a bad key through the gate.\nif (decision && (String(decision.code) === '42501' ||\n                 /permission denied/i.test(String(decision.message || '')))) {\n  throw new Error(\n    `Supabase refused should_run: ${decision.message} (${decision.code}). Every write below ` +\n    `would be refused the same way, so nothing was fetched and nothing was written. Two ` +\n    `things cause this and the workflow cannot tell them apart, because the key now lives ` +\n    `in the n8n credential where an expression cannot read it. (1) THE KEY: open n8n -> ` +\n    `Credentials -> the Supabase account these nodes use and check Service Role Secret ` +\n    `holds the SERVICE ROLE key (Supabase -> Project Settings -> API -> service_role, or a ` +\n    `key beginning sb_secret_) - an anon key gets exactly this error, because anon is ` +\n    `granted SELECT and nothing else. NEVER put the service key anywhere starting ` +\n    `NEXT_PUBLIC_. (2) THE DATABASE: service_role has not been granted what it needs. Run ` +\n    `sql/ad4_38_grants.sql in the Supabase SQL editor - it grants the write path back and ` +\n    `then prints one row per ingest table saying whether the service key can write it, ` +\n    `which also tells you which of the two it was.`);\n}\n\n// A gate that fails closed would silently disable every workflow the first\n// time the settings row is missing or the RPC is absent. Fail OPEN: an\n// unreachable gate means run, and say so in the log.\nif (decision === null || decision === undefined || decision.run === undefined) {\n  console.log('schedule gate unavailable - running anyway');\n  return $input.all();\n}\n\nif (decision.run === false) {\n  // Recorded, so a skipped run is visible on the Workflows page as a skip\n  // rather than looking like a workflow that silently stopped working.\n  return [{ json: { __skipped: true, reason: decision.reason || 'not scheduled',\n                    minutes_since: decision.minutes_since ?? null,\n                    every_minutes: decision.every_minutes ?? null } }];\n}\nreturn $input.all();"
+      }
+    },
+    {
+      "id": "sched-stop",
+      "name": "Stop if skipped",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        830,
+        30
+      ],
+      "parameters": {
+        "jsCode": "// Returning [] stops the workflow here. Everything below this node\n// is skipped, which is the entire point of the gate.\nconst items = $input.all();\nif (items.length === 1 && items[0].json && items[0].json.__skipped) {\n  console.log('skipped: ' + items[0].json.reason);\n  return [];\n}\nreturn items;"
+      }
+    }
+  ],
+  "connections": {
+    "Morning Schedule": {
+      "main": [
+        [
+          {
+            "node": "Tag: morning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "EOD Schedule": {
+      "main": [
+        [
+          {
+            "node": "Tag: eod",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Tag: morning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag: morning": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag: eod": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Check schedule",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which digest?": {
+      "main": [
+        [
+          {
+            "node": "build_morning_brief",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "build_eod_report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "build_morning_brief": {
+      "main": [
+        [
+          {
+            "node": "Render HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "build_eod_report": {
+      "main": [
+        [
+          {
+            "node": "Render HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render HTML": {
+      "main": [
+        [
+          {
+            "node": "Get Recipient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Recipient": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email": {
+      "main": [
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Webhook: pick digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: pick digest": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary": {
+      "main": [
+        [
+          {
+            "node": "Log run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log run": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check schedule": {
+      "main": [
+        [
+          {
+            "node": "Run now?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now?": {
+      "main": [
+        [
+          {
+            "node": "Stop if skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stop if skipped": {
+      "main": [
+        [
+          {
+            "node": "Which digest?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

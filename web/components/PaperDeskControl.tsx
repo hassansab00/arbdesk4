@@ -1,0 +1,204 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { paperAction, runPaperWorker, describeWorker } from "@/lib/paperSupabase";
+import { operatorFetch } from "@/lib/operator";
+import { fmtUsd, fmtAge } from "@/lib/format";
+import { nextCycle } from "@/components/PaperPipelineStatus";
+import { strategyRetestAt } from "@/lib/paperDesks";
+
+/**
+ * IS THE DESK ON, AND CAN I TURN IT OFF - answered at the top, in one word,
+ * with the buttons next to it.
+ *
+ * The switch existed. It was a checkbox reading "Pause new automatic entries",
+ * inside a policy form, on a tab, behind a Save button - so turning the desk
+ * off meant: pick the desk, click Automation, scroll, tick, save. Four steps
+ * and a guess about which of them actually stopped it. Meanwhile nothing on
+ * the page said whether it was running at all.
+ *
+ * FIVE STATES, and STALLED is the one worth having.
+ *
+ *   ACTIVE    automation on, correctly configured, will trade
+ *   PAUSED    deliberately stopped; nothing new will open
+ *   MANUAL    no automation at all - it only acts on tickets you write
+ *   STALLED   switched ON and cannot possibly trade
+ *   RETIRED   its strategy is retired or switched off (WXPredict build P.4):
+ *             never shown as running, and offers neither Stop nor Start
+ *
+ * ACTIVE also says when a running strategy is buying nothing: how many
+ * decisions it made in the last 24 h and the commonest reason (P.4).
+ *
+ * STALLED is the state the old page could not express, and it is the one that
+ * wastes days. A desk with no strategies chosen, or no cities, or no spare
+ * cash, looks exactly like a working desk that has not found a trade yet. It
+ * will sit there for ever. So it gets its own colour and says which of the
+ * three it is.
+ */
+
+// The state itself lives in lib/paperDesks.ts (WXPredict build P.4), where it
+// is tested without React; it is re-exported so callers are unchanged.
+import { deskState, type Desk, type DeskState } from "@/lib/paperDesks";
+export { deskState };
+export type { Desk, DeskState };
+
+const num = (v: unknown) => {
+  const n = typeof v === "number" ? v : parseFloat(String(v ?? ""));
+  return Number.isFinite(n) ? n : 0;
+};
+
+const button = "rounded border border-border px-3 py-1.5 text-sm hover:bg-panel2 disabled:opacity-40";
+const primary = "rounded border border-accent px-3 py-1.5 text-sm text-accent hover:bg-panel2 disabled:opacity-40";
+
+function Stat({ label, value, tone, hint }: {
+  label: string; value: string; tone?: string; hint?: string;
+}) {
+  return <div title={hint}>
+    <div className="text-xs text-muted">{label}</div>
+    <div className={`font-mono text-lg ${tone ?? ""}`}>{value}</div>
+  </div>;
+}
+
+export default function PaperDeskControl({ desk, exposure, openPositions, lastFill, refresh, openSettings }: {
+  desk: Desk;
+  exposure: number;
+  openPositions: number;
+  lastFill: string | null;
+  refresh: () => void;
+  openSettings: () => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [canRun, setCanRun] = useState<{ configured: boolean; missing: string[]; repo?: string } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/paper-run").then(r => r.json())
+      .then(setCanRun).catch(() => setCanRun({ configured: false, missing: ["the status check itself failed"] }));
+  }, []);
+
+  const available = num(desk.cash) - num(desk.reserved_cash);
+  const state = deskState(desk, available);
+  const cap = num(desk.policy?.max_exposure_usd);
+
+  async function say(fn: () => Promise<string>, tag: string) {
+    setBusy(tag); setNotice(null); setFailed(false);
+    try { setNotice(await fn()); refresh(); }
+    catch (e) { setFailed(true); setNotice(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(null); }
+  }
+
+  // One click, no form, no tab. The policy and mode are sent back exactly as
+  // loaded so that flipping the switch cannot quietly rewrite anything else.
+  const setPaused = (paused: boolean) => say(async () => {
+    const r = await paperAction("set_policy", {
+      p_account: desk.account_id, p_mode: desk.mode,
+      p_paused: paused, p_policy: desk.policy,
+    });
+    if (r.error) throw new Error(String((r.error as { message?: string })?.message ?? r.error));
+    return paused
+      ? "Stopped. No new positions will open."
+      : "Started. It will act on the next cycle — or press Run cycle now.";
+  }, paused ? "stop" : "start");
+
+  const runCycle = () => say(async () => {
+    const r = await operatorFetch("/api/paper-run", { method: "POST" });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.error ?? "The cycle could not be started.");
+    return body.note ?? "Cycle requested.";
+  }, "cycle");
+
+  const fillNow = () => say(async () => describeWorker(await runPaperWorker()), "fill");
+
+  const running = state.key === "ACTIVE" || state.key === "STALLED";
+  const suspended = desk.activity?.strategy_state === 'suspended';
+  const retestAt = suspended ? strategyRetestAt(desk.activity?.strategy_state_since ?? null) : null;
+
+  return <div className="rounded border border-border bg-panel">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+      <div className="flex items-center gap-3">
+        <span className={`inline-block h-3 w-3 shrink-0 rounded-full ${state.dot}`} aria-hidden />
+        <div>
+          <div className={`text-lg font-semibold tracking-wide ${state.text}`}>{state.key}</div>
+          <div className="text-xs text-muted">{desk.name} · {desk.mode}</div>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {running
+          ? <button className={button} disabled={!!busy} onClick={() => setPaused(true)}>
+              {busy === "stop" ? "Stopping…" : "Stop"}
+            </button>
+          : state.key === "PAUSED" && !suspended
+            ? <button className={primary} disabled={!!busy} onClick={() => setPaused(false)}>
+                {busy === "start" ? "Starting…" : "Start"}
+              </button>
+            : null}
+        {/* NEVER DISABLED, and that is deliberate.
+            This button was gated on a GET that reports whether the server has
+            a token. Three times it came back "not configured" for a different
+            reason, and each time the only way to see WHY was to hover a
+            tooltip - on a deployment nobody but its owner can reach. A control
+            that refuses to explain itself in place is worse than one that
+            fails loudly. Click it: it either starts the cycle or prints the
+            server's own sentence underneath, in red, where it can be read and
+            sent to someone. */}
+        <button className={button} disabled={!!busy}
+                title="Starts the full chain in GitHub Actions: signals, proposals, fills, settlement, exits."
+                onClick={runCycle}>
+          {busy === "cycle" ? "Starting…" : "Run cycle now"}
+        </button>
+        {/* Fills what is ALREADY queued; it never looks for a new trade. An
+            order lives five minutes from the moment its plan is made, so this
+            is for a ticket you have just written by hand - not for catching up
+            on a cycle that ran hours ago, where there is nothing left alive to
+            claim. */}
+        <button className={button} disabled={!!busy} onClick={fillNow}
+                title="Executes orders already queued, against a book fetched live from the venue. It does not look for new trades, and a queued order only lives five minutes.">
+          {busy === "fill" ? "Filling…" : "Fill queued"}
+        </button>
+        <button className={button} onClick={openSettings}>Settings</button>
+      </div>
+    </div>
+
+    <p className={`px-4 pt-3 text-sm ${state.key === "ACTIVE" ? "text-muted" : state.text}`}>{state.line}</p>
+    {suspended && <p className="px-4 pt-2 text-xs text-warn">Automatic shadow re-test {retestAt
+      ? <>eligible from {retestAt.slice(0,16).replace('T',' ')} UTC</>
+      : <>after 14 days</>}; checked by the daily lifecycle, so resumption may be later. Unpausing this desk cannot override its strategy&rsquo;s suspension.</p>}
+
+    <div className="grid gap-4 p-4 sm:grid-cols-3 lg:grid-cols-5">
+      <Stat label="Available cash" value={fmtUsd(available)}
+            tone={available < 1 ? "text-bad" : undefined}
+            hint="Cash minus what is reserved against queued orders. New plans are funded from this." />
+      <Stat label="Exposure"
+            value={cap ? `${fmtUsd(exposure)} / ${fmtUsd(cap)}` : fmtUsd(exposure)}
+            tone={cap && exposure >= cap ? "text-warn" : undefined}
+            hint={cap && exposure >= cap
+              ? "At the limit — no new position can open until something closes."
+              : "Cost of open positions against this desk's ceiling."} />
+      <Stat label="Open positions" value={String(openPositions)}
+            tone={openPositions ? "text-accent" : "text-muted"} />
+      <Stat label="Last fill" value={fmtAge(lastFill)}
+            tone={lastFill ? undefined : "text-muted"}
+            hint={lastFill ?? "This desk has not filled an order yet."} />
+      <Stat label="Next cycle"
+            value={running ? `${nextCycle(new Date()).toISOString().slice(11, 16)}Z` : "—"}
+            tone="text-muted"
+            hint="Scheduled, not promised: GitHub delays cron by thirty minutes to three hours under load." />
+    </div>
+
+    {notice && <p role="status" className={`px-4 pb-4 text-sm ${failed ? "text-bad" : "text-good"}`}>{notice}</p>}
+
+    {/* The state of the run wiring, visible rather than hidden in a tooltip.
+        "Run cycle: ready" or the exact thing that is missing. */}
+    <p className="px-4 pb-4 text-xs text-muted">
+      Run cycle:{" "}
+      {canRun === null ? "checking…"
+        : canRun.configured
+          ? <span className="text-good">ready{canRun.repo ? ` · ${canRun.repo}` : ""}</span>
+          : <span className="text-warn">
+              {canRun.missing?.join(", ") || "GITHUB_DISPATCH_TOKEN"} missing on this deployment.
+              Add it in the site environment and redeploy — Vercel bakes them in at build time.
+            </span>}
+    </p>
+  </div>;
+}
