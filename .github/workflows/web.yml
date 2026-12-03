@@ -61,6 +61,8 @@ jobs:
         run: npm run test:routes
       - name: Private archive access and integrity tests
         run: npm run test:private-archive
+      - name: PolyTherm private-model integration tests
+        run: npm run test:polytherm
       - name: Build with zero env vars
         run: npm run build
 
