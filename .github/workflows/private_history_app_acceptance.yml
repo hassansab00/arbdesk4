@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9da20e39a4d56024714c375105ec0b58215d47c7
+          ref: db7aa8cf561fc8c894e1cfec8f9d3b628d81b5cb
           persist-credentials: false
           sparse-checkout: |
             web
@@ -39,7 +39,7 @@ jobs:
           node <<'AD4_PRIVATE_HISTORY_PROOF'
           const assert=require('node:assert/strict'),{createHash}=require('node:crypto'),{gunzipSync}=require('node:zlib');
           const {readPrivateHistory}=require(process.cwd()+'/web/.route-test/lib/privateHistory.js');
-          const REPO='hassansab00/Arbdesk4-archive-001',SOURCE='9da20e39a4d56024714c375105ec0b58215d47c7';
+          const REPO='hassansab00/Arbdesk4-archive-001',SOURCE='db7aa8cf561fc8c894e1cfec8f9d3b628d81b5cb';
           const token=process.env.AD4_PRIVATE_ARCHIVE_TOKEN,key=process.env.SUPABASE_SERVICE_KEY,url=process.env.SUPABASE_URL;
           const hash=s=>createHash('sha256').update(s).digest('hex');let stage='configuration',lastRpc=null,metrics=[];
           async function rpc(name,args){
@@ -99,10 +99,37 @@ jobs:
            }
            assert.equal(results[3].rows,100);assert.ok(results[4].rows>0);assert.equal(results[5].rows,0);
            const warm_rss_kib=[];for(let i=0;i<8;i++){stage='warm-memory-'+i;const r=await readPrivateHistory(client,owner,scopes[0],token);assert.equal(r.call_id,scopes[0].call);warm_rss_kib.push(Math.ceil(process.memoryUsage().rss/1024));}
-           const rss_budget_kib=786432;assert.ok(process.resourceUsage().maxRSS<=rss_budget_kib,'bounded engine memory acceptance');
+           const rss_budget_kib=786432;console.log(JSON.stringify({measurement:'reused_engine_memory',maximum_rss_kib:process.resourceUsage().maxRSS,warm_rss_kib,memory:process.memoryUsage(),engine:require(process.cwd()+'/web/.route-test/lib/server/originalSideEngine.cjs').diagnostics(),parity_cases:results.length,results}));assert.ok(process.resourceUsage().maxRSS<=rss_budget_kib,'bounded engine memory acceptance');
+           const production=[];let session_expires_at=null;
+           if(process.env.AD4_HISTORY_PRODUCTION_CHECK==='true'){
+            const site='https://arbdesk4-flame.vercel.app';stage='production-standard-session';
+            const issued=(await rpc('issue_original_side_session',{p_owner:owner})).data;assert.equal(issued.owner_id,owner);assert.match(issued.token,/^[a-f0-9]{64}$/);session_expires_at=issued.expires_at;
+            const login=await fetch(site+'/api/original-sides',{method:'POST',headers:{Origin:site,'Content-Type':'application/json'},body:JSON.stringify({op:'session',token:issued.token}),redirect:'error',signal:AbortSignal.timeout(45000)});
+            assert.equal(login.status,200);const setCookie=login.headers.get('set-cookie');assert.match(setCookie,/HttpOnly/i);assert.match(setCookie,/Secure/i);assert.match(setCookie,/SameSite=strict/i);
+            const cookie=setCookie.match(/ad4-original-side-owner=[a-f0-9]{64}/)[0];issued.token=null;
+            const request=async(s,credential=cookie)=>{
+             const headers={...(credential?{Cookie:credential}:{})};let target=site+'/api/original-sides',options={headers,redirect:'error',signal:AbortSignal.timeout(45000)};
+             if(s.op==='resolve'){options={...options,method:'POST',headers:{...headers,Origin:site,'Content-Type':'application/json'},body:JSON.stringify(s)};}
+             else{const p=new URLSearchParams();for(const [key,value]of Object.entries(s))if(value!==null&&value!==undefined)p.set(key,Array.isArray(value)?value.join(','):String(value));target+='?'+p;}
+             const start=performance.now(),r=await fetch(target,options),b=Buffer.from(await r.arrayBuffer());return {status:r.status,headers:r.headers,body:JSON.parse(b.toString()),bytes:b.length,ms:Math.round(performance.now()-start)};
+            };
+            for(let i=0;i<scopes.length;i++){
+             stage='production-case-'+i;const s=scopes[i],before=await oracle(owner,s),r=await request(s),after=await oracle(owner,s);
+             assert.equal(r.status,200);assert.equal(r.body.error,null);assert.deepEqual(clean(before),clean(after));assert.deepEqual(clean(r.body.data),clean(before));
+             assert.match(r.headers.get('cache-control'),/private, no-store/);assert.match(r.body.data.archive.state,/^verified/);assert.equal(r.body.data.archive.live_retirement_allowed,false);
+             assert.ok(Math.abs(Date.now()-Date.parse(r.body.data.archive.live_observed_at))<60000);
+             production.push({case:i,op:s.op,rows:s.op==='history'||s.op==='resolve'?r.body.data.rows.length:1,canonical_sha256:digest(clean(before)),http_status:r.status,response_body_bytes:r.bytes,ms:r.ms,private_commit:r.body.data.archive.private_commit});
+            }
+            stage='production-concurrent-stakes';const parallelScopes=['0.01','10','12.5'].map(stake=>({...scopes[0],stake})),references=await Promise.all(parallelScopes.map(s=>oracle(owner,s))),parallel=await Promise.all(parallelScopes.map(s=>request(s)));
+            parallel.forEach((r,i)=>{assert.equal(r.status,200);assert.deepEqual(clean(r.body.data),clean(references[i]));});
+            stage='production-access-boundaries';assert.equal((await request(scopes[0],null)).status,401);assert.equal((await request(scopes[0],'ad4-original-side-owner='+'0'.repeat(64))).status,401);
+            assert.equal((await request({...scopes[0],account:'00000000-0000-0000-0000-000000000001'})).status,403);assert.equal((await request({...scopes[0],stake:'1000001'})).status,400);
+            production.push({concurrent_stake_checks:parallel.length,anonymous:401,forged:401,unrelated_account:403,overflowing_stake:400,secure_http_only_cookie:true});
+           }
+          
            stage='access-denial';let privateRequests=0;
            await assert.rejects(()=>readPrivateHistory(client,'00000000-0000-0000-0000-000000000001',scopes[0],token,async()=>{privateRequests++;throw Error('must not fetch');}));assert.equal(privateRequests,0);
-           console.log(JSON.stringify({verified:true,source_commit:SOURCE,setup_private_commit:commit,scenarios:results.length,results,
+           console.log(JSON.stringify({verified:true,source_commit:SOURCE,production,session_expires_at,setup_private_commit:commit,scenarios:results.length,results,
             equality_scope:'identity, financial results, pagination and page summary; current capacity matches scoped live input snapshot',
             transport_scope:'decoded HTTP response body bytes; not monthly billable egress',rss_budget_kib,warm_rss_kib,maximum_rss_kib:process.resourceUsage().maxRSS,live_retirement_allowed:false}));
           })().catch(error=>{console.error(JSON.stringify({verified:false,stage,last_rpc:lastRpc,error_class:error.constructor.name,error_code:typeof error.code==='string'&&/^[A-Z0-9_]{1,50}$/.test(error.code)?error.code:null}));process.exit(1);});
