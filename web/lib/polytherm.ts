@@ -20,7 +20,7 @@ export function ptLadder(value:unknown):PtBucket[]{
  return value.map(b=>({bucket:b.bucket,probability:b.probability}));
 }
 function mode(ladder:PtBucket[]):string|null{return ladder.length?ladder.reduce((a,b)=>b.probability>a.probability?b:a).bucket:null;}
-export function originalPtCall(r:Obj):boolean{return !r.retrospective&&r.execution?.mode!=='replay'&&r.executionMode!=='replay'&&r.recordType==='forecast'&&(r.checkpoint==='scheduled-'+r.targetDate||(r.targetDate==='2026-11-24'&&r.checkpoint==='session-20261123T213550Z'));}
+export function originalPtCall(r:Obj):boolean{return !r.retrospective&&r.execution?.mode!=='manual'&&r.executionMode!=='manual'&&r.execution?.mode!=='replay'&&r.executionMode!=='replay'&&r.recordType==='forecast'&&(r.checkpoint==='scheduled-'+r.targetDate||(r.targetDate==='2026-11-24'&&r.checkpoint==='session-20261123T213550Z'));}
 function origin(r:Obj):string{if(r.retrospective||r.execution?.mode==='replay'||r.executionMode==='replay')return'replay';return originalPtCall(r)?'scheduled original':r.execution?.mode||r.executionMode||'manual / session';}
 function marketAtCutoff(f:Obj,labels:string[]):string|null{
  const paths=f.stages?.market_history?.data?.pricePaths,cut=Date.parse(f.stages?.combined?.data?.forecastCutoffAt);

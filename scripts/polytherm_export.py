@@ -10,7 +10,7 @@ PROJECT='appgprj_6af8a1f05e588191824bc510a55d3b14'
 SCHEMA='polytherm-predictive-feed-v1'
 ACTIVE_DATES=31
 def original(record):
- return record.get('recordType')=='forecast' and not record.get('retrospective') and record.get('execution',{}).get('mode')!='replay' and record.get('executionMode')!='replay' and (record.get('checkpoint')=='scheduled-'+record.get('targetDate','') or (record.get('targetDate')=='2026-11-24' and record.get('checkpoint')=='session-20261123T213550Z'))
+ return record.get('recordType')=='forecast' and not record.get('retrospective') and record.get('execution',{}).get('mode') not in ('manual','replay') and record.get('executionMode') not in ('manual','replay') and (record.get('checkpoint')=='scheduled-'+record.get('targetDate','') or (record.get('targetDate')=='2026-11-24' and record.get('checkpoint')=='session-20261123T213550Z'))
 def encoded(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
 def sha(data):return hashlib.sha256(data).hexdigest()
 def subset(value,keys):return {k:value[k] for k in keys if k in value}

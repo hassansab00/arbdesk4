@@ -1,1 +1,0 @@
-{"extends":"../tsconfig.json","compilerOptions":{"noEmit":false,"outDir":"../.polytherm-test","rootDir":"..","module":"commonjs","moduleResolution":"node","target":"ES2022","incremental":false,"isolatedModules":false,"allowImportingTsExtensions":false,"plugins":[]},"include":[],"files":["../lib/polytherm.ts","../lib/polythermArchive.ts","../app/api/polytherm/route.ts"]}
