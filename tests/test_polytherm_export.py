@@ -40,4 +40,9 @@ class Export(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    root=pathlib.Path(d);src,_,_=self.fixture(root)
    with self.assertRaisesRegex(ValueError,'outside the public source'):m.build(src,pathlib.Path(m.__file__).resolve().parents[1]/'data'/'private-leak')
+ def test_same_receipt_migrates_old_manual_only_index_metadata(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=pathlib.Path(d);src,data,day=self.fixture(root);data['records'][0]['checkpoint']='manual-only';data['records'][0]['execution']={'mode':'manual'};self.save(src,day,data)
+   current=m.build(src,root/'private');index_path=root/'private/data/polytherm/index.json';legacy=dict(current);legacy['latestForecastDate']=day;legacy.pop('activeDateLimit');index_path.write_bytes(m.encoded(legacy))
+   upgraded=m.build(src,root/'private');self.assertIsNone(upgraded['latestForecastDate']);self.assertEqual(upgraded['activeDateLimit'],31);self.assertEqual(upgraded,m.build(src,root/'private'));self.assertEqual(upgraded['previousSnapshot']['sha256'],current['snapshot']['sha256'])
 if __name__=='__main__':unittest.main()

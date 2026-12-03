@@ -93,7 +93,7 @@ def build(input_dir,archive_root):
   old_payload=json.loads(prior_raw)
   if dt.datetime.fromisoformat(receipt['readAt'])<dt.datetime.fromisoformat(prior['capturedAt']):raise ValueError('Older snapshot cannot replace newer export')
   new_forecasts={r['id']:r['sourceRecordSha256'] for d in days.values() for r in d['records'] if r['recordType']=='forecast'}
-  if prior.get('capturedAt')==receipt['readAt'] and old_payload.get('days')==days:return prior
+  if prior.get('capturedAt')==receipt['readAt'] and old_payload.get('days')==days and prior.get('latestForecastDate')==index['latestForecastDate'] and prior.get('activeDateLimit')==ACTIVE_DATES:return prior
   first=min(days) if days else None
   old_dates=list(old_payload['days'])
   if old_dates and (not days or max(days)<max(old_dates)):raise ValueError('Active feed cannot move backward or erase its dated history')
