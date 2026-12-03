@@ -264,6 +264,7 @@ module.exports=async function(db){
  }
  await db.exec('rollback');
  const restore=require('../../tools/restore_original_sides.cjs').restore;
+ await require('./original-side-runtime-contracts.cjs')(db,JSON.parse(payload),historyChecks);
  const ledgerDirectory=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ad4-ledger-assets-'));
  const ledgerOutput=path.join(ledgerDirectory,'canonical.json');
  const restored=await restore({payload,sha256:crypto.createHash('sha256').update(payload).digest('hex')},{ledgerChecks,ledgerOutput,historyChecks});

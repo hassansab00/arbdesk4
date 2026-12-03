@@ -23,9 +23,11 @@ function localSha() {
 
 const nextConfig = {
   reactStrictMode: true,
+  // Resolve PostgreSQL's WASM/data through Node, never through a client bundle.
+  serverExternalPackages: ['@electric-sql/pglite'],
   // /api/paper-desk reads the committed trade archive from disk (WXPredict
   // build P.3): ship those files with the route on Vercel.
-  outputFileTracingIncludes: { "/api/paper-desk": ["./public/paper-trades/**/*"] },
+  outputFileTracingIncludes: { "/api/paper-desk": ["./public/paper-trades/**/*"], "/api/original-sides": ["./node_modules/@electric-sql/pglite/dist/**/*"] },
   env: {
     NEXT_PUBLIC_BUILD_SHA: (process.env.VERCEL_GIT_COMMIT_SHA || localSha()).slice(0, 7),
     NEXT_PUBLIC_BUILD_TIME: new Date().toISOString(),
