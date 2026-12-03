@@ -473,7 +473,8 @@ def upsert_replace(table, rows, on_conflict, chunk=500):
 # Reviewed input readers only: they SELECT the currently available evidence,
 # and do not freeze calls, score outcomes, write heartbeats or move capital.
 # Transport retries must never turn an ambiguous write into a second write.
-READ_ONLY_RESEARCH_RPCS = frozenset({'shared_weather_inputs', 'temperature_inputs'})
+READ_ONLY_RESEARCH_RPCS = frozenset({'shared_weather_inputs', 'temperature_inputs',
+    'legacy_recovery_manifest_v1', 'legacy_recovery_table_v1'})
 
 
 def _read_research_rpc(fn, params, timeout):

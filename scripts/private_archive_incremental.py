@@ -38,6 +38,8 @@ def log_preservation(result):
     failed = [n for n, t in tables.items() if not t.get('ok')]
     if result.get('definitions', {}).get('ok') is False:
         failed.append('market_definitions')
+    if result.get('full_legacy_recovery', {}).get('ok') is False:
+        failed.append('full_legacy_recovery')
     log_run('mirror_to_repo', 'ok' if result.get('ok') else 'error', rows,
             {'mode': 'private_preservation', 'tables': len(tables),
              'failed': failed,
@@ -96,7 +98,7 @@ def checked_inventory(root):
     return receipt
 
 
-def export_tables(root, names, today):
+def export_tables(root, names, today, recovery_rows=None):
     """A refused table cannot advance its window or hide successful tables."""
     results, changed = {}, []
     with mirror_root(root):
@@ -104,7 +106,10 @@ def export_tables(root, names, today):
         for name in names:
             before = copy.deepcopy(manifest['tables'].get(name))
             try:
-                if name == 'book_snapshots_full':
+                if recovery_rows is not None and name in {'paper_accounts','paper_orders','paper_position_settlements','paper_trades'}:
+                    from private_recovery_tables import mirror_snapshot
+                    count,state=mirror_snapshot(name,recovery_rows[name],manifest,today)
+                elif name == 'book_snapshots_full':
                     from private_raw_books import export
                     count, state = export(root, manifest, today)
                 elif name == 'original_side_evidence':
@@ -136,7 +141,7 @@ def export_tables(root, names, today):
     return results, changed
 
 
-def incremental(root, names, token, *, today=None):
+def incremental(root, names, token, *, today=None, recovery_rows=None):
     root = Path(root).resolve()
     if not names or len(set(names)) != len(names) or any(n not in TABLES for n in names):
         raise private.SnapshotError('Select distinct supported mirror tables')
@@ -148,7 +153,7 @@ def incremental(root, names, token, *, today=None):
         raise private.SnapshotError('Private checkout is stale; use a fresh checkout')
     receipt = checked_inventory(root)
     started = dt.datetime.now(dt.timezone.utc)
-    results, changed = export_tables(root, names, today or started.date())
+    results, changed = export_tables(root, names, today or started.date(), recovery_rows=recovery_rows)
     definitions = None
     if {'markets', 'bands'}.issubset(names):
         from private_market_definitions import export
@@ -219,6 +224,8 @@ def main(argv=None):
     parser.add_argument('--private-root', required=True)
     parser.add_argument('--tables', default=','.join(DEFAULT_TABLES))
     parser.add_argument('--restore-verdicts', action='store_true')
+    parser.add_argument('--full-legacy-recovery', action='store_true',
+                        help='Verify full retained legacy packets and reuse matching mirror snapshots')
     args = parser.parse_args(argv)
     try:
         root = Path(args.private_root).resolve()
@@ -236,7 +243,19 @@ def main(argv=None):
             private.validate_destination(root, DESTINATION, token)
             restored = restore_private_verdicts(root)
         names = sorted(TABLES) if args.tables == 'all' else args.tables.split(',')
-        result = incremental(root, names, token)
+        recovery_rows,recovery_result=None,None
+        if args.full_legacy_recovery:
+            from private_recovery_tables import capture,read
+            try:
+                recovery_result=capture(root,token)
+                recovery_rows,_=read(root,recovery_result['remote_commit'])
+            except Exception:
+                recovery_result=dict(ok=False,reason='Complete legacy recovery refused; other mirror exports still attempted',
+                                     live_retirement_allowed=False)
+        result = incremental(root, names, token, recovery_rows=recovery_rows)
+        if recovery_result is not None:
+            result['full_legacy_recovery']=recovery_result
+            result['ok']=result['ok'] and recovery_result['ok']
         if args.tables == 'all':
             log_preservation(result)
         result['restore_verdicts_ok'] = restored

@@ -81,7 +81,7 @@ jobs:
         timeout-minutes: 2
         run: PYTHONPATH=scripts python scripts/storage_acceptance.py
       - name: Export and verify private mirror without retirement
-        run: PYTHONPATH=scripts python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-incremental" --tables all --restore-verdicts
+        run: PYTHONPATH=scripts python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-incremental" --tables all --restore-verdicts --full-legacy-recovery
       - name: Preserve nightly training and learning outputs privately
         if: ${{ !cancelled() && github.event.inputs.archive_only != 'true' }}
         run: PYTHONPATH=scripts:tools python scripts/private_training.py --private-root "$RUNNER_TEMP/ad4-incremental"
