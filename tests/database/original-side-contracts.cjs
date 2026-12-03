@@ -352,5 +352,6 @@ module.exports=async function(db){
  await assert.rejects(()=>q('select * from arbdesk_private.original_side_books'),/permission denied/);
  await assert.rejects(()=>q('select arbdesk_private.original_side_ladder_matches($1,$2)',[arrayContext,ladder]),/permission denied/);
  await db.exec('reset role');
+ await require('./original-side-continuity.cjs')(db);
  console.log('original sides: original bucket, own NO token, private evidence, numeric sizing/fees, inactive policy, one contribution, reservations, idempotent leases/fills and unresolved nulls passed');
 };

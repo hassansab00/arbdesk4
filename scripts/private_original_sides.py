@@ -36,6 +36,7 @@ ENTITIES = dict(original_side_owners='owner_id', original_side_rule_receipts='ru
     original_side_settlements='settlement_id', original_side_ledger='entry_id',
     original_side_stage_events='event_id')
 MUTABLE = {'original_side_accounts', 'original_side_orders'}
+CONTINUITY_ENTITY = 'original_side_evaluations'
 COLUMNS = ['entity', 'record_id', 'source_sha256', 'source_json']
 LEDGER = 'data/original_sides/ledger'
 LEDGER_READER = '4d6ef346f6d38fe84c1d22254a03eeaf48241131b38c17b1e8f95b83cc876e3d'
@@ -173,6 +174,16 @@ def membership(envelope):
         ids = [row_key(name, x) for x in members] if mutable else members
         if len(set(ids)) != count:
             raise ValueError('Duplicate original-side membership')
+        hashes = entity.get('immutable_sha256')
+        if hashes is not None and (mutable or not isinstance(hashes, dict) or set(hashes) != set(ids)
+                or any(not isinstance(h, str) or not re.fullmatch('[a-f0-9]{64}', h) for h in hashes.values())):
+            raise ValueError('Invalid original-side source fingerprints')
+        if 'preserved_ids' in entity:
+            preserved = entity['preserved_ids']
+            if (name != CONTINUITY_ENTITY or not isinstance(preserved, list)
+                    or any(not isinstance(k, str) for k in preserved)
+                    or len(set(preserved)) != len(preserved) or not set(preserved).issubset(ids)):
+                raise ValueError('Invalid original-side preservation receipt membership')
     return manifest
 
 
@@ -258,6 +269,9 @@ def _document(root, state, *, commit=None):
             members = list(frozen)
         if set(rows) != set(members) or len(rows) != entity['rows']:
             raise ValueError('Original-side frozen membership differs from its private chunks')
+        if 'immutable_sha256' in entity and any(sha(raw.encode()) != entity['immutable_sha256'][key]
+                                               for key, raw in rows.items()):
+            raise ValueError('Original-side frozen source fingerprints differ from private chunks')
         packets.append(dict(table=name, rows=[rows[k] for k in members]))
     data = dict(manifest=doc['manifest'], packets=packets)
     if 'history' in doc:
@@ -314,13 +328,19 @@ def export(root, manifest, today):
     def cached_call(name, args=None):
         nonlocal frozen, downloaded
         if name == 'begin_original_side_archive':
-            snapshot = rpc('begin_original_side_history_archive')
+            snapshot = rpc('begin_original_side_continuity_archive_v1')
             envelope = dict(snapshot['original'], history=snapshot['history'])
             frozen = membership(envelope)
             for entity in frozen['entities']:
                 if entity['table'] not in MUTABLE:
+                    hashes = entity.get('immutable_sha256')
+                    if hashes is None:
+                        raise ValueError('Current immutable source fingerprints required')
                     if not set(previous.get(entity['table'], {})).issubset(entity['immutable_ids']):
                         raise ValueError('Previously preserved original-side source membership disappeared')
+                    for key, raw in previous.get(entity['table'], {}).items():
+                        if sha(raw.encode()) != hashes[key]:
+                            raise ValueError('Preserved immutable source bytes changed')
             return envelope
         if name != 'read_original_side_archive_rows' or frozen is None:
             raise ValueError('Unexpected original-side archive request')
@@ -331,6 +351,9 @@ def export(root, manifest, today):
         mapping = {row_key(entity, raw): raw for raw in fresh}
         if len(mapping) != len(fresh) or set(mapping) != set(missing):
             raise ValueError('Original-side page does not match exact frozen membership')
+        source_hashes = next(e['immutable_sha256'] for e in frozen['entities'] if e['table'] == entity)
+        if any(sha(raw.encode()) != source_hashes[key] for key, raw in mapping.items()):
+            raise ValueError('Original-side page differs from frozen source fingerprints')
         downloaded += len(fresh)
         return [cache[key] if key in cache else mapping[key] for key in ids]
 
@@ -395,3 +418,34 @@ def export(root, manifest, today):
     state['history_bundle'], history_path = publish_history_bundle(root, document, stamp)
     manifest['tables'][DATASET] = state
     return downloaded, 'independently restored private original-side snapshot', [relative, *ledger_paths, history_path]
+
+
+def register_preserved(root, commit):
+    """Record verified committed leaf evidence, never authority to remove data.
+
+    Reconstruct and independently restore the remotely pinned complete bundle
+    before service registration. Ledger and other operational tables are never
+    submitted. Failed/partial registration is safe and idempotent on retry.
+    """
+    root = Path(root).resolve()
+    document = read(root, commit)
+    with tempfile.TemporaryDirectory(prefix='ad4-preservation-proof-') as scratch:
+        verify_restore(document, Path(scratch) / 'verified.json')
+    state = json.loads((root / archive.MIRROR).read_text())['tables'][DATASET]
+    data = json.loads(document['payload'])
+    entity = next(e for e in membership(data['manifest'])['entities'] if e['table'] == CONTINUITY_ENTITY)
+    preserved = set(entity.get('preserved_ids', []))
+    records = [dict(record_id=row_key(CONTINUITY_ENTITY, raw), source_sha256=sha(raw.encode()))
+        for packet in data['packets'] if packet['table'] == CONTINUITY_ENTITY
+        for raw in packet['rows'] if row_key(CONTINUITY_ENTITY, raw) not in preserved]
+    proof = dict(repo=reader.REPO, private_commit=commit, entity=CONTINUITY_ENTITY,
+                 snapshot_sha256=state['latest']['sha256'])
+    total = 0
+    for start in range(0, len(records), 100):
+        group = records[start:start + 100]
+        response = rpc('register_original_side_preservation_v1', dict(p_proof=proof, p_rows=group))
+        if (not isinstance(response, dict) or response.get('verified_rows') != len(group)
+                or response.get('live_retirement_allowed') is not False):
+            raise ValueError('Private source registration did not verify bounded membership')
+        total += len(group)
+    return dict(ok=True, verified_rows=total, live_retirement_allowed=False)
