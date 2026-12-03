@@ -23,4 +23,21 @@ class Export(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,'Complete bounded'):m.build(src,root/'private')
    (src/(day+'.json')).write_text('{}')
    with self.assertRaisesRegex(ValueError,'hash differs'):m.build(src,root/'private')
+ def test_active_window_advances_after_366_dates_preserving_old_snapshot(self):
+  import datetime as dt
+  with tempfile.TemporaryDirectory() as d:
+   root=pathlib.Path(d);src=root/'input';src.mkdir();dates=[];files={}
+   for n in range(367):
+    day=str(dt.date(2026,11,24)+dt.timedelta(days=n));dates.append(day)
+    record={'id':'f-'+day,'recordType':'forecast','targetDate':day,'city':'shanghai','checkpoint':'scheduled-'+day,'stages':{}}
+    raw=m.encoded({'revision':1,'records':[record],'roster':[{'id':'shanghai'}]});(src/(day+'.json')).write_bytes(raw);files[day+'.json']=m.sha(raw)
+   def receipt(count,at):
+    (src/'receipt.json').write_text(json.dumps({'origin':m.ORIGIN,'projectId':m.PROJECT,'readAt':at,'dates':dates[:count],'files':files}))
+   receipt(366,'2027-12-01T08:00:00+00:00');first=m.build(src,root/'private');old_path=root/'private'/first['snapshot']['path'];original_bytes=old_path.read_bytes();self.assertEqual(len(first['dates']),31)
+   receipt(367,'2027-12-02T08:00:00+00:00');second=m.build(src,root/'private');self.assertEqual(len(second['dates']),31);self.assertEqual(second['dates'][-1],dates[366]);self.assertEqual(old_path.read_bytes(),original_bytes);self.assertEqual(second['previousSnapshot']['sha256'],first['snapshot']['sha256'])
+   self.assertEqual(second,m.build(src,root/'private'))
+ def test_export_cannot_write_private_forecasts_inside_public_source(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=pathlib.Path(d);src,_,_=self.fixture(root)
+   with self.assertRaisesRegex(ValueError,'outside the public source'):m.build(src,pathlib.Path(m.__file__).resolve().parents[1]/'data'/'private-leak')
 if __name__=='__main__':unittest.main()

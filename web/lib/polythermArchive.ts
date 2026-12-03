@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
-import {POLYTHERM_SCHEMA,POLYTHERM_ORIGIN,POLYTHERM_PROJECT,projectPolytherm} from './polytherm';
+import {POLYTHERM_SCHEMA,POLYTHERM_ORIGIN,POLYTHERM_PROJECT,projectPolytherm,projectPtDay,originalPtCall} from './polytherm';
 const REPO='hassansab00/Arbdesk4-archive-001';
 const hash=(v:Buffer)=>createHash('sha256').update(v).digest('hex');
 const digest=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
@@ -38,9 +38,12 @@ export async function readPolytherm(query:URLSearchParams,token:string,fetcher:t
   const bytes=await raw(proof.path,4*1024*1024);if(bytes.length!==proof.bytes||hash(bytes)!==proof.sha256)throw Error('PolyTherm committed snapshot bytes differ.');
   const decoded=gunzipSync(bytes,{maxOutputLength:32*1024*1024});if(decoded.length!==proof.uncompressedBytes||hash(decoded)!==proof.payloadSha256)throw Error('PolyTherm decoded snapshot bytes differ.');payload=JSON.parse(decoded.toString());cached={hash:proof.payloadSha256,payload,compressedHash:proof.sha256,bytes:proof.bytes,decodedBytes:proof.uncompressedBytes};
  }
- if(payload.capturedAt!==index.capturedAt||JSON.stringify(Object.keys(payload.days||{}).sort())!==JSON.stringify([...index.dates].sort())||index.latestForecastDate!==[...index.dates].sort().at(-1))throw Error('PolyTherm snapshot/index membership differs.');
- const day=selected||index.latestForecastDate;if(!date(day)||!index.dates.includes(day))throw Error('PolyTherm saved date is unavailable.');
- const expected=expectedPtTarget(now),snapshotAgeHours=(now.getTime()-Date.parse(index.capturedAt))/3600000;
+ const latestOriginal=Object.keys(payload.days||{}).filter(d=>payload.days[d].records?.some(originalPtCall)).sort().at(-1)||null;
+ if(payload.capturedAt!==index.capturedAt||JSON.stringify(Object.keys(payload.days||{}).sort())!==JSON.stringify([...index.dates].sort())||index.latestForecastDate!==latestOriginal)throw Error('PolyTherm snapshot/index membership differs.');
+ const day=selected||index.latestForecastDate||[...index.dates].sort().at(-1);if(!date(day)||!index.dates.includes(day))throw Error('PolyTherm saved date is unavailable.');
+ const expected=expectedPtTarget(now),expectedDay=payload.days?.[expected]?projectPtDay(payload.days[expected]):null;
+ const expectedRows=expectedDay?.rows||[],originalCount=expectedRows.filter(r=>r.id!==null).length,rosterCount=expectedRows.length;
+ const snapshotAgeHours=(now.getTime()-Date.parse(index.capturedAt))/3600000;
  if(snapshotAgeHours<-.1)throw Error('PolyTherm source capture time is in the future.');
- return {...projectPolytherm(payload,day,view),archive:{privateCommit:commit,snapshotSha256:proof.sha256,capturedAt:index.capturedAt,snapshotAgeHours,stale:snapshotAgeHours>26,expectedTarget:expected,latestSavedTarget:index.latestForecastDate,expectedCallMissing:index.latestForecastDate<expected,executionLocation:'existing private PolyTherm daily research runner',modelServingChanged:false}};
+ return {...projectPolytherm(payload,day,view),archive:{privateCommit:commit,snapshotSha256:proof.sha256,capturedAt:index.capturedAt,snapshotAgeHours,stale:snapshotAgeHours>26,expectedTarget:expected,latestSavedTarget:index.latestForecastDate,expectedCallMissing:originalCount===0,expectedCallIncomplete:originalCount<rosterCount||expectedRows.some(r=>!r.primary),expectedOriginalCount:originalCount,expectedRosterCount:rosterCount,executionLocation:'existing private PolyTherm daily research runner',modelServingChanged:false}};
 }

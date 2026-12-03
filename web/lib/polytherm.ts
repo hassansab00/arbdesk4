@@ -96,6 +96,7 @@ export function projectPolytherm(payload:Obj,date:string,view='original'){
   }
  }
  return {...current,dates:Object.keys(payload.days).sort(),capturedAt:payload.capturedAt,scope:payload.scope,
+  accuracyScope:{first:Object.keys(payload.days).sort()[0]||null,last:Object.keys(payload.days).sort().at(-1)||null,dates:Object.keys(payload.days).length,activeDisplayOnly:true},
   accuracy:[...groups.values()].map(a=>({...a,hitRate:a.scored?a.hits/a.scored:null,meanLogLoss:a.logLossN?a.logLossSum/a.logLossN:null,meanBrier:a.brierN?a.brierSum/a.brierN:null}))};
 }
 export type PolythermView=ReturnType<typeof projectPolytherm>;
