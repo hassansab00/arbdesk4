@@ -20,7 +20,7 @@ export function ptLadder(value:unknown):PtBucket[]{
  return value.map(b=>({bucket:b.bucket,probability:b.probability}));
 }
 function mode(ladder:PtBucket[]):string|null{return ladder.length?ladder.reduce((a,b)=>b.probability>a.probability?b:a).bucket:null;}
-export function originalPtCall(r:Obj):boolean{return !r.retrospective&&r.execution?.mode!=='replay'&&r.executionMode!=='replay'&&r.recordType==='forecast'&&(r.checkpoint==='scheduled-'+r.targetDate||(r.targetDate==='2026-11-24'&&r.checkpoint==='session-20261123T213550Z'));}
+export function originalPtCall(r:Obj):boolean{return !r.retrospective&&r.execution?.mode!=='manual'&&r.executionMode!=='manual'&&r.execution?.mode!=='replay'&&r.executionMode!=='replay'&&r.recordType==='forecast'&&(r.checkpoint==='scheduled-'+r.targetDate||(r.targetDate==='2026-11-24'&&r.checkpoint==='session-20261123T213550Z'));}
 function origin(r:Obj):string{if(r.retrospective||r.execution?.mode==='replay'||r.executionMode==='replay')return'replay';return originalPtCall(r)?'scheduled original':r.execution?.mode||r.executionMode||'manual / session';}
 function marketAtCutoff(f:Obj,labels:string[]):string|null{
  const paths=f.stages?.market_history?.data?.pricePaths,cut=Date.parse(f.stages?.combined?.data?.forecastCutoffAt);
@@ -56,11 +56,13 @@ function rowFor(roster:Obj,f:Obj|undefined,records:Obj[],blocked?:string):PtRow{
  const unique=new Set(valid.map(e=>e.stages.settlement.data.settledBucket));let evaluation:Obj|undefined;
  if(unique.size===1)evaluation=valid[0];else if(unique.size>1)warnings.push('Conflicting verified settlement evidence; score held.');
  const settled=evaluation?.stages.settlement.data,scores=evaluation?.stages.learning?.data||{};
+ const published=Date.parse(f.recordedAt),windowStart=Date.parse(sources.observationWindowUTC?.[0]);
+ const late=Number.isFinite(published)&&Number.isFinite(windowStart)?published>=windowStart:null;
  const legs=stages.decision?.data?.legs||[];
  const quoteIdentityVerified=legs.length?legs.every((l:Obj)=>l.bucket===primary&&text(l.tokenId)!==null&&(!v2||number(l.modelSideProbability)!==null&&Math.abs(l.modelSideProbability-(l.side==='YES'?c.probability:1-c.probability))<1e-8)):null;
  if(quoteIdentityVerified===false)warnings.push('Saved quote identities do not match primary bucket/ladder.');
  return {...empty,id:f.id,station:text(sources.station),checkpoint:text(f.checkpoint),modelVersion:text(f.modelVersion),origin:origin(f),primary,raw,weather,pattern,market,
- probability:legacyPoint?null:number(c.probability),issuedAt:text(f.issuedAt),recordedAt:text(f.recordedAt),cutoff:text(c.forecastCutoffAt),late:sources.chronology?String(sources.chronology).includes('late'):null,
+ probability:legacyPoint?null:number(c.probability),issuedAt:text(f.issuedAt),recordedAt:text(f.recordedAt),cutoff:text(c.forecastCutoffAt),late,
  policy:text(c.outputPolicy?.version)||text(c.selectionPolicy?.version)||text(c.primarySource),weights,calibration:number(c.temperatureCalibration),warnings:[...new Set(warnings)],blockers,
  stages:Object.entries(stages).map(([name,s])=>({name,status:(s as Obj).status||'missing'})),ladders,
  settlement:{outcome:unique.size>1?'conflict':settled?.outcome||'pending',bucket:text(settled?.settledBucket),evaluationId:text(evaluation?.id),logLoss:settled?.probabilityScoresAvailable?number(scores.bucketLogLoss):null,brier:settled?.probabilityScoresAvailable?number(scores.bucketBrier):null},
@@ -96,6 +98,7 @@ export function projectPolytherm(payload:Obj,date:string,view='original'){
   }
  }
  return {...current,dates:Object.keys(payload.days).sort(),capturedAt:payload.capturedAt,scope:payload.scope,
+  accuracyScope:{first:Object.keys(payload.days).sort()[0]||null,last:Object.keys(payload.days).sort().at(-1)||null,dates:Object.keys(payload.days).length,activeDisplayOnly:true},
   accuracy:[...groups.values()].map(a=>({...a,hitRate:a.scored?a.hits/a.scored:null,meanLogLoss:a.logLossN?a.logLossSum/a.logLossN:null,meanBrier:a.brierN?a.brierSum/a.brierN:null}))};
 }
 export type PolythermView=ReturnType<typeof projectPolytherm>;

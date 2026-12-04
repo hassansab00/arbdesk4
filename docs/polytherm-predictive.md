@@ -28,3 +28,9 @@ Every row preserves the native listed bucket/range/tail, independent weather mod
 Only exact original-call venue evaluations with receipt/identity proof count in accuracy, separated by model version and test cohort. Conflicting winners are held. No legacy proper scores are invented, and late/unknown timing counts are disclosed. Reading frozen calls is not proof of original raw-checkpoint completeness. Base, weight-fitting and calibration dates are displayed separately.
 
 Checks: `python -m unittest discover -s tests -p test_polytherm_export.py`, `cd web && npm run test:polytherm`, existing route/private-access tests, full typecheck and production build. Real private fixture checks must stay outside the public repository.
+
+## Active-window continuation and missing-call detection
+
+The active UI feed contains up to31 dated reads; this is a display/transfer bound, not a model training-window change. Each advancing snapshot keeps a verified predecessor pointer, and no prior content-addressed file is removed or overwritten. Exact source forecast hashes must remain unchanged on overlapping dates. Older historical accuracy is not silently folded into active-window statistics; the panel labels the actual displayed accuracy dates. A 367th source date can advance normally.
+
+`latestForecastDate` means a date containing original saved forecasts, not just a dated API response. Expected-target warnings inspect that date’s original IDs and primary selections. Empty, run-only, manual-only and incomplete roster responses cannot be reported as a complete current run.
