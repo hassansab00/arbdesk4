@@ -122,6 +122,18 @@ module.exports=async function(db){
  const project=async()=> (await q('select arbdesk_private.original_side_projection($1,$2,null,10) r',[hist,owner]))[0].r;
  let projected=await project();assert.equal(projected.prediction_outcome,'miss');assert.equal(projected.sides.NO.side_outcome,'won');assert.equal(projected.sides.YES.side_outcome,'lost');
  assert.equal(projected.sides.NO.hypothetical_net_pnl,null,'missing historical execution evidence never becomes a zero or imaginary fill');
+ await db.exec('begin');
+ const v2Gamma={...gamma,resolutionStatus:'resolved'};delete v2Gamma.umaResolutionStatus;
+ const v2=(await settle({...proof,gamma:v2Gamma}))[0].r;
+ assert.equal(v2.state,'verified_binary');
+ assert.equal((await settle({...proof,gamma:v2Gamma}))[0].r.duplicate,true);
+ assert.deepEqual(await project(),{...projected,settlement_receipt_id:v2.settlement_id},'v2 preserves every projected field apart from its new evidence receipt ID');
+ const conflict=(await settle({...proof,gamma:{...v2Gamma,umaResolutionStatus:'proposed'}}))[0].r;
+ assert.equal(conflict.state,'pending','conflicting explicit statuses block settlement');
+ const disputed=(await settle({...proof,gamma:{...v2Gamma,resolutionStatus:'disputed'}}))[0].r;
+ assert.equal(disputed.state,'disputed');
+ await assert.rejects(()=>settle({...proof,gamma:v2Gamma,clob:{...clob,tokens:[{token_id:'side-yes',winner:true},{token_id:'side-no',winner:false}]}}),/settlement_venues_disagree/);
+ await db.exec('rollback');
  await settle({...proof,gamma:{...gamma,umaResolutionStatus:'disputed'}});
  projected=await project();assert.equal(projected.prediction_outcome,'unverified');assert.equal(projected.sides.NO.side_outcome,'disputed');
  const restoredProof=(await settle(proof))[0].r;assert.equal(restoredProof.state,'verified_binary');assert.notEqual(restoredProof.settlement_id,settled.settlement_id,'returning to an earlier proof appends a new revision');

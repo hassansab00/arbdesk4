@@ -222,10 +222,13 @@ def _ladder(state, market, city, n=3, winner=1, day="2026-09-29"):
     return bands
 
 
-def test_a_resolved_ladder_is_proven_in_one_venue_request_plus_its_clob_checks(world):
+@pytest.mark.parametrize('protocol', ['v1', 'v2'])
+def test_a_resolved_ladder_is_proven_in_one_venue_request_plus_its_clob_checks(world, protocol):
     bands = _ladder(world, "mA", "nyc")
     for b in bands:
         world["gamma"][b["condition_id"]] = _gamma(b)
+        if protocol == 'v2':
+            world["gamma"][b["condition_id"]]['resolutionStatus'] = world["gamma"][b["condition_id"]].pop('umaResolutionStatus')
         world["clob"][b["condition_id"]] = _clob(b)
     d = cq.run(budget_seconds=30, now=NOW, get=world["get"])
     assert len(world["gamma_calls"]) == 1 and len(world["gamma_calls"][0]) == 3

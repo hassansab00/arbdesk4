@@ -15,6 +15,40 @@ def data():
 def test_final_venue_winner_must_agree_across_both_sources():
     assert verify(*data())=='no'
 
+@pytest.mark.parametrize('legacy', [None, '', 'resolved'])
+def test_v2_finality_preserves_raw_receipt_and_requires_clob_agreement(legacy):
+    band,gamma,clob=data()
+    gamma.pop('umaResolutionStatus')
+    if legacy is not None: gamma['umaResolutionStatus']=legacy
+    gamma['resolutionStatus']='resolved'
+    before=copy.deepcopy(gamma)
+    assert verify(band,gamma,clob)=='no'
+    assert gamma==before
+    clob['tokens'][0]['winner']=True
+    with pytest.raises(ValueError,match='disagree'): verify(band,gamma,clob)
+
+@pytest.mark.parametrize('statuses', [
+    {}, {'resolutionStatus':'active'}, {'resolutionStatus':'inactive'},
+    {'resolutionStatus':'resolved','umaResolutionStatus':'proposed'},
+    {'resolutionStatus':'resolved','umaResolutionStatus':'disputed'},
+    {'resolutionStatus':'active','umaResolutionStatus':'resolved'},
+])
+def test_missing_or_conflicting_protocol_finality_blocks_payout(statuses):
+    band,gamma,clob=data();gamma.pop('umaResolutionStatus');gamma.update(statuses)
+    assert verify(band,gamma,clob) is None
+
+def test_original_side_packet_retains_v2_status_without_inventing_legacy_status(monkeypatch):
+    import original_side_paper as worker
+    import market_rules
+    band,gamma,clob=data();gamma.pop('umaResolutionStatus');gamma['resolutionStatus']='resolved'
+    monkeypatch.setattr(worker,'public_json',lambda url,params:
+        [gamma] if url.endswith('/markets') else clob if 'clob.' in url else {})
+    monkeypatch.setattr(market_rules,'event_rules',lambda event,slug:'original station rules')
+    packet=worker.settlement_packet({'identity':{**band,'event_slug':'original-event'}})
+    assert packet['gamma']['resolutionStatus']=='resolved'
+    assert 'umaResolutionStatus' not in packet['gamma']
+    assert verify(band,packet['gamma'],packet['clob'])=='no'
+
 @pytest.mark.parametrize('change',[{'closed':False},{'umaResolutionStatus':'proposed'}, {'outcomePrices':'["0.5","0.5"]'}])
 def test_provisional_price_or_void_never_becomes_a_binary_payout(change):
     band,gamma,clob=data();gamma.update(change)
