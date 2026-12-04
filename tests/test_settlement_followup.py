@@ -11,6 +11,7 @@ def wire(monkeypatch, pending):
         assert table == "v_outcome_pipeline"
         assert ("state", "in.(confirmed_not_banked,venue_resolved_proof_incomplete)") in params
         assert ("resolution_date", "gte.2026-10-19") in params
+        assert ("resolution_date", "lte.2026-10-22") in params
         return pending
     monkeypatch.setattr(followup, "rest_all", read)
     monkeypatch.setattr(followup, "log_run", lambda *args: logs.append(args))
@@ -33,7 +34,7 @@ def test_confirmed_ladder_uses_existing_bank_then_requests_refresh(monkeypatch):
     detail = followup.main(dt.date(2026, 10, 22))
     assert [c[0] for c in calls] == ["bank", "rpc"]
     assert vars(calls[0][1]) == {"days": 3, "proof_days": 3, "force": False}
-    assert calls[1][1][0] == "request_page_cache_refresh"
+    assert calls[1][1][0] == "request_settlement_cache_refresh"
     assert detail["refresh_requested"] and detail["refresh_status"] == "queued"
     assert logs[-1][1] == "ok"  # receipt remains explicitly queued
 

@@ -9,10 +9,53 @@ to the markets' own dates (it read all 22,022 rows every run), the observed
 maxima read only when a ladder is bankable, and its own log row.
 """
 import argparse
+import datetime as dt
+
+import pytest
 
 import databank
 
 MARKET = "30000000-0000-0000-0000-000000000001"
+
+
+@pytest.mark.parametrize('day,zone,at,expected', [
+    ('2026-12-04','Asia/Shanghai','2026-12-04T16:00:00+00:00',3),
+    ('2026-12-04','Asia/Shanghai','2026-12-04T15:59:59+00:00',0),
+    ('2026-12-04','Pacific/Auckland','2026-12-04T11:00:00+00:00',3),
+    ('2026-12-04','America/New_York','2026-12-04T17:00:00+00:00',0),
+    ('2026-12-03','America/Los_Angeles','2026-12-04T07:59:59+00:00',0),
+    ('2026-12-03','America/Los_Angeles','2026-12-04T08:00:00+00:00',3),
+    ('2026-12-04',None,'2026-12-04T17:00:00+00:00',0),
+    ('2026-12-04','invalid-zone','2026-12-04T17:00:00+00:00',0),
+    ('2026-03-08','America/New_York','2026-03-09T03:59:59+00:00',0),
+    ('2026-03-08','America/New_York','2026-03-09T04:00:00+00:00',3),
+])
+def test_band_bank_uses_the_city_day_end_even_when_utc_date_is_unchanged(monkeypatch,day,zone,at,expected):
+    bands,res=_ladder()
+    calls=_wire(monkeypatch,bands,res)
+    original=databank.rest_all
+    def read(table,params,**kwargs):
+        if table=='cities':return [{'city_key':'nyc','timezone':zone}]
+        if table=='markets':
+            assert ('resolution_date','lt.'+(dt.datetime.fromisoformat(at).date()+dt.timedelta(days=1)).isoformat()) in params
+            return [{'market_id':MARKET,'city_key':'nyc','resolution_date':day}]
+        return original(table,params,**kwargs)
+    monkeypatch.setattr(databank,'rest_all',read)
+    rows=databank.bank_bands({},3,True,now=dt.datetime.fromisoformat(at))
+    assert len(rows)==expected  # force cannot bypass the local clock
+    if expected:assert sum(r['settled_yes'] for r in rows)==1
+
+
+def test_current_utc_day_still_requires_a_complete_venue_ladder(monkeypatch):
+    bands,res=_ladder();res[-1]['resolution_state']='unverified'
+    _wire(monkeypatch,bands,res)
+    original=databank.rest_all
+    def read(table,params,**kwargs):
+        if table=='cities':return [{'city_key':'nyc','timezone':'Asia/Shanghai'}]
+        if table=='markets':return [{'market_id':MARKET,'city_key':'nyc','resolution_date':'2026-12-04'}]
+        return original(table,params,**kwargs)
+    monkeypatch.setattr(databank,'rest_all',read)
+    assert databank.bank_bands({},3,False,now=dt.datetime(2026,12,4,17,tzinfo=dt.timezone.utc))==[]
 
 
 def _ladder(n=3, winner=1, market=MARKET):
