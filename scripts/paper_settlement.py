@@ -17,10 +17,22 @@ def array(value):
     return parsed
 
 
+def gamma_resolved(gamma):
+    """Accept either venue protocol; conflicting explicit statuses fail closed.
+
+    Keep the raw receipt unchanged. Finality alone never establishes payout:
+    verify still requires exact token identities and the independent CLOB winner.
+    """
+    statuses = [gamma.get(k) for k in ('umaResolutionStatus', 'resolutionStatus')
+                if gamma.get(k) not in (None, '')]
+    return gamma.get('closed') is True and bool(statuses) and all(
+        status == 'resolved' for status in statuses)
+
+
 def verify(band,gamma,clob):
     if gamma.get('conditionId')!=band['condition_id'] or clob.get('condition_id')!=band['condition_id']:
         raise ValueError('Resolution condition identity mismatch')
-    if gamma.get('closed') is not True or gamma.get('umaResolutionStatus')!='resolved' or clob.get('closed') is not True or clob.get('accepting_orders') is not False:
+    if not gamma_resolved(gamma) or clob.get('closed') is not True or clob.get('accepting_orders') is not False:
         return None
     tokens,labels,prices=array(gamma['clobTokenIds']),array(gamma['outcomes']),array(gamma['outcomePrices'])
     if not len(tokens)==len(labels)==len(prices)==2:
@@ -307,7 +319,7 @@ def cycle(budget_seconds=60, days_back=180, max_new_evidence=100, holdings_only=
             if not gamma:
                 skip('venue_has_no_record',band)  # past Polymarket's retention
                 continue
-            if gamma.get('closed') is not True or gamma.get('umaResolutionStatus')!='resolved':
+            if not gamma_resolved(gamma):
                 skip('not_resolved_yet',band)
                 continue
             clob_url='https://clob.polymarket.com/markets/'+band['condition_id']
