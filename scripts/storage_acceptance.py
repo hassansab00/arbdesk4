@@ -30,6 +30,7 @@ def assess(receipt):
 
 
 LARGEST = 15
+BREAKDOWN_TIMEOUT_S = 20   # the step has 120 s; the receipt's RPC and log take at most 45
 
 
 def largest(rows, limit=LARGEST):
@@ -51,8 +52,19 @@ def largest(rows, limit=LARGEST):
     return out[:limit]
 
 
+def read_breakdown():
+    """One bounded GET of v_storage_report: no retries, no 90-second read."""
+    import common
+    response = common._get(f"{common._cfg()['url']}/rest/v1/v_storage_report",
+                           headers=common._headers(), timeout=BREAKDOWN_TIMEOUT_S,
+                           params={'select': 'table_name,total_bytes,approx_rows',
+                                   'order': 'total_bytes.desc', 'limit': str(LARGEST)})
+    response.raise_for_status()
+    return response.json()
+
+
 def main():
-    from common import rpc, rest, log_run
+    from common import rpc, log_run
     try:
         report = assess(rpc('storage_pressure', timeout=15))
     except Exception as exc:
@@ -60,13 +72,12 @@ def main():
                 {'error': f'{type(exc).__name__}: {exc}'[:300], 'capacity_ok': None})
         raise
     log_run('storage_acceptance', 'ok' if report['capacity_ok'] else 'attention', 0, dict(report))
-    # Where the size is, printed after the verdict is logged. Best effort and one
-    # try (the step has two minutes): an unreadable breakdown never changes or
-    # delays the capacity receipt, and it is said rather than left out silently.
+    # Where the size is, printed after the verdict is logged. Best effort, one
+    # request bounded to BREAKDOWN_TIMEOUT_S (the step has two minutes): an
+    # unreadable breakdown never changes or outlasts the capacity receipt, and
+    # it is said rather than left out silently.
     try:
-        report['largest_tables'] = largest(rest('v_storage_report', {
-            'select': 'table_name,total_bytes,approx_rows',
-            'order': 'total_bytes.desc', 'limit': str(LARGEST)}, tries=1))
+        report['largest_tables'] = largest(read_breakdown())
     except Exception as exc:
         report['largest_tables'] = None
         report['largest_tables_error'] = f'{type(exc).__name__}: {exc}'[:200]
