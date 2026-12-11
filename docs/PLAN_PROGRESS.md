@@ -3,6 +3,38 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## Live retirement through the private archive — 11 Dec
+
+Hassan chose the Supabase free plan (11 Dec: "Free plan"). Measured from the
+workflow file's history: the legacy `archive` job, the only path that deleted
+archived rows, has been `if: false` since 30 Nov (commit 2779792), so no live
+table has been pruned since; the private archive's committed pending record
+also holds exports of 17 Nov whose prunes never ran. The nightly storage check
+read 1,299.6 MiB on 2 Dec and 2,087.6 MiB on 11 Dec against the 425 MiB target.
+
+`scripts/private_retirement.py` restores the two-phase archive against the
+private repository, in a new `private_retirement` job after private
+preservation. Every night it counts, by dry-run prune, what each dataset's
+cutoff would take, and names every job that reads archived history without
+the private mount; it exports, commits and deletes nothing. It retires only
+when the repository variable `AD4_PRIVATE_RETIREMENT` is `on` (Hassan's
+decision; not set by this PR), and then only datasets whose every reader job
+prepares a private mount listing that dataset in `--with-history`. The mount
+is sparse (tick.yml lists only `forecasts`) and can check out 7 of the 19
+archive datasets (`private_capture_prepare.HISTORY`); the other 12 cannot
+retire until it can. Then each eligible dataset is exported into a fresh private clone, committed with its receipts,
+read back from the pushed commit through `private_archive_read.verify_file`,
+and only then pruned with the exact count. `is_committed` fetches the private
+remote with the archive token in a header.
+
+Open, in order: mount the private archive, with every dataset, in the reader
+jobs the count names (twelve name `observations` at this PR); let the mount
+check out the other 12 datasets; tables no archive dataset covers (for example
+`book_snapshots_full`) need their own guarded prunes, sized from the nightly
+largest-tables list (#561); a prune frees pages but does not shrink files, so
+getting under the limit needs a table rewrite, with Hassan's yes; then three
+nights under 425 MiB before the plan can be downgraded.
+
 ## Private historical worker storage — 2 Dec
 
 PR #541 mounts complete required legacy datasets from one verified private

@@ -94,6 +94,44 @@ jobs:
         run: |
           export AD4_PRIVATE_MODEL_COMMIT="$(git -C "$AD4_PRIVATE_MODEL_ROOT" rev-parse HEAD)"
           python scripts/private_model_runner.py scripts/predictive_validation.py --score-only
+  private_retirement:
+    # LIVE ROWS LEAVE ONLY AFTER THE PRIVATE ARCHIVE HOLDS THEM (11 Dec; Hassan
+    # chose the Supabase free plan). Every night this counts what each
+    # dataset's cutoff would take, by dry-run prune, and names every reader
+    # job that still lacks the private mount. It deletes only when the
+    # repository variable AD4_PRIVATE_RETIREMENT is `on`, which is Hassan's
+    # decision, and scripts/private_retirement.py even then retires only the
+    # datasets every reader job's private mount lists. See that file for the
+    # order of the two phases.
+    needs: private_preservation
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      AD4_PRIVATE_RETIREMENT: ${{ vars.AD4_PRIVATE_RETIREMENT }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.runtime.txt "pyyaml>=6.0"
+      - name: Count what tonight's cutoffs would retire
+        timeout-minutes: 5
+        run: PYTHONPATH=scripts python scripts/private_retirement.py plan
+      - name: Retire verified private copies
+        if: ${{ vars.AD4_PRIVATE_RETIREMENT == 'on' }}
+        env:
+          AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+        run: PYTHONPATH=scripts python scripts/private_retirement.py retire --private-root "$RUNNER_TEMP/ad4-retirement"
   archive:
     # Preservation-only migration: keep legacy implementation for reference,
     # but never run public exports or live retirement under this workflow.
