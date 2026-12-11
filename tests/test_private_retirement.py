@@ -257,6 +257,9 @@ def staged_retire(monkeypatch, tmp_path):
     monkeypatch.setattr(pr, "_changed", lambda root, git: ["data/archive/x.csv.gz"])
     monkeypatch.setattr(pr, "_publish", lambda *a: events.append(("publish",)) or "beef")
     monkeypatch.setattr(ao, "prune_one", lambda spec, name, args: events.append(("prune", name)) or 0)
+    import private_archive_read as reader
+    monkeypatch.setattr(reader, "verify_file",
+                        lambda path, root=None, commit=None: events.append(("verify", commit)))
     # retire() sets these for the exporter it calls; registering them first
     # makes the fixture's teardown take them back out of os.environ.
     for key in ("AD4_PRIVATE_ARCHIVE_ROOT", "AD4_PRIVATE_ARCHIVE_BRANCH"):
@@ -270,11 +273,36 @@ def test_retire_publishes_before_any_prune_and_skips_failed_exports(staged_retir
     pending["observations"] = {"file": "stale-from-november"}
     report = pr.retire(root, "token", ["books", "forecasts", "observations", "trades"])
     assert events == [("export", "books"), ("export", "forecasts"), ("export", "observations"),
-                      ("publish",), ("prune", "books"), ("prune", "forecasts")]
+                      ("publish",), ("verify", "beef"), ("prune", "books"),
+                      ("verify", "beef"), ("prune", "forecasts")]
     assert report["remote_commit"] == "beef" and report["ok"] is False
     assert report["datasets"]["observations"] == {"export_rc": 1}
     # trades has no private reader mount, so it is neither exported nor pruned.
     assert report["datasets"]["trades"]["refused"].startswith("the private mount cannot")
+
+
+def test_a_requeued_export_is_verified_and_pruned_with_nothing_new_to_publish(
+        staged_retire, monkeypatch):
+    """A run that pushed its file but never pruned is finished by the next run."""
+    events, pending, root = staged_retire
+    monkeypatch.setattr(pr, "_changed", lambda root, git: [])
+    report = pr.retire(root, "token", ["books"])
+    assert events == [("export", "books"), ("verify", "c0ffee"), ("prune", "books")]
+    assert report["remote_commit"] == "c0ffee" and report["ok"] is True
+
+
+def test_a_queued_file_that_fails_verification_is_not_pruned(staged_retire, monkeypatch):
+    events, _, root = staged_retire
+    import private_archive_read as reader
+
+    def refuse(path, root=None, commit=None):
+        raise ValueError("not in the receipt")
+
+    monkeypatch.setattr(reader, "verify_file", refuse)
+    report = pr.retire(root, "token", ["books"])
+    assert not [e for e in events if e[0] == "prune"]
+    assert report["ok"] is False
+    assert report["datasets"]["books"]["error"] == "unverified: ValueError"
 
 
 def test_no_prune_runs_when_publishing_fails(staged_retire, monkeypatch):

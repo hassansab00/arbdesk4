@@ -325,15 +325,29 @@ def retire(root, token, names, *, now=None):
         return private.git(r, *a, env=env)
 
     paths = _changed(root, git)
-    if not paths:
-        return {"ok": all(report[n]["export_rc"] == 0 for n in names),
-                "remote_commit": None, "datasets": report}
-    remote = _publish(root, token, destination, paths,
-                      "Archive rows before live retirement")
+    if paths:
+        remote = _publish(root, token, destination, paths,
+                          "Archive rows before live retirement")
+    else:
+        # Nothing new to publish. A dataset can still be queued: when an
+        # earlier run pushed its file and stopped before the prune,
+        # finish_stranded_export re-queues that committed file. HEAD equals
+        # the remote branch (checked above), so it is the commit to verify at.
+        remote = private.git(root, "rev-parse", "HEAD")
 
+    import private_archive_read as reader
+    reader._inventory.cache_clear()
     pending = ao.load_pending()
     for name in names:
         if report[name]["export_rc"] != 0 or name not in pending:
+            continue
+        # Every queued file, new or re-queued, passes the readers' own check
+        # at the pushed commit before a row leaves the database. A file the
+        # private receipt does not list is not pruned.
+        try:
+            reader.verify_file(root / pending[name]["file"], root=root, commit=remote)
+        except Exception as exc:                       # noqa: BLE001 - one dataset each
+            report[name].update(prune_rc=1, error=f"unverified: {type(exc).__name__}")
             continue
         try:
             report[name]["prune_rc"] = ao.prune_one(ao.TABLES[name], name, args)
