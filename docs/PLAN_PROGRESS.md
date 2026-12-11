@@ -2120,3 +2120,16 @@ match the committed catalog's original SHA-256 and row count. It retains the
 current files and original catalog and writes recovery references privately.
 The cold-archive writer shares the immutable publication guard: a conflicting
 payload cannot replace an existing archive file or proceed to retirement.
+
+### Served call against the price at the same instant (11 Dec 2026)
+
+`tools/wxpredict/market_information.py` replays saved first calls per
+checkpoint and asks whether the call adds anything to the book's mid at the
+same instant: for each date it fits, on earlier dates only, a tempered call
+(p^t), a tempered price (q^a) and a fusion (q^a p^b), then scores that date,
+with a bootstrap interval over dates. It separates "the spread is off" from
+"the call knows nothing the price did not", which decides whether a
+calibration change can help a checkpoint at all. It reads only the private
+mirror (`--root`) and refuses to write inside this repository; its figures are
+derived from private calls and quotes, so they stay in the private archive.
+Report only: no setting, model, schedule or row changes.
