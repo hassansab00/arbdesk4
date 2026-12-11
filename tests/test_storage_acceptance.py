@@ -1,3 +1,5 @@
+import json
+
 import pytest
 import storage_acceptance as storage
 
@@ -27,10 +29,52 @@ def test_pressure_is_recorded_without_blocking_the_archive(monkeypatch, capsys):
     import common
     calls = []
     monkeypatch.setattr(common, 'rpc', lambda *a, **k: receipt(610.4))
+    monkeypatch.setattr(common, 'rest', lambda *a, **k: [])
     monkeypatch.setattr(common, 'log_run', lambda *args: calls.append(args))
     assert storage.main() == 0
     assert calls[0][0:2] == ('storage_acceptance', 'attention')
     assert '::warning::' in capsys.readouterr().out
+
+
+def test_the_receipt_says_where_the_size_is(monkeypatch, capsys):
+    import common
+    calls, asked = [], []
+    rows = [{'table_name': 'small', 'total_bytes': 1048576, 'approx_rows': 10},
+            {'table_name': 'trades_observed', 'total_bytes': 600 * 1048576, 'approx_rows': 900000}]
+    monkeypatch.setattr(common, 'rpc', lambda *a, **k: receipt(610.4))
+    monkeypatch.setattr(common, 'rest', lambda *a, **k: asked.append(a) or rows)
+    monkeypatch.setattr(common, 'log_run', lambda *args: calls.append(args))
+    assert storage.main() == 0
+    assert asked[0][0] == 'v_storage_report'
+    assert 'largest_tables' not in calls[0][3]      # the logged verdict is unchanged
+    printed = json.loads(capsys.readouterr().out.splitlines()[0])
+    top = printed['largest_tables']
+    assert [r['table'] for r in top] == ['trades_observed', 'small']
+    assert top[0] == {'table': 'trades_observed', 'mib': 600.0, 'approx_rows': 900000}
+
+
+def test_an_unreadable_breakdown_never_changes_the_capacity_verdict(monkeypatch, capsys):
+    import common
+    calls = []
+    def fail(*a, **k):
+        raise TimeoutError('unavailable')
+    monkeypatch.setattr(common, 'rpc', lambda *a, **k: receipt(400))
+    monkeypatch.setattr(common, 'rest', fail)
+    monkeypatch.setattr(common, 'log_run', lambda *args: calls.append(args))
+    assert storage.main() == 0
+    assert calls[0][1] == 'ok' and calls[0][3]['capacity_ok'] is True
+    printed = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert printed['largest_tables'] is None and 'TimeoutError' in printed['largest_tables_error']
+
+
+@pytest.mark.parametrize('row', [{'table_name': 'x', 'total_bytes': None},
+                                 {'table_name': 'x', 'total_bytes': True},
+                                 {'table_name': 'x', 'total_bytes': float('nan')},
+                                 {'table_name': None, 'total_bytes': 1},
+                                 {'table_name': 'x', 'total_bytes': -1}])
+def test_a_size_that_is_not_a_measurement_is_not_shown_as_one(row):
+    with pytest.raises(ValueError):
+        storage.largest([row])
 
 
 def test_unreadable_capacity_is_an_error_not_a_success(monkeypatch):
