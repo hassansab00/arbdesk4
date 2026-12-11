@@ -86,7 +86,7 @@ MIN_LEFT = 5
 QUANTILES = (10, 25, 50, 75, 90)
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-FILE = os.path.join(ROOT, "data", "training", "ensembles", "ensemble_daily.csv.gz")
+FILE = os.path.join(os.environ.get('AD4_PRIVATE_TRAINING_ROOT') or ROOT, "data", "training", "ensembles", "ensemble_daily.csv.gz")
 HEADER = ["city_key", "model", "run_init", "run_available", "local_date", "window", "n_members",
           "mean_c", "sd_c"] + [f"p{q}_c" for q in QUANTILES] + ["fetched_at"]
 KEY = 6                     # city_key, model, run_init, run_available, local_date, window
@@ -203,7 +203,12 @@ def least_recorded_first(cities, rows):
     return sorted(cities, key=lambda c: min(newest.get((c["city_key"], m), "") for m in MODELS))
 
 
-def read_rows(path=FILE):
+def read_rows(path=None):
+    path = FILE if path is None else path
+    private = os.environ.get('AD4_PRIVATE_TRAINING_ROOT')
+    if private:
+        from private_archive_read import verify_file
+        verify_file(path, root=private, commit=os.environ.get('AD4_PRIVATE_TRAINING_COMMIT', ''))
     if not os.path.exists(path):
         return []
     with gzip.open(path, "rt", newline="") as f:
@@ -225,7 +230,10 @@ def merge(existing, new):
     return out
 
 
-def write_rows(rows, path=FILE):
+def write_rows(rows, path=None):
+    if os.environ.get('AD4_PRIVATE_TRAINING_ROOT'):
+        raise ValueError('A pinned private training reader cannot write its snapshot')
+    path = FILE if path is None else path
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with gzip.open(tmp, "wt", newline="") as f:

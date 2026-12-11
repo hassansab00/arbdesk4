@@ -73,16 +73,16 @@ def _inventory(root_text, commit):
 _verified = {}
 
 
-def verify_file(path):
+def verify_file(path, *, root=None, commit=None):
     """Verify bytes before the existing parser reads a private file."""
-    configured = os.environ.get("AD4_PRIVATE_ARCHIVE_READ_ROOT")
+    configured = root if root is not None else os.environ.get("AD4_PRIVATE_ARCHIVE_READ_ROOT")
     if not configured:
         return
     root, path = Path(configured).resolve(), Path(path)
     if path.is_symlink() or not path.resolve().is_relative_to(root):
         raise PrivateArchiveUnavailable("Private reads cannot fall back to another archive root")
     relative = path.resolve().relative_to(root).as_posix()
-    inventory = _inventory(str(root), os.environ.get("AD4_PRIVATE_ARCHIVE_READ_COMMIT", ""))
+    inventory = _inventory(str(root), commit if commit is not None else os.environ.get("AD4_PRIVATE_ARCHIVE_READ_COMMIT", ""))
     expected = inventory.get(relative)
     if expected is None:
         raise PrivateArchiveUnavailable("Private file has no committed verification receipt")

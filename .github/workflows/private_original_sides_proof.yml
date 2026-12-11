@@ -1,0 +1,81 @@
+name: Private original-side recovery proof
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ops/private-original-sides-proof-20261201']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-original-sides-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    env:
+      PYTHONPATH: scripts
+      AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tools
+            supabase/migrations
+            tests/database
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: pip install -r requirements.runtime.txt
+      - run: npm ci --prefix tests/database --ignore-scripts
+      - name: Preserve and independently restore original-side evidence privately
+        run: python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-original-sides" --tables original_side_evidence
+      - name: Repeat preservation and restore without database or writer credentials
+        run: |
+          python - <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+          import private_archive_incremental as writer
+          import private_original_sides as sides
+          root=Path(os.environ['RUNNER_TEMP'])/'ad4-original-sides'
+          prior=sides.read(root,writer.private.git(root,'rev-parse','HEAD'))
+          first=json.loads(json.loads(prior['payload'])['manifest']['payload'])
+          result=writer.incremental(root,[sides.DATASET],os.environ['AD4_PRIVATE_ARCHIVE_TOKEN'])
+          assert result['ok'] and result['live_retirement_allowed'] is False
+          commit=result['remote_commit']
+          current=sides.read(root,commit)
+          last=json.loads(json.loads(current['payload'])['manifest']['payload'])
+          immutable=lambda m:{e['table']:e['immutable_ids'] for e in m['entities'] if e['table'] not in sides.MUTABLE}
+          unchanged=immutable(first)==immutable(last)
+          downloaded=result['tables'][sides.DATASET]['rows_exported']
+          if unchanged:assert downloaded==0
+          env=dict(os.environ,AD4_COLD_ROOT=str(root),AD4_COLD_COMMIT=commit)
+          for key in list(env):
+              if key.startswith(('SUPABASE_','GITHUB_','AD4_PRIVATE_ARCHIVE_')):env.pop(key,None)
+          child='''
+          import json,os,tempfile
+          from pathlib import Path
+          import private_original_sides as sides
+          document=sides.read(Path(os.environ['AD4_COLD_ROOT']),os.environ['AD4_COLD_COMMIT'])
+          with tempfile.TemporaryDirectory() as work:
+              result=sides.verify_restore(document,Path(work)/'restored.json')
+          assert result['verified'] and result['tables']==19
+          print(json.dumps(dict(cold_reader_verified=True,tables=result['tables'],rows=result['rows'])))
+          '''
+          import textwrap
+          subprocess.run([sys.executable,'-c',textwrap.dedent(child)],env=env,check=True,timeout=360)
+          print(json.dumps(dict(ok=True,immutable_membership_unchanged=unchanged,
+              repeat_payload_rows=downloaded,live_retirement_allowed=False)))
+          PY

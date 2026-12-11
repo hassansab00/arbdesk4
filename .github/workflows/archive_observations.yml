@@ -1,36 +1,9 @@
 name: Archive Observations
 run-name: ${{ inputs.clock_dispatch_id && format('AD4 clock {0}', inputs.clock_dispatch_id) || github.workflow }}
 
-# Moves cold rows out of Postgres into a GitHub Release, then prunes them.
-# Three tables: trades_observed, weather_observations, weather_forecasts.
-# The same data as gzipped CSV is roughly fifty times smaller. That is the
-# whole difference between staying inside a free tier and paying for one.
-#
-# It refuses to prune unless the upload verifies by reading back the same row
-# count, and each prune_* function independently refuses unless the summary
-# that survives the delete already covers the range. Both guards have to pass.
-#
-#
-# THE SCHEDULED RUN COMMITS. IT DID NOT, AND THAT MADE THE WHOLE JOB A NO-OP.
-#
-# The flag used to be written `${{ github.event.inputs.commit == 'true' &&
-# '--commit' || '' }}`. On a `schedule` event github.event.inputs is null, so
-# that expression is empty every time and the monthly run was a permanent dry
-# run - it would print what it WOULD delete, delete nothing, and exit green.
-# Nobody would ever have seen it fail, because it never failed; it just never
-# did anything. (It had also never actually fired: all nine runs in its
-# history were workflow_dispatch, every one of them clicked by hand.)
-#
-# So the default is inverted. A cron fire commits. A manual run commits unless
-# the box is UNticked, which is the dry run you want when checking a change.
-# The prune is already bound to a verified row count on both sides, so an
-# automatic commit cannot delete more than was archived.
-#
-# WEEKLY, NOT MONTHLY. Monthly was for a database with room. This one runs at
-# 436 MB of 500 with research_captures adding ~15 MB a day, and a month is
-# long enough to cross the ceiling twice over. Each run rewrites one release
-# asset per table, so the cost of running it more often is a few megabytes of
-# release storage.
+# The existing clock now preserves privately. No public exports or live-row
+# retirement run. Each training producer publishes a verified private commit
+# before the next stage, with the legacy implementation disabled below.
 on:
   # NO GITHUB CRON (25 Sep): n8n's "AD4 P6.1 - Clock" dispatches this at 02:36 UTC daily, with inputs commit=true and table=all.
   # GitHub's cron started nothing on this repo from 20:04Z on 24 Sep for 12 h;
@@ -66,13 +39,114 @@ on:
         description: 'Retire verified live copies after export and push (false = export and push only)'
         type: boolean
         required: false
-        default: true
+        default: false
 
 permissions:
-  contents: write                # release assets
+  contents: read
 
 jobs:
+  private_preservation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    env:
+      AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tools
+            supabase/migrations
+            tests/database
+            data/models/wxrd
+            data/training
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.wxpredict.txt
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: npm ci --prefix tests/database --ignore-scripts
+      - name: Measure database headroom independently of preservation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: PYTHONPATH=scripts python scripts/storage_acceptance.py
+      - name: Export and verify private mirror without retirement
+        run: PYTHONPATH=scripts python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-incremental" --tables all --restore-verdicts --full-legacy-recovery
+      - name: Preserve nightly training and learning outputs privately
+        if: ${{ !cancelled() && github.event.inputs.archive_only != 'true' }}
+        run: PYTHONPATH=scripts:tools python scripts/private_training.py --private-root "$RUNNER_TEMP/ad4-incremental"
+      # The scoring below reads archived forecasts through weather_history.
+      # It reads them from this verified mount or refuses: the step points the
+      # reader at the mount and takes its commit from it, so a mount that was
+      # not prepared fails the step instead of falling back to the public
+      # checkout (scripts/private_retirement.py names what each job reads).
+      - name: Prepare verified private history for scoring
+        if: ${{ !cancelled() && github.event.inputs.archive_only != 'true' }}
+        timeout-minutes: 3
+        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$RUNNER_TEMP/ad4-history-reader" --history-only --with-history forecasts,forecast_models
+      - name: Score original city predictions with the private candidate registry
+        if: ${{ !cancelled() && github.event.inputs.archive_only != 'true' }}
+        timeout-minutes: 4
+        env:
+          PYTHONPATH: scripts:tools
+          AD4_PRIVATE_MODEL_ROOT: ${{ runner.temp }}/ad4-incremental
+          AD4_PRIVATE_ARCHIVE_READ_ROOT: ${{ runner.temp }}/ad4-history-reader
+        run: |
+          export AD4_PRIVATE_MODEL_COMMIT="$(git -C "$AD4_PRIVATE_MODEL_ROOT" rev-parse HEAD)"
+          export AD4_PRIVATE_ARCHIVE_READ_COMMIT="$(git -C "$AD4_PRIVATE_ARCHIVE_READ_ROOT" rev-parse HEAD)"
+          python scripts/private_model_runner.py scripts/predictive_validation.py --score-only
+  private_retirement:
+    # LIVE ROWS LEAVE ONLY AFTER THE PRIVATE ARCHIVE HOLDS THEM (11 Dec; Hassan
+    # chose the Supabase free plan). Every night this counts what each
+    # dataset's cutoff would take, by dry-run prune, and names every reader
+    # job that still lacks the private mount. It deletes only when the
+    # repository variable AD4_PRIVATE_RETIREMENT is `on`, which is Hassan's
+    # decision, and scripts/private_retirement.py even then retires only the
+    # datasets every reader job's private mount lists. See that file for the
+    # order of the two phases.
+    needs: private_preservation
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      AD4_PRIVATE_RETIREMENT: ${{ vars.AD4_PRIVATE_RETIREMENT }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.runtime.txt "pyyaml>=6.0"
+      - name: Count what tonight's cutoffs would retire
+        timeout-minutes: 5
+        run: PYTHONPATH=scripts python scripts/private_retirement.py plan
+      - name: Retire verified private copies
+        if: ${{ vars.AD4_PRIVATE_RETIREMENT == 'on' }}
+        env:
+          AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+        run: PYTHONPATH=scripts python scripts/private_retirement.py retire --private-root "$RUNNER_TEMP/ad4-retirement"
   archive:
+    # Preservation-only migration: keep legacy implementation for reference,
+    # but never run public exports or live retirement under this workflow.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

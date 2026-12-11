@@ -229,13 +229,6 @@ export const FILLED_BY: Record<string, Filler[]> = {
   "derived_city_day_features": [
     {
       "cadence": "daily",
-      "file": "archive_observations.yml",
-      "how": "scripts/archive_observations.py",
-      "kind": "action",
-      "name": "Archive Observations"
-    },
-    {
-      "cadence": "daily",
       "file": "pipeline_daily.yml",
       "how": "scripts/capacity.py",
       "kind": "action",
@@ -293,16 +286,16 @@ export const FILLED_BY: Record<string, Filler[]> = {
       "how": "scripts/predictive_validation.py",
       "kind": "action",
       "name": "Intraday Pipeline (model, probabilities, edges)"
+    },
+    {
+      "cadence": "only when you run it",
+      "file": "private_candidate_proof.yml",
+      "how": "scripts/predictive_validation.py",
+      "kind": "action",
+      "name": "Private candidate storage proof"
     }
   ],
   "derived_climb_profile": [
-    {
-      "cadence": "daily",
-      "file": "archive_observations.yml",
-      "how": "scripts/archive_observations.py",
-      "kind": "action",
-      "name": "Archive Observations"
-    },
     {
       "cadence": "daily",
       "file": "pipeline_daily.yml",
@@ -409,13 +402,6 @@ export const FILLED_BY: Record<string, Filler[]> = {
   "derived_mos_coefficients": [
     {
       "cadence": "daily",
-      "file": "archive_observations.yml",
-      "how": "scripts/station_mos.py",
-      "kind": "action",
-      "name": "Archive Observations"
-    },
-    {
-      "cadence": "daily",
       "file": "pipeline_daily.yml",
       "how": "scripts/station_mos.py",
       "kind": "action",
@@ -430,13 +416,6 @@ export const FILLED_BY: Record<string, Filler[]> = {
     }
   ],
   "derived_mos_forecast": [
-    {
-      "cadence": "daily",
-      "file": "archive_observations.yml",
-      "how": "scripts/station_mos.py",
-      "kind": "action",
-      "name": "Archive Observations"
-    },
     {
       "cadence": "daily",
       "file": "pipeline_daily.yml",
@@ -459,6 +438,13 @@ export const FILLED_BY: Record<string, Filler[]> = {
       "how": "scripts/station_correction.py",
       "kind": "action",
       "name": "Daily Pipeline (forecasts, settlement, skill, databank, derived)"
+    },
+    {
+      "cadence": "manual (opt-in)",
+      "file": "pipeline_intraday.yml",
+      "how": "scripts/station_correction.py",
+      "kind": "action",
+      "name": "Intraday Pipeline (model, probabilities, edges)"
     }
   ],
   "derived_station_width": [
@@ -468,6 +454,13 @@ export const FILLED_BY: Record<string, Filler[]> = {
       "how": "scripts/station_correction.py",
       "kind": "action",
       "name": "Daily Pipeline (forecasts, settlement, skill, databank, derived)"
+    },
+    {
+      "cadence": "manual (opt-in)",
+      "file": "pipeline_intraday.yml",
+      "how": "scripts/station_correction.py",
+      "kind": "action",
+      "name": "Intraday Pipeline (model, probabilities, edges)"
     }
   ],
   "derived_trajectory": [
@@ -507,24 +500,17 @@ export const FILLED_BY: Record<string, Filler[]> = {
   "derived_wx_city_calibration": [
     {
       "cadence": "daily",
-      "file": "archive_observations.yml",
-      "how": "scripts/predictive_validation.py",
-      "kind": "action",
-      "name": "Archive Observations"
-    },
-    {
-      "cadence": "daily",
       "file": "pipeline_daily.yml",
       "how": "scripts/predictive_validation.py",
       "kind": "action",
       "name": "Daily Pipeline (forecasts, settlement, skill, databank, derived)"
     },
     {
-      "cadence": "several times a day",
-      "file": "pipeline_intraday.yml",
+      "cadence": "only when you run it",
+      "file": "private_candidate_proof.yml",
       "how": "scripts/predictive_validation.py",
       "kind": "action",
-      "name": "Intraday Pipeline (model, probabilities, edges)"
+      "name": "Private candidate storage proof"
     }
   ],
   "edges": [
@@ -635,13 +621,6 @@ export const FILLED_BY: Record<string, Filler[]> = {
     }
   ],
   "live_weather": [
-    {
-      "cadence": "never - turned off (wave A.6)",
-      "file": "live_weather.yml",
-      "how": "scripts/live_weather.py",
-      "kind": "action",
-      "name": "Live Weather Monitor"
-    },
     {
       "cadence": "hourly",
       "file": "tick.yml",
@@ -826,15 +805,6 @@ export const FILLED_BY: Record<string, Filler[]> = {
       "name": "Intraday Pipeline (model, probabilities, edges)"
     }
   ],
-  "resolution_verdicts": [
-    {
-      "cadence": "daily",
-      "file": "archive_observations.yml",
-      "how": "scripts/restore_verdicts.py",
-      "kind": "action",
-      "name": "Archive Observations"
-    }
-  ],
   "settings": [
     {
       "cadence": "daily",
@@ -895,13 +865,6 @@ export const FILLED_BY: Record<string, Filler[]> = {
     }
   ],
   "weather_events": [
-    {
-      "cadence": "never - turned off (wave A.6)",
-      "file": "live_weather.yml",
-      "how": "scripts/live_weather.py",
-      "kind": "action",
-      "name": "Live Weather Monitor"
-    },
     {
       "cadence": "hourly",
       "file": "tick.yml",
@@ -1016,18 +979,18 @@ export const FILLED_BY: Record<string, Filler[]> = {
   ],
   "weather_observations": [
     {
-      "cadence": "never - turned off (wave A.6)",
-      "file": "live_weather.yml",
-      "how": "scripts/live_weather.py",
-      "kind": "action",
-      "name": "Live Weather Monitor"
-    },
-    {
       "cadence": "daily",
       "file": "observations.yml",
       "how": "scripts/ingest_observations.py",
       "kind": "action",
       "name": "Observations (IEM METAR)"
+    },
+    {
+      "cadence": "manual (opt-in)",
+      "file": "pipeline_intraday.yml",
+      "how": "scripts/ingest_observations.py",
+      "kind": "action",
+      "name": "Intraday Pipeline (model, probabilities, edges)"
     },
     {
       "cadence": "hourly",

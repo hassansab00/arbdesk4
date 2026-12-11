@@ -3,6 +3,84 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## Live retirement through the private archive — 11 Dec
+
+Hassan chose the Supabase free plan (11 Dec: "Free plan"). Measured from the
+workflow file's history: the legacy `archive` job, the only path that deleted
+archived rows, has been `if: false` since 30 Nov (commit 2779792), so no live
+table has been pruned since; the private archive's committed pending record
+also holds exports of 17 Nov whose prunes never ran. The nightly storage check
+read 1,299.6 MiB on 2 Dec and 2,087.6 MiB on 11 Dec against the 425 MiB target.
+
+`scripts/private_retirement.py` restores the two-phase archive against the
+private repository, in a new `private_retirement` job after private
+preservation. Every night it counts, by dry-run prune, what each dataset's
+cutoff would take, and names every job that reads archived history without
+the private mount; it exports, commits and deletes nothing. It retires only
+when the repository variable `AD4_PRIVATE_RETIREMENT` is `on` (Hassan's
+decision; not set by this PR), and then only datasets whose every reader job
+prepares a private mount listing that dataset in `--with-history`. The mount
+is sparse (tick.yml lists only `forecasts`) and can check out 7 of the 19
+archive datasets (`private_capture_prepare.HISTORY`); the other 12 cannot
+retire until it can. Then each eligible dataset is exported into a fresh private clone, committed with its receipts,
+read back from the pushed commit through `private_archive_read.verify_file`,
+and only then pruned with the exact count. `is_committed` fetches the private
+remote with the archive token in a header.
+
+**Reader jobs mounted (PR after #563).** The scan now finds readers by what
+they read: a module that names a `data/archive/<dataset>` path in code (a
+message or help text that only says where rows went is not a read), and for
+the generic `weather_history` the datasets its callers in the job name. A
+module that verifies private files outside `data/archive` (the capture
+mirror, the training seed) is no longer counted. A reader that globs the
+source checkout instead of going through `private_archive_read` blocks its
+dataset even when the job is mounted. Measured on this branch against main
+(`unmounted_readers(dataset=...)`, jobs blocked): books 10 -> 0,
+forecast_models 9 -> 0, forecasts 8 -> 0, ladders 10 -> 0, observations
+9 -> 0, probabilities 9 -> 0, resolution 10 -> 0. To get there, a
+`--history-only` mount (`private_capture_prepare.py`: only the listed
+datasets, no live capture files, and no capture-reader environment) was
+added to `weather_model` (forecasts, forecast_models, observations),
+`forecasts` (forecasts, forecast_models) and `backtest` (forecasts,
+forecast_models, books, ladders); `tick` and `private_candidate_proof` list
+`forecast_models` as well; private preservation's scoring step mounts
+forecasts and forecast_models; and `private_candidate.activate` points the
+archive reader at its own full clone, which a test pins.
+`test_every_reader_job_mounts_each_history_dataset_it_reads` keeps it so.
+Not verified yet: the new mount steps on a real run (they need the private
+token, which only the workflows hold). Still named with no mount, and not
+retirable either way: `temperature_verify` reaches `live_reader`
+(`live_capture`, which the mount cannot check out).
+
+Open, in order: check the mounted jobs on their next real runs; let the mount
+check out the other 12 datasets; tables no archive dataset covers (for example
+`book_snapshots_full`) need their own guarded prunes, sized from the nightly
+largest-tables list (#561); a prune frees pages but does not shrink files, so
+getting under the limit needs a table rewrite, with Hassan's yes; then three
+nights under 425 MiB before the plan can be downgraded.
+
+## Private historical worker storage — 2 Dec
+
+PR #541 mounts complete required legacy datasets from one verified private
+commit before forecast gap checks, regime reads, skill measurement, station
+learning and queued backtests. Private preparation keeps its failure and
+commit gates. The forecast ingest remains the first actual producer; model
+recipes, frozen predictions, financial rules and learning gates are unchanged.
+
+The legacy seed reconciliation copies exact committed source bytes, validates
+complete CSV counts and verifies the private remote publication. A source
+revision that shares an earlier private filename is preserved separately;
+neither version is replaced. Historical file, original-reader and live-boundary
+proofs passed, followed by existing tick and shadow entry-point dry runs.
+Whole repository CI and a normal run on the final main remain acceptance
+requirements. The tick test now checks the private mount, its pinned identity,
+failure behavior and ordering instead of requiring a public archive checkout.
+
+PRs #539 and #540 already provide private retained raw-book reconciliation and
+independently restored original-side recovery. Owner-safe app cold reads,
+capacity recovery and measured billable egress remain separate open work.
+No live retirement, deletion, compaction or billing change is enabled here.
+
 ## Original-bucket YES/NO paper integration — 12 Nov
 
 Continuation found an actual intraday encoding defect: frozen noon/peak
@@ -712,6 +790,36 @@ record (29 Sep - 29 Oct, 12,636 rows).
   on 23 Oct. Whether the live platform's resolution and station agreement
   read the new page was not checked here.
 
+## rd3 forward test (Challenger C) first look — 25 Oct: accepted (final); recorded 11 Dec
+
+The pre-registered first look (`docs/CHALLENGER_C_PREREG.md`, "Forward shadow"
+and "Scoring"), run by its trigger on 25 Oct. Its commit never reached GitHub
+(the push was refused, then the session's container was replaced), so it is
+recorded on 11 Dec. The detail and the proof are in the pre-registration.
+- 4,395 pairs on the 20 settled dates 3-22 Oct; 4,390 scored on 47 cities. 5
+  were left out: Cape Town 18 Oct, with no winner on record on 25 Oct. 0 winners
+  disagree with `fact_band_outcome`. The versions held throughout
+  (`rd1:2026-09-25:f5372ebb05`, `rd3:2026-09-25:555719d4a1`).
+- Log loss rd1 1.1738, rd3 1.0973; pooled gain **+0.0765 (90% +0.0602 to
+  +0.0936)**. Every checkpoint's interval is above 0: postpeak_1h the least,
+  +0.0176 (+0.0061 to +0.0283); morning the most, +0.1384. Top-1 51.25% to
+  54.33%. 80% coverage 0.8107; width 2.251 to 2.092 °C.
+- The market, for information only, on 3,956 synced pairs: log loss 0.7912
+  against rd3's 1.1006 (rd3 minus market -0.3094, 90% -0.3477 to -0.2733);
+  top-1 65.82% against 53.94%.
+- **The files** (`data/eval/fec_v1/s10_forward/`): the 25 Oct export was lost
+  with the container. The same statement, re-run on 11 Dec, is committed
+  (`rows_2026-10-25_rerun-2026-12-11.csv.gz`). Cape Town's 18 Oct has settled
+  since. With those five rows set back to no winner, the re-run reproduces the
+  25 Oct report byte for byte (`report_2026-10-25.json`, sha256 `6efe2ac4…`).
+  Scored as it is, with them, it is accepted again: +0.0764 (+0.0602 to
+  +0.0934).
+- **Not done with the result; each needs Hassan's word:** switching S10's
+  shadow ladders from rd1 to rd3 (what acceptance means under the rule);
+  lifting rd3's `blind` registry flag (still event 16 of 4 Oct on 11 Dec, so the
+  board withholds rd3's past calls); and D6 (S10's future,
+  `docs/WXPREDICT_BUILD.md`).
+
 ## da_floor:v1 first look — 25 Oct: insufficient evidence
 
 The pre-registered first look (`docs/P11_DA_FLOOR_PREREG.md`), run when 21
@@ -1356,7 +1464,7 @@ The starting main is `30bde426` (the code remains #398; later commits add data).
 - **F1, first real tick (10:36Z 30 Sep): the step was skipped** (`P4.7_confirm_recent` "no time left in the tick", budget 0.0 s; 10 such skips in the 3 days before). It ran after tick.py and the NWS steps on what they left. **Fix (this PR):** tick.yml starts it in the background before the checkpoints, like the trade prints, budget up to 25 s still ending 8 s before `TICK_DEADLINE`, `timeout 40` backstop, collected without failing the job.
 - **F3 (prediction), this PR:** the evaluation contract `fec-v1` (`docs/FORECAST_EVALUATION_CONTRACT.md`: two lanes, venue buckets, as-of rules, a date-clustered bootstrap, two separate promotion decisions); Challenger A pre-registered before any score (`docs/CHALLENGER_A_PREREG.md`); `remaining_day.features_at` (`rd2`, a separate feature contract, not used by any live path); `tools/fec_same_day.py`, the reproducible harness. **Challenger A result (the untouched window, 1 Aug - 25 Sep, 29,308 city-day-hours, 56 dates, 48 cities, approximate as-of at a 10 min receipt lag): not accepted.** Pooled log-loss gain +0.0042 [90%: +0.0024, +0.0060] with clear afternoon gains (13h +0.0099, 15h +0.0153, 16h +0.0124) but significant regressions at 7h (-0.0062) and 8h (-0.0056), which fails pre-registered rule 2; development (Jan-Jul) was flat (+0.0000 [-0.0005, +0.0007]). rd1 stays. Both trail the market by -0.36 in log loss on the same rows. Detail: the pre-registration's result section. Sensitivity runs (0 and 20 min lag) follow in the next PR. **Challenger B** (fresh forecast) cannot be trained honestly yet: receipt-timed fresh runs exist only from 6 Sep, under the 2,000 rows a decision hour needs until about mid-October.
 - **F3, Challenger C (this PR): accepted as a better same-day forecast, research only.** Pre-registered before any score (`docs/CHALLENGER_C_PREREG.md`, the result appended there). `rd3` = rd1's twelve features plus three from the seven day-before model maxima, each bias-corrected per model and city (shrunk to the pooled bias, prior 30 days, bound ±4 °C, refitted per cutoff on training days only): the mean rise above the running maximum, the share of models more than 0.5 °C above it, and the count. Untouched window (1 Aug - 25 Sep, 29,334 city-day-hours, 56 dates, 48 cities, 10 min receipt lag, `data/eval/fec_v1/sd_holdout_lag10_rd3.json`): log loss rd1 1.0942, rd3 1.0224, gain +0.0718 (90% +0.0644 to +0.0787); every hour 7-17 positive (7h +0.1415 ... 17h +0.0028); top-1 55.8% to 58.6%; 80% coverage 0.844, width 2.152 to 2.001 °C. All four rules hold. Development (Jan-Jul, 70,071 rows, 165 dates): +0.0646 (+0.0593, +0.0699). The market is still far ahead on the same rows: rd3 minus market -0.2909 (-0.3065, -0.2760), market top-1 70.0% vs 58.9% (28,017 complete-ladder rows). Next: forward shadow under its own `model_version`, not feeding any price (`fec-v1` §8); it replaces rd1 only on forward evidence. **The day-ahead lane (`tools/fec_day_ahead.py`, a frozen anon export 13-29 Sep):** 706 city-days, 17 dates, 49 cities: engine top-1 33.4%, log loss 1.769; the raw forecast's bucket 30.4%; engine minus raw top-1 +0.030 (90% -0.007, +0.067), not shown; on 693 head-to-head rows the market's top-1 is 46.9% vs the engine's 33.6% and the engine's shared-bucket Brier is worse by +0.134 (+0.119, +0.152). The priced centre beats the raw forecast on MAE by 0.137 °C (+0.048, +0.228) on the 306 rows with a recorded centre, 7 dates only (`da_report_2026-09-13_2026-09-29.json`).
-- **F3, Challenger C forward shadow (this PR, after #293):** `data/models/remaining_day/challenger_rd3.json` (`rd3:2026-09-25:555719d4a1`), fitted by `tools/fit_remaining_day.py --challenger rd3` on the live rd1 file's inputs. The same run refits rd1 to its live version exactly (`rd1:2026-09-25:f5372ebb05`, identical hours). Each tick checkpoint S10 records now also gets an rd3 row under its own `model_version`, from the same readings and `s10_day1_inputs` row. rd3 never reaches the engine's `ladders`, and `strategy_learn` now reads rd1's rows only (`like.rd1:*`), where it read every version. Rule 11: the bias gains a 30-day minimum sample, a no-op on every scored fit (smallest sample 161 days), and its table is in the version. Replay: three live rd1 rows of 30 Sep noon reproduce exactly from the database's own inputs. The forward rule is fixed in `docs/CHALLENGER_C_PREREG.md` before the first row: first look at 20 settled dates, final at 40. **Storage:** about 240 more rows a day at about 1.7 KB each on disk (688 rd1 rows, 1,171,456 bytes, 27-30 Sep), so about 0.4 MB a day, with the database at 542.2 MiB (108.4% of the tier, 30 Sep). Deleting the file switches rd3 off. Merged as [#294](https://github.com/hassansab00/arbdesk4/pull/294) 3 Oct 16:27Z. **Live from the 16:36Z tick** (run on `adaa515`, success, 57 s): `s10.shadow` wrote 12 rd1 rows and `challenger` 12 rd3 rows (15 inputs each), the same one checkpoint skipped by both (local hour 18, no fit); the shadow step took 1.3 s (0.8-1.0 s before) and rd3's upsert landed 0.23 s after rd1's (`decided_at`). **Forward scoring built 4 Oct** (`tools/fec_s10_forward.py`, rule clarifications in `docs/CHALLENGER_C_PREREG.md` "Scoring", fixed before any rd3 score existed). The first look needs 20 settled dates: rd3's 20th date is 22 Oct, settled from an export on 25 Oct. The plumbing check (rd1 against itself, 1 Oct, the real export statement): 234 pairs, every one with exactly one winner agreeing with `fact_band_outcome`; five of its rows, verbatim, are the tests' fixture, which scores a gain of exactly 0. **Found while building it, not acted on:** for US cities S10's label (`derived_city_day_features.max_c`, the whole-°C METAR maximum) is not the settlement's figure (°F reports). On 30 Sep - 2 Oct the two differ by more than 0.05 °C on 108 of 602 pairs (houston 1 Oct: 33 vs 31.67 °C). For those cities the model is trained toward a quantity the venue does not settle on.
+- **F3, Challenger C forward shadow (this PR, after #293):** `data/models/remaining_day/challenger_rd3.json` (`rd3:2026-09-25:555719d4a1`), fitted by `tools/fit_remaining_day.py --challenger rd3` on the live rd1 file's inputs. The same run refits rd1 to its live version exactly (`rd1:2026-09-25:f5372ebb05`, identical hours). Each tick checkpoint S10 records now also gets an rd3 row under its own `model_version`, from the same readings and `s10_day1_inputs` row. rd3 never reaches the engine's `ladders`, and `strategy_learn` now reads rd1's rows only (`like.rd1:*`), where it read every version. Rule 11: the bias gains a 30-day minimum sample, a no-op on every scored fit (smallest sample 161 days), and its table is in the version. Replay: three live rd1 rows of 30 Sep noon reproduce exactly from the database's own inputs. The forward rule is fixed in `docs/CHALLENGER_C_PREREG.md` before the first row: first look at 20 settled dates, final at 40. **Storage:** about 240 more rows a day at about 1.7 KB each on disk (688 rd1 rows, 1,171,456 bytes, 27-30 Sep), so about 0.4 MB a day, with the database at 542.2 MiB (108.4% of the tier, 30 Sep). Deleting the file switches rd3 off. Merged as [#294](https://github.com/hassansab00/arbdesk4/pull/294) 3 Oct 16:27Z. **Live from the 16:36Z tick** (run on `adaa515`, success, 57 s): `s10.shadow` wrote 12 rd1 rows and `challenger` 12 rd3 rows (15 inputs each), the same one checkpoint skipped by both (local hour 18, no fit); the shadow step took 1.3 s (0.8-1.0 s before) and rd3's upsert landed 0.23 s after rd1's (`decided_at`). **Forward scoring built 4 Oct** (`tools/fec_s10_forward.py`, rule clarifications in `docs/CHALLENGER_C_PREREG.md` "Scoring", fixed before any rd3 score existed). The first look needs 20 settled dates: rd3's 20th date is 22 Oct, settled from an export on 25 Oct. The plumbing check (rd1 against itself, 1 Oct, the real export statement): 234 pairs, every one with exactly one winner agreeing with `fact_band_outcome`; five of its rows, verbatim, are the tests' fixture, which scores a gain of exactly 0. **Found while building it, not acted on:** for US cities S10's label (`derived_city_day_features.max_c`, the whole-°C METAR maximum) is not the settlement's figure (°F reports). On 30 Sep - 2 Oct the two differ by more than 0.05 °C on 108 of 602 pairs (houston 1 Oct: 33 vs 31.67 °C). For those cities the model is trained toward a quantity the venue does not settle on. **First look, 25 Oct: accepted (final)**, recorded 11 Dec: the section "rd3 forward test (Challenger C) first look" and `docs/CHALLENGER_C_PREREG.md`.
 - **F4, this PR:** the 401s diagnosed from the gateway log (audit row 7) and a GET refused with PGRST303 retried once; `ingest_forecasts` logs `partial` (with the cities) when a city's current run failed, where it logged `ok` with `current_failed` 1-4 on 29-30 Sep; corrected verification queries (`docs/handoff-2026-09-30/05_VERIFY_QUERIES_CORRECTED.sql`).
 - **Dated check B (1 Oct archive night, P1.6 step 3.2), run 3 Oct ~16:30Z (late: the session was idle when it fired):** every `archive_*` row of 1 Oct ok; exported = expected = deleted for each dataset that logs them (books 30,343, band-days 39,625 before and after; edges 10,318; trades 55,163, kept 69,513; ladders rows 3,878 = deleted). `archive_books` keep_days 3, archived_through 28 Sep 02:36:59Z, `data/archive/books/books-2026-09-22-to-2026-09-28.csv.gz` on main; the 2 and 3 Oct books nights also ok and matched (9,626 and 9,715). The 55 eve marks of 30 Sep (denver, mexico_city at 00:00Z, los_angeles, san_francisco, seattle at 01:00Z, 11 each) frozen 1 Oct 02:38:02Z, before that night's prune; their edges have since been pruned (0 left), so the marks hold them. The held trades are not counted separately in the log (5,871 not checkable from it). **The books proof:** `tools/p16_step32_proof.py check` SQL: 26 Sep n 52 = ref 52, same = true, from_archive 52; 27 Sep n 62 = 62, same = true, from_archive 62 - every reference row the prunes took reads back exactly. **Past windows** (cut 30 Sep 02:37Z, `books-2026-09-29-to-2026-09-30.csv.gz`): 42 groups, 0 differ, 13,792 rows; bands whose answer is not the newest of mirror + archive: 0. **Step 3.2 holds.** **Size (B-7):** `book_snapshots` 83,329 rows, 55,123,968 bytes (52.6 MiB); database 586,075,283 bytes = 558.9 MiB (bytes / 1,048,576, the unit `storage_pressure()` reports) = 586.1 MB decimal, 111.8% of the 500 MB tier, up from 542.2 MiB on 30 Sep. The P1.6 acceptance (under 450 MB) is not met; the database still grows.
 - **401s (F4), production:** since #292 merged, 78 of 78 tick runs succeeded (Actions, 30 Sep 11:36Z - 3 Oct 16:36Z), against 9 failures in 83 runs 27-30 Sep, each the trade prints' first GET answered 401 PGRST303. The other non-ok rows in those days are external: `P0.4_trade_history` attention 6 times (the venue's data API answering 429), two tick attention rows (IEM's station API answering 503).
@@ -2131,3 +2239,16 @@ match the committed catalog's original SHA-256 and row count. It retains the
 current files and original catalog and writes recovery references privately.
 The cold-archive writer shares the immutable publication guard: a conflicting
 payload cannot replace an existing archive file or proceed to retirement.
+
+### Served call against the price at the same instant (11 Dec 2026)
+
+`tools/wxpredict/market_information.py` replays saved first calls per
+checkpoint and asks whether the call adds anything to the book's mid at the
+same instant: for each date it fits, on earlier dates only, a tempered call
+(p^t), a tempered price (q^a) and a fusion (q^a p^b), then scores that date,
+with a bootstrap interval over dates. It separates "the spread is off" from
+"the call knows nothing the price did not", which decides whether a
+calibration change can help a checkpoint at all. It reads only the private
+mirror (`--root`) and refuses to write inside this repository; its figures are
+derived from private calls and quotes, so they stay in the private archive.
+Report only: no setting, model, schedule or row changes.

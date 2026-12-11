@@ -1,0 +1,66 @@
+name: Private full raw book proof
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ops/private-raw-books-proof-20261201', 'ops/private-raw-books-final-proof-20261201']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-raw-book-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: ad4-private-archive-writer
+      cancel-in-progress: false
+    env:
+      PYTHONPATH: scripts
+      AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.runtime.txt
+      - name: Preserve complete retained raw books privately
+        run: python scripts/private_archive_incremental.py --private-root "$RUNNER_TEMP/ad4-raw-books" --tables book_snapshots_full
+      - name: Verify every raw record and repeat incremental preservation
+        run: |
+          python - <<'PY'
+          import gzip, json, os
+          from pathlib import Path
+          import private_archive_incremental as writer
+          import private_raw_books as books
+          root=Path(os.environ['RUNNER_TEMP'])/'ad4-raw-books'
+          commit=writer.private.git(root,'rev-parse','HEAD')
+          prior=json.loads((root/writer.private.MIRROR).read_text())['tables'][books.DATASET]
+          expected=sum(f['rows'] for f in prior['files'])
+          assert sum(1 for _ in books.rows(root,commit))==expected
+          result=writer.incremental(root,[books.DATASET],os.environ['AD4_PRIVATE_ARCHIVE_TOKEN'])
+          assert result['ok'] and result['live_retirement_allowed'] is False
+          current=json.loads((root/writer.private.MIRROR).read_text())['tables'][books.DATASET]
+          same=prior['source_windows']==current['source_windows']
+          downloaded=result['tables'][books.DATASET]['rows_exported']
+          if same:assert downloaded==0
+          keyset_rows=0
+          if current['source_windows']:
+              largest=max(current['source_windows'].values(),key=lambda w:w['rows'])
+              blob=books.window_blob(largest,books.rpc)
+              asset=next(f for f in current['files'] if f['source_day']==largest['day'])
+              preserved=root/'data/mirror'/books.DATASET/asset['file']
+              assert gzip.decompress(blob)==gzip.decompress(preserved.read_bytes())
+              keyset_rows=largest['rows']
+          print(json.dumps(dict(ok=True,rows_verified=expected,source_unchanged=same,
+              repeat_payload_rows=downloaded,keyset_rows_verified=keyset_rows,live_retirement_allowed=False)))
+          PY

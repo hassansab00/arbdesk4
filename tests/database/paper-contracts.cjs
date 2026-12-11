@@ -711,6 +711,28 @@ const assert = require('node:assert/strict');
   const beforeSettlement=Number((await db.query('select cash from paper_accounts where account_id=$1',[account])).rows[0].cash);
   const gamma={conditionId:'condition',closed:true,umaResolutionStatus:'resolved'};
   const clob={condition_id:'condition',closed:true,accepting_orders:false,tokens:[{token_id:'yes',winner:true},{token_id:'no',winner:false}]};
+  for (const [status,expected] of [
+    [{umaResolutionStatus:'resolved'},true], [{resolutionStatus:'resolved'},true],
+    [{resolutionStatus:'resolved',umaResolutionStatus:null},true],
+    [{resolutionStatus:'resolved',umaResolutionStatus:''},true],
+    [{resolutionStatus:'resolved',umaResolutionStatus:'resolved'},true],
+    [{},false], [{resolutionStatus:'active'},false],
+    [{resolutionStatus:'resolved',umaResolutionStatus:'proposed'},false],
+    [{resolutionStatus:'active',umaResolutionStatus:'resolved'},false],
+    [{resolutionStatus:'resolved',umaResolutionStatus:'disputed'},false],
+  ]) {
+    assert.equal((await db.query('select arbdesk_private.gamma_resolution_final($1) r',
+      [{closed:true,...status}])).rows[0].r,expected);
+  }
+  // Exercise the real payout and replay guards for v2, then restore this fixture.
+  await db.exec('begin');
+  await db.query('insert into paper_resolution_evidence(proof_id,condition_id,token_yes,token_no,winning_token,gamma,clob,source_urls) values($1,$2,$3,$4,$5,$6,$7,$8)',
+    ['resolution-v2','condition','yes','no','yes',JSON.stringify({conditionId:'condition',closed:true,resolutionStatus:'resolved'}),JSON.stringify(clob),'[]']);
+  assert.equal((await db.query("select settle_paper_inventory($1,'resolution-v2') n",[band])).rows[0].n,1);
+  assert.equal((await db.query("select settle_paper_inventory($1,'resolution-v2') n",[band])).rows[0].n,0);
+  assert.equal(Number((await db.query('select cash from paper_accounts where account_id=$1',[account])).rows[0].cash),beforeSettlement+2);
+  await books(account,'v2 settlement replay');
+  await db.exec('rollback');
   await db.query('insert into paper_resolution_evidence(proof_id,condition_id,token_yes,token_no,winning_token,gamma,clob,source_urls) values($1,$2,$3,$4,$5,$6,$7,$8)',
     ['resolution','condition','yes','no','yes',JSON.stringify(gamma),JSON.stringify(clob),'[]']);
   assert.equal((await db.query("select settle_paper_inventory($1,'resolution') as n",[band])).rows[0].n,1);
@@ -2772,6 +2794,7 @@ const assert = require('node:assert/strict');
   await require('./day-max-contracts.cjs')(db);
   await require('./day-max-early-contracts.cjs')(db);
   await require('./original-side-contracts.cjs')(db);
+  await require('./legacy-recovery-contracts.cjs')(db);
   await db.close();
   console.log('PASS: authenticated and single-desk paper contracts, private research, leases, fills, approvals, exits, the paper_trades bridge, the book-redundancy prune, the desk-independent strategy mark, desk retirement, a shadow ledger per strategy and a suspended portfolio account, strategy lifecycle states, the fixed risk rails and the kill switch, the portfolio activated by evidence and its allocation, the decision log and its verified prune, research capture of prices only, no PUBLIC execute on SECURITY DEFINER functions and the settings the browser may not read');
 })().catch(e=>{console.error(e);process.exit(1);});

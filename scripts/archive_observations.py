@@ -1094,8 +1094,9 @@ def main():
 
     if os.environ.get("AD4_PRIVATE_ARCHIVE_ROOT"):
         if not args.export_only or args.commit or args.prune_only or args.pull_releases:
-            print("Private archive roots are snapshot/export-only. Private reader "
-                  "integration is required before live-copy retirement.", file=sys.stderr)
+            print("Private archive roots are snapshot/export-only here. Live-copy "
+                  "retirement into the private archive runs through "
+                  "scripts/private_retirement.py, behind its switch.", file=sys.stderr)
             return 1
         from private_archive_snapshot import validate_destination
         validate_destination(_root(), args.repo,
@@ -1391,6 +1392,16 @@ def finish_stranded_export(spec, name, keep_days):
     return 1
 
 
+def cutoff_for(spec, keep_days, now=None):
+    """The instant (or date) older than which this dataset's rows go tonight."""
+    stamp = (now or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(days=keep_days)
+    if spec.get("whole_utc_days"):
+        stamp = utc_midnight(stamp)
+    # A date column needs a date cutoff; comparing it to a timestamp shifts the
+    # boundary by whatever time of day this happened to run.
+    return stamp.date() if spec["cutoff_is_date"] else stamp
+
+
 def export_one(spec, name, args):
     """Export this table's cold rows to a FILE IN THE REPOSITORY. Delete nothing.
 
@@ -1407,12 +1418,7 @@ def export_one(spec, name, args):
     """
     job = f"archive_{name}"
     keep_days, pressure = effective_keep_days(spec, args.keep_days)
-    stamp = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=keep_days)
-    if spec.get("whole_utc_days"):
-        stamp = utc_midnight(stamp)
-    # A date column needs a date cutoff; comparing it to a timestamp shifts the
-    # boundary by whatever time of day this happened to run.
-    cutoff = stamp.date() if spec["cutoff_is_date"] else stamp
+    cutoff = cutoff_for(spec, keep_days)
 
     # 1 - the cache must cover what is about to go
     if spec.get("needs_feature_cache", True):
@@ -1601,6 +1607,21 @@ def request_reclaim(table):
         return {"ok": False, "error": str(e)[:300]}
 
 
+def private_git_env():
+    """Git credentials for the private archive, or None for the source checkout.
+
+    A private root's origin needs the archive token to fetch. Without it the
+    fetch fails and is_committed refuses, which is the safe answer, but it
+    would refuse every private prune. The token goes in a header through the
+    same environment the private exporters use, never into the remote URL.
+    """
+    if not os.environ.get("AD4_PRIVATE_ARCHIVE_ROOT"):
+        return None
+    from private_archive_bootstrap import DESTINATION
+    from private_archive_snapshot import git_environment
+    return git_environment(DESTINATION, os.environ.get("AD4_PRIVATE_ARCHIVE_TOKEN", ""))
+
+
 def is_committed(rel_path, branch=None, root=None):
     """Is this exact file on the REMOTE branch, as of a fresh fetch?
 
@@ -1619,10 +1640,13 @@ def is_committed(rel_path, branch=None, root=None):
     """
     import subprocess
     root = root or _root()
+    env = private_git_env()
+    if env is not None:
+        branch = branch or os.environ.get("AD4_PRIVATE_ARCHIVE_BRANCH") or "main"
     branch = branch or os.environ.get("GITHUB_REF_NAME") or "main"
     try:
         f = subprocess.run(["git", "fetch", "--quiet", "origin", branch],
-                           cwd=root, capture_output=True, text=True)
+                           cwd=root, capture_output=True, text=True, env=env)
         if f.returncode != 0:
             return False, f"git fetch origin {branch} failed: {f.stderr.strip()[:200]}"
         remote = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"FETCH_HEAD:{rel_path}"],

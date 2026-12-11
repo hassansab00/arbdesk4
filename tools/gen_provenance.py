@@ -53,10 +53,35 @@ def _yaml_workflows():
         name = (m.group(1).strip().strip("'\"") if m else base.replace(".yml", ""))
         crons = re.findall(r"cron:\s*['\"]([^'\"]+)['\"]", src)
         manual = "workflow_dispatch" in src
-        scripts = set(re.findall(r"scripts/([a-z0-9_/]+)\.py", src))
-        optional, regular = set(), set()
-        for step in re.split(r"(?m)^      - ", src)[1:]:
+        # A disabled job is retained implementation, not a live producer.
+        # Preserve the workflow header, but exclude its if:false job bodies.
+        header, separator, jobs = src.partition("\njobs:\n")
+        active = []
+        for job in re.split(r"(?m)(?=^  [A-Za-z0-9_-]+:\s*$)", jobs):
+            if not re.search(r"(?m)^    if:\s*(?:false|\$\{\{\s*false\s*\}\})\s*$", job):
+                active.append(job)
+        producers = header + separator + "".join(active) if separator else src
+        # A verification rehearsal never fills prediction tables. Retain the
+        # real city-calibration stage in the same operations workflow.
+        steps = re.split(r"(?m)^      - ", producers)
+        kept = []
+        for step in steps[1:]:
+            if re.search(r"(?m)^        # provenance: dry-run-only\s*$", step):
+                if '--dry-run' not in step:
+                    raise ValueError('A read-only provenance marker requires a dry-run command')
+                continue
+            kept.append(step)
+        producers = steps[0] + ''.join('      - ' + step for step in kept)
+        scripts = set(re.findall(r"scripts/([a-z0-9_/]+)\.py", producers))
+        optional, regular, score_only, full_mode = set(), set(), set(), set()
+        for step in re.split(r"(?m)^      - ", producers)[1:]:
             called = set(re.findall(r"scripts/([a-z0-9_/]+)\.py", step))
+            if 'private_candidate' in called and re.search(r'--stage[ =]+city\b', step):
+                # The adapter invokes the unchanged producer, with private I/O.
+                called.add('predictive_validation')
+                scripts.add('predictive_validation')
+            if 'predictive_validation' in called:
+                (score_only if '--score-only' in step else full_mode).add('predictive_validation')
             target = optional if re.search(
                 r"(?m)^        if:.*github\.event\.inputs\.\w+ == 'true'", step) else regular
             target.update(called)
@@ -65,7 +90,8 @@ def _yaml_workflows():
         off = ("TURNED OFF by the WXPredict build, wave A.6" in src
                and re.search(r"^    if: false$", src, re.M) is not None)
         out[base] = {"name": name, "crons": crons, "manual": manual, "off": off,
-                     "scripts": sorted(scripts), "optional_scripts": sorted(optional - regular)}
+                     "scripts": sorted(scripts), "optional_scripts": sorted(optional - regular),
+                     "score_only_scripts": sorted(score_only - full_mode)}
     return out
 
 
@@ -329,6 +355,8 @@ def build():
             targets = set(w["tables"])
             for fn in w["rpcs"]:
                 targets.update(rpcs.get(fn, []))
+            if stem == 'predictive_validation' and stem in wf['score_only_scripts']:
+                targets &= {'derived_city_prediction_validation'}
             for t in sorted(targets):
                 add(t, {"kind": "action", "name": wf["name"], "file": base,
                         "cadence": "manual (opt-in)" if stem in wf["optional_scripts"] else cadence,

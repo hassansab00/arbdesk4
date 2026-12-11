@@ -263,7 +263,11 @@ MEASURED_MINUTES = {
     # within this existing run (180 s shared deadline, four workers). This
     # Plus three minutes for the paired forward audit. This 33-minute value
     # is an upper bound, not a newly measured job duration.
-    "archive_observations.yml": 33.0,
+    # 11 Dec: 1,706 s (28.4 min) measured for the run of 02:36Z (timing API).
+    # Plus at most two minutes for the private_retirement job's nightly count,
+    # NOT MEASURED; its retire step runs only when Hassan switches it on, and
+    # is re-measured on its first run.
+    "archive_observations.yml": 35.0,
     # Measured 1-4 Oct: 1 billed minute on each of 4 runs.
     "paper_trade_log.yml": 1.0,
     # 1.5 measured before 2026-09-22; the wind-direction backfill added a
@@ -560,7 +564,12 @@ def test_forecasts_run_inside_the_daily_pipeline_now():
     assert runs.get("pipeline_daily.yml") == 30
     doc = dict(workflows())["pipeline_daily.yml"]
     steps = [st for st in next(iter(doc["jobs"].values()))["steps"] if "run" in st]
-    first = next(st for st in steps if "pip install" not in st["run"])
+    # Read-only private preparation is setup; forecasts remain the first
+    # producer and must still precede every outcome/skill/learning stage.
+    first = next(st for st in steps if "pip install" not in st["run"]
+                 and "private_capture_prepare.py" not in st["run"])
+    preparation = next(st for st in steps if "private_capture_prepare.py" in st["run"])
+    assert steps.index(preparation) < steps.index(first)
     assert first["run"].strip() == "python scripts/forecast_nightly.py", first
 
 

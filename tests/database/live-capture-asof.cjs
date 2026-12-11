@@ -12,10 +12,14 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('n
  [5,'hourly','city_a|hour',3,3],[6,'hourly0','city_a|current',2,5],
  [7,'hourly','cityXa|wrong',3,3],[8,'models0','city_a|missing',3,null],
  [9,'models0','city_a|tie',3,4],[10,'models0','city_a|tie',2,4],
- [11,'books','city_a|excluded',3,3],[12,'hourly','city_a|future',6,6]];
+ [11,'books','city_a|excluded',3,3],[12,'hourly','city_a|future',6,6],
+ [13,'hourly','city%_|literal',2,2],[14,'hourly','city_a|nested|hour',2,2]];
  for(const [id,kind,key,at,written] of rows)await q('insert into live_capture values($1,$2,$3,$4,$5,$6)',[id,kind,key,stamp(at),written===null?null:stamp(written),JSON.stringify({id})]);
  const sql=fs.readFileSync(path.join(__dirname,'../../sql/ad4_live_capture_asof.sql'),'utf8');
  await db.exec(sql);await db.exec(sql);
+ const legacy=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261116221056_live_capture_asof_weather_reads.sql'),'utf8')
+   .replaceAll('public.live_capture_asof(', 'public.legacy_capture_asof(');
+ await db.exec(legacy);
  const before=await q('select * from live_capture order by capture_id');
  const call=async(times,current=true,after=0,limit=2)=>(await q('select live_capture_asof($1,$2,$3,$4,$5,$6,$7) result',
  [stamp(0),stamp(5),times.map(stamp),['city_a|','STN|'],current,after,limit]))[0].result;
@@ -42,6 +46,21 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('n
  }
  assert.deepEqual((await call([4],true,0,1000)).rows.filter(r=>r.kind==='models0').map(r=>r.capture_id),[10]);
  assert.equal((await call([4],true,999)).rows.length,0);
+ // Compare complete response envelopes against the prior query, including
+ // first-receipt identity, continuation cursors and overlapping literal prefixes.
+ for(const current of [true,false])for(const times of [[4],[2,4],[4,2,4]])
+ for(const prefixes of [['city_a|','STN|'],['city_a|nested|'],['city%_|'],['city_a|','city_a|nested|']])
+ for(const limit of [1,2,1000]){
+   let after=0;
+   for(;;){
+     const args=[stamp(0),stamp(5),times.map(stamp),prefixes,current,after,limit];
+     const newer=(await q('select live_capture_asof($1,$2,$3,$4,$5,$6,$7) result',args))[0].result;
+     const older=(await q('select legacy_capture_asof($1,$2,$3,$4,$5,$6,$7) result',args))[0].result;
+     assert.deepEqual(newer,older);
+     if(!newer.has_more)break;
+     assert.ok(newer.next_after_id>after);after=newer.next_after_id;
+   }
+ }
  await assert.rejects(q("select live_capture_asof('2026-11-01','2026-11-16',array['2026-11-16']::timestamptz[],array['city_a|'])"),/Use 1-30/);
  await assert.rejects(q("select live_capture_asof('2026-11-16','2026-11-17',array['2026-11-16']::timestamptz[],array[''])"),/Use 1-30/);
  await db.exec('reset role');assert.deepEqual(await q('select * from live_capture order by capture_id'),before);

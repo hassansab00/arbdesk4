@@ -77,6 +77,15 @@ env:
 
 jobs:
   intraday:
+    env:
+      AD4_PRIVATE_CAPTURE_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
+      AD4_PRIVATE_CAPTURE_COMMIT: unavailable
+      AD4_PRIVATE_TRAINING_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
+      AD4_PRIVATE_TRAINING_COMMIT: unavailable
+      AD4_PRIVATE_MODEL_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
+      AD4_PRIVATE_MODEL_COMMIT: unavailable
+      AD4_PRIVATE_ARCHIVE_READ_ROOT: /tmp/ad4-capture-reader-${{ github.run_id }}-${{ github.run_attempt }}
+      AD4_PRIVATE_ARCHIVE_READ_COMMIT: unavailable
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -85,21 +94,46 @@ jobs:
         with: { python-version: '3.11', cache: 'pip', cache-dependency-path: 'requirements.wxpredict.txt' }
       - run: pip install -r requirements.wxpredict.txt
 
+      # Complete private historical inputs and active capture/model receipts.
+      # A failed preparation refuses history without a stale source fallback.
+      - name: Prepare verified private weather captures
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        env:
+          AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models --with-history forecasts,forecast_models,observations,probabilities
+
       - name: Mark pricing cycle
         if: ${{ !cancelled() }}
         timeout-minutes: 1
         run: python -c "import datetime,os; open(os.environ['GITHUB_ENV'],'a').write('AD4_CYCLE_STARTED_AT='+datetime.datetime.now(datetime.timezone.utc).isoformat()+'\n')"
 
-      # Manual recovery uses the nightly entry point and its prior-night
-      # anchors. Normal clock dispatches keep their existing work/cadence.
+      # Opt-in outage recovery restores the observations and every fitted
+      # station prerequisite in order. Normal clock runs keep their cadence.
+      - name: Recover recent station observations
+        id: recovery_observations
+        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' && github.event.inputs.dry_run != 'true' }}
+        timeout-minutes: 5
+        run: python scripts/ingest_observations.py 3
+      - name: Refresh recovered station feature cache
+        id: recovery_cache
+        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' && steps.recovery_observations.outcome == 'success' }}
+        timeout-minutes: 3
+        run: python -c "from common import refresh_feature_cache; refresh_feature_cache(days=5)"
+      - name: Refit station source corrections and widths
+        id: recovery_corrections
+        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' && steps.recovery_cache.outcome == 'success' }}
+        timeout-minutes: 5
+        run: python scripts/station_correction.py
       - name: Refresh station learning and city calibration
-        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' }}
+        id: recovery_mos
+        if: ${{ !cancelled() && github.event.inputs.refit_station_model == 'true' && steps.recovery_corrections.outcome == 'success' }}
         timeout-minutes: 5
         run: python scripts/station_mos.py
 
       # Refresh forward weather only; nightly learning and its step limits stay nightly.
       - name: Refresh early weather inputs with the existing fitted parameters
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event.inputs.refit_station_model != 'true' || steps.recovery_mos.outcome == 'success') }}
         timeout-minutes: 5
         run: python scripts/refresh_station_forecasts.py ${{ github.event.inputs.dry_run == 'true' && '--dry-run' || '' }}
 
@@ -115,7 +149,7 @@ jobs:
         id: probabilities
         if: ${{ !cancelled() }}
         timeout-minutes: 11
-        run: python scripts/run_stage.py --stage probabilities --seconds 600 -- python scripts/probability_engine.py
+        run: python scripts/run_stage.py --stage probabilities --seconds 600 -- python scripts/private_model_runner.py scripts/probability_engine.py
 
       # 3. Edges. Python rather than the Postgres compute_edges RPC that the
       #    n8n spec (§7.6) describes: the ladder-walk and fee-curve math
@@ -263,7 +297,7 @@ jobs:
           if [ "$(date -u +%H)" = "02" ]; then
             echo 'Overnight city scoring is owned by Archive Observations (02:36 UTC); its score-only step and ingest receipt remain independently checked.'
           else
-            python scripts/run_stage.py --stage scoring --seconds 200 -- python scripts/predictive_validation.py --score-only
+            python scripts/run_stage.py --stage scoring --seconds 200 -- python scripts/private_model_runner.py scripts/predictive_validation.py --score-only
           fi
       - name: Queue the stored page refresh
         if: ${{ !cancelled() }}

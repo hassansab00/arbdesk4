@@ -123,7 +123,7 @@ _deadline = None                # time.monotonic() value, or None: no deadline
 _forward_not_before = {}
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-DIR = os.path.join(ROOT, "data", "training", "previous_runs")
+DIR = os.path.join(os.environ.get('AD4_PRIVATE_TRAINING_ROOT') or ROOT, "data", "training", "previous_runs")
 BEST_MATCH_FILE = os.path.join(DIR, "best_match_daily.csv.gz")
 MODELS_FILE = os.path.join(DIR, "models_daily.csv.gz")
 HOURLY_FILE = os.path.join(DIR, "best_match_hourly_day1_utc.csv.gz")
@@ -314,7 +314,14 @@ def _get(url, params, label, timeout_s=None):
         # requests applies a scalar separately to connect and read.
         if timeout_s is not None:
             timeout = (min(3.0, timeout / 2), timeout / 2)
-        r = requests.get(url, params=params, timeout=timeout)
+        # Forward retries reuse TCP/TLS connections instead of opening a new
+        # connection for every city group. Existing test fakes, timeouts,
+        # missing-city rounds and provider Retry-After gates still apply.
+        if timeout_s is not None:
+            from common import _get as pooled_get
+            r = pooled_get(url, params=params, timeout=timeout)
+        else:
+            r = requests.get(url, params=params, timeout=timeout)
         if timeout_s is not None and r.status_code in {429, 503}:
             value = (getattr(r, 'headers', None) or {}).get('Retry-After')
             wait = 0.0
@@ -434,6 +441,10 @@ def forward_rows(cities, fetched_at=None, rounds=None):
 # the files
 # ---------------------------------------------------------------------------
 def read_rows(path):
+    private = os.environ.get('AD4_PRIVATE_TRAINING_ROOT')
+    if private:
+        from private_archive_read import verify_file
+        verify_file(path, root=private, commit=os.environ.get('AD4_PRIVATE_TRAINING_COMMIT', ''))
     if not os.path.exists(path):
         return []
     with gzip.open(path, "rt", newline="") as f:
@@ -443,6 +454,8 @@ def read_rows(path):
 
 
 def write_rows(path, header, rows):
+    if os.environ.get('AD4_PRIVATE_TRAINING_ROOT'):
+        raise ValueError('A pinned private training reader cannot write its snapshot')
     tmp = path + ".tmp"
     with gzip.open(tmp, "wt", newline="") as f:
         w = csv.writer(f)

@@ -182,6 +182,22 @@ def test_forward_short_timeout_leaves_room_for_retry_rounds(monkeypatch):
     assert seen[-1] == hr.TIMEOUT
 
 
+def test_forward_requests_reuse_the_existing_connection_pool(monkeypatch):
+    from types import SimpleNamespace
+    import sys
+    calls=[]
+    monkeypatch.setattr(hr, '_deadline', None)
+    monkeypatch.setattr(hr, '_forward_not_before', {})
+    # Legacy contracts replace/remove sys.modules['common']. Bind the same
+    # transport instance that this pool contract instruments.
+    monkeypatch.setitem(sys.modules, 'common', common)
+    pool=SimpleNamespace(get=lambda url, **kw: calls.append((url,kw)) or _Answer({'ok':1}))
+    monkeypatch.setattr(common, '_session', lambda: pool)
+    assert hr._get('https://weather.test/one', {}, 'first', timeout_s=10)=={'ok':1}
+    assert hr._get('https://weather.test/two', {}, 'second', timeout_s=10)=={'ok':1}
+    assert len(calls)==2 and all(kw['timeout']==(3,5) for _,kw in calls)
+
+
 def test_forward_rate_limit_covers_other_chunks_without_early_retry(monkeypatch):
     from types import SimpleNamespace
     clock, seen = [100.0], []

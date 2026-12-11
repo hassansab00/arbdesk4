@@ -161,7 +161,8 @@ def gamma_params(conditions):
 
 
 def resolved_at_venue(gamma):
-    return bool(gamma) and gamma.get("closed") is True and gamma.get("umaResolutionStatus") == "resolved"
+    from paper_settlement import gamma_resolved
+    return bool(gamma) and gamma_resolved(gamma)
 
 
 def ladder_outcome(n_asked, n_resolved, n_captured, n_failed):

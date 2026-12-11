@@ -91,10 +91,11 @@ def settlement_packet(row):
         raise ValueError('original_event_slug_unavailable')
     event = public_json('https://gamma-api.polymarket.com/events/slug/'+slug, {})
     rules = event_rules(event, slug)
-    gamma={k:gamma[k] for k in ('conditionId','closed','umaResolutionStatus','clobTokenIds','outcomes','outcomePrices','voided') if k in gamma}
+    gamma={k:gamma[k] for k in ('conditionId','closed','umaResolutionStatus','resolutionStatus','clobTokenIds','outcomes','outcomePrices','voided') if k in gamma}
     clob={k:clob[k] for k in ('condition_id','closed','accepting_orders','tokens') if k in clob}
     extra={}
-    if gamma.get('umaResolutionStatus')=='resolved':
+    from paper_settlement import gamma_resolved
+    if gamma_resolved(gamma):
         import json
         from decimal import Decimal
         prices=gamma.get('outcomePrices') or []

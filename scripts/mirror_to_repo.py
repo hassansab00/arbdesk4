@@ -247,6 +247,7 @@ TABLES = {
 # Every public table the mirror does NOT copy, and why. A table in neither
 # TABLES nor here fails tests/test_every_table_has_a_home.py.
 NOT_MIRRORED = {
+    "arbdesk_private.private_evaluation_preservation": "Private control receipts derived from verified committed evaluation snapshots; retained without pruning and never in public mirrors. Rebuild by registering a fully restored private bundle; not a retirement authorization.",
     "arbdesk_private.page_cache_refresh_state": "Rebuildable cache invalidation state; no original research or financial facts.",
     "arbdesk_private.clock_startup_checks": "Bounded private operational receipts; no credentials or API bodies; retained without pruning.",
     "arbdesk_private.original_side_resolution_receipts": "Private authoritative side payout packets, shared by exact call links. Included in the service-only private archive; never public mirrors or assets; no pruning.",
@@ -347,9 +348,9 @@ def read_rows(table, spec, filters):
     """Every row matching `filters`, in primary-key order, keyset-paged."""
     pk = pk_list(spec)
     table = spec.get("source") or table
-    select = "*"
+    select = spec.get("select") or "*"
     if spec.get("via"):
-        select = f"*,{spec['via']}!inner({spec['date']})"
+        select += f",{spec['via']}!inner({spec['date']})"
     rows, last = [], None
     while True:
         params = [("select", select)] + list(filters)
@@ -372,9 +373,9 @@ def read_rows(table, spec, filters):
 # --- writing ---------------------------------------------------------------
 
 def to_csv(rows):
-    cols = list(rows[0].keys())
+    cols = list(dict.fromkeys(k for row in rows for k in row))
     buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore", lineterminator="\n")
+    w = csv.DictWriter(buf, fieldnames=cols, lineterminator="\n")
     w.writeheader()
     for r in rows:
         w.writerow({k: _cell(v) for k, v in r.items()})
@@ -491,6 +492,10 @@ def mirror_one(table, spec, manifest, today, dry_run):
                            "paging skipped or repeated rows")
     if dry_run:
         return len(rows), f"would export ({lower} .. {upper})"
+    return publish_window(table, state, rows, lower, upper, now)
+
+
+def publish_window(table, state, rows, lower, upper, now):
     if rows:
         start = (lower or "start")[:10]
         name = f"{table}-{start}-to-{upper[:10]}.csv.gz"
@@ -511,7 +516,7 @@ BAND_DEFINITION = ["band_id", "market_id", "band_index", "band_label", "band_lo"
                    "open_low", "open_high", "condition_id", "token_yes", "token_no"]
 
 
-def recent_definitions(manifest, today, dry_run):
+def recent_definitions(manifest, today, dry_run, *, recovery_rows=None):
     """A market and its bands reach the mirror CLOSED_AFTER_DAYS after the
     market's date, because a market row changes until it settles. Research
     on recent dates still needs which band is which bucket: on 11 Oct the
@@ -528,13 +533,16 @@ def recent_definitions(manifest, today, dry_run):
              "markets.resolution_date")):
         through = manifest["tables"].get(table, {}).get("through") or \
             (today - dt.timedelta(days=CLOSED_AFTER_DAYS)).isoformat()
-        filters = [(col, f"gt.{through}")]
-        rows = read_rows(table, spec, filters)
-        count_filters = filters if table == "markets" else \
-            [("select", "band_id,markets!inner(resolution_date)")] + filters
-        n = exact_count(table, count_filters)
-        if n != len(rows):
-            raise RuntimeError(f"{table} definitions: read {len(rows)} rows after {through}, the table has {n}")
+        if recovery_rows is None:
+            filters = [(col, f"gt.{through}")]
+            rows = read_rows(table, dict(spec, select=",".join(cols)), filters)
+            count_filters = filters if table == "markets" else \
+                [("select", "band_id,markets!inner(resolution_date)")] + filters
+            n = exact_count(table, count_filters)
+            if n != len(rows):
+                raise RuntimeError(f"{table} definitions: read {len(rows)} rows after {through}, the table has {n}")
+        else:
+            rows = recovery_rows(table, lower=through, upper=None, columns=cols)
         out[table] = len(rows)
         if dry_run or not rows:
             continue

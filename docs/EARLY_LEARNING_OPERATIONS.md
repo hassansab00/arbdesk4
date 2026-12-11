@@ -9,6 +9,17 @@ it does not write to production or recover an original maximum. Passing that
 narrow review does not establish full-day completeness. Review live changes
 and verify subsequent actual reader/learner runs separately.
 
+A day the collector cannot read because a routine report's clock is
+unreadable (a valid station prefix with a broken time token, as
+`clock_defects` proves it) fails the daily job the first time. The failure
+names those reports by fingerprint. A later attempt that stops on exactly
+the same reports, which an earlier attempt's own retained replies prove,
+is counted as `known_clock_defects` and attention, not as a failure.
+Collection carries on every run, so a repaired source still becomes
+verified, and no maximum is recorded for the day meanwhile. A different
+report, a conflicting version, a SPECI, another station or source, or a
+history that cannot be read still fails the job.
+
 The collector's bounded-window proof is retained in the new evidence schema.
 It distinguishes successful empty windows from failed, stale, conflicting or
 unparseable retrievals, without assuming one report cadence for every airport.

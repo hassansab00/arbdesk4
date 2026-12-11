@@ -46,7 +46,11 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 # A job name built at run time, or written by a script the workflow's script
 # starts, rather than spelled out in the workflow's own scripts.
 INDIRECT = {
-    ("archive_observations.yml", "archive_observations"): ("archive_observations.py", 'f"archive_{name}"'),
+    ("pipeline_intraday.yml", "probability_engine"): ("private_model_runner.py", "'scripts/probability_engine.py'"),
+    ("archive_observations.yml", "archive_observations"): ("private_archive_incremental.py", "'archive_observations'"),
+    ("archive_observations.yml", "restore_verdicts"): ("private_archive_incremental.py", "'restore_verdicts.py'"),
+    ("archive_observations.yml", "P2.9_honest_record"): ("private_training.py", "import honest_record as mod"),
+    ("archive_observations.yml", "P2.10_ensemble_record"): ("private_training.py", "import ensemble_record as mod"),
     ("forecasts.yml", "ingest_forecasts"): ("forecast_backfill_job.py", "scripts/ingest_forecasts.py"),
     ("pipeline_daily.yml", "ingest_forecasts"): ("forecast_nightly.py", "scripts/ingest_forecasts.py"),
 }
@@ -95,6 +99,9 @@ def _running_scripts(workflow_text):
     doc = yaml.safe_load(workflow_text)
     runs = []
     for job in (doc.get("jobs") or {}).values():
+        cond = job.get('if')
+        if cond is False or str(cond).replace(' ', '') == '${{false}}':
+            continue
         for step in job.get("steps", []):
             cond = step.get("if")
             if cond is False or str(cond).replace(" ", "") == "${{false}}":
