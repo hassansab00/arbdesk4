@@ -21,8 +21,8 @@ when the repository variable `AD4_PRIVATE_RETIREMENT` is `on` (Hassan's
 decision; not set by this PR), and then only datasets whose every reader job
 prepares a private mount listing that dataset in `--with-history`. The mount
 is sparse (tick.yml lists only `forecasts`) and can check out 7 of the 19
-archive datasets (`private_capture_prepare.HISTORY`); the other 12 cannot
-retire until it can. Then each eligible dataset is exported into a fresh private clone, committed with its receipts,
+archive datasets (`private_capture_prepare.HISTORY`); the other 12 could not
+retire until it could (changed below: they may while no job reads them). Then each eligible dataset is exported into a fresh private clone, committed with its receipts,
 read back from the pushed commit through `private_archive_read.verify_file`,
 and only then pruned with the exact count. `is_committed` fetches the private
 remote with the archive token in a header.
@@ -55,8 +55,36 @@ set order (`PYTHONHASHSEED`), so CI found `temperature_verify` reaching
 walk (checked on 8 hash seeds: 0 blocked jobs for each of the 7 datasets),
 and `temperature_verify` mounts forecasts and forecast_models.
 
-Open, in order: check the mounted jobs on their next real runs; let the mount
-check out the other 12 datasets; tables no archive dataset covers (for example
+**Datasets no job reads may retire (this PR).** The mount is what lets a
+reader job see pruned days; a dataset no enabled job reads needs no mount.
+`retirable` now refuses a dataset only when a job would miss its days, and a
+dataset outside `HISTORY` retires only while no enabled job reads it at all;
+the first job that does closes the gate again, named in the nightly plan.
+Listing a dataset the mount cannot check out in `--with-history` no longer
+counts as a mount (`private_capture_prepare` refuses it). Measured on this
+branch (`retirable` over the 19 datasets): 18 may retire, `live_capture` may
+not (7 jobs reach `tools/wxpredict/live_reader.py`, whose `record_files`
+globs the source checkout). Still read only from the source checkout, by
+tools no enabled job runs: `trades` (coverage, maker_backtest, trade_history,
+what_is_p), `books`, `observations`, `forecasts` and `edges`
+(restore_edge_marks, whose workflow is `if: false`); those tools have seen no
+archive day since 30 Nov either way. Nothing is switched on: retiring still
+needs `AD4_PRIVATE_RETIREMENT=on` (Hassan, 11 Dec 16:22Z: "Not yet").
+
+**Growth since the prunes stopped**, from each night's storage receipt
+(`storage_acceptance.py` in the archive run's log): 912.3 MiB on 12 Nov,
+1,100.3 on 19 Nov (20-30 Nov failed before the receipt), 1,299.6 on 2 Dec,
+1,389.1 on 3 Dec, 1,570.0 on 5 Dec, 1,734.5 on 7 Dec, 1,925.1 on 9 Dec,
+2,087.6 on 11 Dec: 788.0 MiB in the 9 days from 2 Dec, 87.6 a day. Which
+tables hold it is not measured yet; the first largest-tables list (#561) comes
+with the 12 Dec run. One lead to check against it: `predictive_validation`
+rewrites `derived_city_prediction_validation` four times a day (10 Dec:
+44,365,638 + 13,313,418 + 26,313,957 bytes of report JSON at 08:36, 14:36 and
+20:36Z, and 53,095,904 at the 11 Dec 02:36Z run, every row's fingerprint
+changed); whether that churn leaves the table bloated is not measured.
+
+Open, in order: check the mounted jobs on their next real runs; read the
+12 Dec largest-tables list and plan the archive from it; tables no archive dataset covers (for example
 `book_snapshots_full`) need their own guarded prunes, sized from the nightly
 largest-tables list (#561); a prune frees pages but does not shrink files, so
 getting under the limit needs a table rewrite, with Hassan's yes; then three

@@ -120,8 +120,10 @@ def test_retire_refuses_while_a_reader_is_unmounted(monkeypatch, tmp_path):
                         lambda root=None, dataset=None: [("backtest.yml", "backtest", ["weather_history"])])
     with pytest.raises(pr.RetirementRefused, match="observations: unmounted readers: backtest.yml:backtest"):
         pr.retire(tmp_path, "token", ["observations"])
-    monkeypatch.setattr(pr, "unmounted_readers", lambda root=None, dataset=None: [])
-    with pytest.raises(pr.RetirementRefused, match="trades: the private mount cannot"):
+    monkeypatch.setattr(pr, "unmounted_readers",
+                        lambda root=None, dataset=None: [("w.yml", "j", ["trade_reader"])])
+    with pytest.raises(pr.RetirementRefused,
+                       match="trades: the private mount cannot check out this dataset for its readers: w.yml:j"):
         pr.retire(tmp_path, "token", ["trades"])
 
 
@@ -280,8 +282,10 @@ def staged_retire(monkeypatch, tmp_path):
     return events, pending, tmp_path
 
 
-def test_retire_publishes_before_any_prune_and_skips_failed_exports(staged_retire):
+def test_retire_publishes_before_any_prune_and_skips_failed_exports(staged_retire, monkeypatch):
     events, pending, root = staged_retire
+    monkeypatch.setattr(pr, "unmounted_readers", lambda root=None, dataset=None:
+                        [("w.yml", "j", ["trade_reader"])] if dataset == "trades" else [])
     pending["observations"] = {"file": "stale-from-november"}
     report = pr.retire(root, "token", ["books", "forecasts", "observations", "trades"])
     assert events == [("export", "books"), ("export", "forecasts"), ("export", "observations"),
@@ -289,7 +293,7 @@ def test_retire_publishes_before_any_prune_and_skips_failed_exports(staged_retir
                       ("verify", "beef"), ("prune", "forecasts")]
     assert report["remote_commit"] == "beef" and report["ok"] is False
     assert report["datasets"]["observations"] == {"export_rc": 1}
-    # trades has no private reader mount, so it is neither exported nor pruned.
+    # A job reads trades and the mount cannot check it out: neither exported nor pruned.
     assert report["datasets"]["trades"]["refused"].startswith("the private mount cannot")
 
 
@@ -359,7 +363,8 @@ def test_a_sparse_mount_covers_only_the_datasets_it_lists(tmp_path):
     assert {j for _, j, _ in pr.unmounted_readers(root, "observations")} == {"env_only", "only_forecasts"}
     why = pr.retirable(["forecasts", "trades"], root)
     assert why["forecasts"].startswith("unmounted readers: w.yml:env_only")
-    assert why["trades"] == "the private mount cannot check out this dataset for its readers"
+    # history reads whatever it is given, and nothing here names a dataset.
+    assert why["trades"].startswith("the private mount cannot check out this dataset for its readers: w.yml:")
 
 
 SCAN_TREE = {
@@ -486,3 +491,42 @@ def test_a_reader_behind_an_import_cycle_is_reached_from_every_member(tmp_path):
     files["scripts/via_b.py"] = "import cycle_b\n"
     reach = pr.archive_readers(_tree(tmp_path, files))
     assert reach["cycle_a"] == reach["cycle_b"] == reach["via_b"] == {"history"}
+
+
+def test_a_dataset_the_mount_cannot_check_out_retires_only_while_no_job_reads_it(tmp_path):
+    """trades is not in HISTORY: no job can mount it. While no enabled job
+    reads it, no job misses its pruned days and it may retire. The first job
+    that reads it, even one that mounts everything else, closes the gate."""
+    files = {
+        "scripts/private_archive_read.py": "def verify_file(p): pass\n",
+        "scripts/trade_reader.py": """
+            import os
+            from private_archive_read import archive_root
+            TRADES = os.path.join(archive_root("."), "data", "archive", "trades")
+        """,
+        ".github/workflows/w.yml": """
+            on: workflow_dispatch
+            jobs:
+              off:
+                if: ${{ false }}
+                runs-on: ubuntu-latest
+                steps:
+                  - run: python scripts/trade_reader.py
+        """,
+    }
+    root = _tree(tmp_path, files)
+    assert pr.retirable(["trades", "forecasts"], root) == {"trades": None, "forecasts": None}
+    _tree(root, {".github/workflows/w.yml": """
+        on: workflow_dispatch
+        jobs:
+          reads:
+            runs-on: ubuntu-latest
+            env:
+              AD4_PRIVATE_ARCHIVE_READ_ROOT: /tmp/r
+            steps:
+              - run: python scripts/private_capture_prepare.py --history-only --with-history forecasts,trades
+              - run: python scripts/trade_reader.py
+    """})
+    why = pr.retirable(["trades", "forecasts"], root)
+    assert why == {"trades": "the private mount cannot check out this dataset for its readers: w.yml:reads",
+                   "forecasts": None}

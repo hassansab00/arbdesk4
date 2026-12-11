@@ -112,8 +112,9 @@ jobs:
     # job that still lacks the private mount. It deletes only when the
     # repository variable AD4_PRIVATE_RETIREMENT is `on`, which is Hassan's
     # decision, and scripts/private_retirement.py even then retires only the
-    # datasets every reader job's private mount lists. See that file for the
-    # order of the two phases.
+    # datasets no job would miss: every job that reads one mounts it, and a
+    # dataset the mount cannot check out retires only while no job reads it.
+    # See that file for the order of the two phases.
     needs: private_preservation
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
