@@ -66,6 +66,40 @@ def review(evidence):
             'certifies_complete_day': False}
 
 
+def clock_defects(text, station):
+    """Each routine report in one AWC reply whose clock is demonstrably unreadable.
+
+    A valid station prefix plus a clock-like token is required. Wrong stations,
+    generic garbage and truncated replies raise. SPECI reports are not listed.
+    """
+    if not isinstance(text, str) or len([x for x in text.splitlines() if x.strip()]) >= 400:
+        raise ValueError('Unsupported or truncated retained AWC response')
+    defects = []
+    for line_number, raw_line in enumerate(text.splitlines(), 1):
+        line = raw_line.strip().rstrip('=').strip()
+        if not line:
+            continue
+        prefix = re.match(r'^(?:(?:METAR|SPECI)\s+)?(?:COR\s+)?([A-Z0-9]{4})\s+(?:COR\s+)?(\S+)(?:\s|$)', line)
+        if not prefix or prefix[1] != station:
+            raise ValueError('Unknown report or wrong station in retained response')
+        if line.startswith('SPECI '):
+            continue  # An excluded report alone cannot invalidate routine point truth.
+        header = metar_contract.HEADER.match(line)
+        if header:
+            day, hour, minute = map(int, header.group(3, 4, 5))
+            if 1 <= day <= 31 and 0 <= hour < 24 and 0 <= minute < 60:
+                continue
+            reason = 'out_of_range_clock_fields'
+        else:
+            if not re.fullmatch(r'[0-9Z]{1,16}', prefix[2]) or not any(c.isdigit() for c in prefix[2]):
+                raise ValueError('Generic parse failure is not a demonstrated clock defect')
+            reason = 'malformed_clock_token'
+        defects.append(dict(line_number=line_number,
+            report_sha256=hashlib.sha256(line.encode()).hexdigest(),
+            time_token=prefix[2], reason=reason))
+    return defects
+
+
 def review_malformed_clocks(evidence):
     """Prove a specific unreadable routine-report clock, never repair it.
 
@@ -90,30 +124,7 @@ def review_malformed_clocks(evidence):
     parts += [(f'supplementary_windows[{i}]', r['response']) for i, r in enumerate(windows)]
     defects = []
     for part, text in parts:
-        if not isinstance(text, str) or len([x for x in text.splitlines() if x.strip()]) >= 400:
-            raise ValueError('Unsupported or truncated retained AWC response')
-        for line_number, raw_line in enumerate(text.splitlines(), 1):
-            line = raw_line.strip().rstrip('=').strip()
-            if not line:
-                continue
-            prefix = re.match(r'^(?:(?:METAR|SPECI)\s+)?(?:COR\s+)?([A-Z0-9]{4})\s+(?:COR\s+)?(\S+)(?:\s|$)', line)
-            if not prefix or prefix[1] != station:
-                raise ValueError('Unknown report or wrong station in retained response')
-            if line.startswith('SPECI '):
-                continue  # An excluded report alone cannot invalidate routine point truth.
-            header = metar_contract.HEADER.match(line)
-            if header:
-                day, hour, minute = map(int, header.group(3, 4, 5))
-                if 1 <= day <= 31 and 0 <= hour < 24 and 0 <= minute < 60:
-                    continue
-                reason = 'out_of_range_clock_fields'
-            else:
-                if not re.fullmatch(r'[0-9Z]{1,16}', prefix[2]) or not any(c.isdigit() for c in prefix[2]):
-                    raise ValueError('Generic parse failure is not a demonstrated clock defect')
-                reason = 'malformed_clock_token'
-            defects.append(dict(response=part, line_number=line_number,
-                report_sha256=hashlib.sha256(line.encode()).hexdigest(),
-                time_token=prefix[2], reason=reason))
+        defects += [dict(d, response=part) for d in clock_defects(text, station)]
     return dict(version=CLOCK_VERSION, evidence_id=evidence['evidence_id'],
         original_payload_sha256=evidence['payload_sha256'],
         verdict='disputed_unreadable_report_time' if defects else 'no_unreadable_routine_time_found',
