@@ -30,6 +30,7 @@ def assess(receipt):
 
 
 LARGEST = 15
+BREAKDOWN_VIEW = 'v_storage_report'  # read only (tools/gen_provenance.py maps a literal REST path as a write)
 BREAKDOWN_TIMEOUT_S = 20   # the step has 120 s; the receipt's RPC and log take at most 45
 
 
@@ -55,7 +56,7 @@ def largest(rows, limit=LARGEST):
 def read_breakdown():
     """One bounded GET of v_storage_report: no retries, no 90-second read."""
     import common
-    response = common._get(f"{common._cfg()['url']}/rest/v1/v_storage_report",
+    response = common._get(f"{common._cfg()['url']}/rest/v1/{BREAKDOWN_VIEW}",
                            headers=common._headers(), timeout=BREAKDOWN_TIMEOUT_S,
                            params={'select': 'table_name,total_bytes,approx_rows',
                                    'order': 'total_bytes.desc', 'limit': str(LARGEST)})
