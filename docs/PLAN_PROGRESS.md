@@ -18,14 +18,18 @@ preservation. Every night it counts, by dry-run prune, what each dataset's
 cutoff would take, and names every job that reads archived history without
 the private mount; it exports, commits and deletes nothing. It retires only
 when the repository variable `AD4_PRIVATE_RETIREMENT` is `on` (Hassan's
-decision; not set by this PR) AND no reader job is unmounted. Then each
-dataset is exported into a fresh private clone, committed with its receipts,
+decision; not set by this PR), and then only datasets whose every reader job
+prepares a private mount listing that dataset in `--with-history`. The mount
+is sparse (tick.yml lists only `forecasts`) and can check out 7 of the 19
+archive datasets (`private_capture_prepare.HISTORY`); the other 12 cannot
+retire until it can. Then each eligible dataset is exported into a fresh private clone, committed with its receipts,
 read back from the pushed commit through `private_archive_read.verify_file`,
 and only then pruned with the exact count. `is_committed` fetches the private
 remote with the archive token in a header.
 
-Open, in order: mount the private archive in the reader jobs the count names
-(nine at this PR); tables no archive dataset covers (for example
+Open, in order: mount the private archive, with every dataset, in the reader
+jobs the count names (twelve name `observations` at this PR); let the mount
+check out the other 12 datasets; tables no archive dataset covers (for example
 `book_snapshots_full`) need their own guarded prunes, sized from the nightly
 largest-tables list (#561); a prune frees pages but does not shrink files, so
 getting under the limit needs a table rewrite, with Hassan's yes; then three

@@ -100,8 +100,9 @@ jobs:
     # dataset's cutoff would take, by dry-run prune, and names every reader
     # job that still lacks the private mount. It deletes only when the
     # repository variable AD4_PRIVATE_RETIREMENT is `on`, which is Hassan's
-    # decision, and scripts/private_retirement.py refuses even then while any
-    # reader is unmounted. See that file for the order of the two phases.
+    # decision, and scripts/private_retirement.py even then retires only the
+    # datasets every reader job's private mount lists. See that file for the
+    # order of the two phases.
     needs: private_preservation
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest

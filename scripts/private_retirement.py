@@ -15,9 +15,12 @@ without mounting the private archive. It exports, commits and deletes nothing.
   * the repository variable AD4_PRIVATE_RETIREMENT is `on`. Removing rows from
     the live database is Hassan's decision, and that switch is where he makes
     it. The workflow passes the variable through; nothing here sets it;
-  * no reader is unmounted. A job that reads archived days from its own public
-    checkout would, after a private-only prune, fail (weather_history raises
-    StaleCheckout) or miss those days. So every such job mounts first.
+  * the dataset's readers can see it. A job that reads archived days from its
+    own public checkout would, after a private-only prune, fail
+    (weather_history raises StaleCheckout) or miss those days. The private
+    mount is sparse, so a dataset retires only when every reader job's mount
+    lists it, and only datasets the mount can check out at all; any other
+    dataset is skipped and named in the report.
 
 Then, per dataset, the existing archive_observations two phases, unchanged:
 export into a fresh private clone and read the file back off disk; commit and
@@ -125,9 +128,26 @@ def archive_readers(root=SOURCE):
     return reach
 
 
-def unmounted_readers(root=SOURCE):
+HISTORY_ARG = re.compile(r"--with-history\s+['\"]?([\w,]+)")
+
+
+def mountable():
+    """Datasets the private mount can check out for a reader job."""
+    from private_capture_prepare import HISTORY
+    return set(HISTORY)
+
+
+def unmounted_readers(root=SOURCE, dataset=None):
     """[(workflow, job, [reader modules])] for every enabled job that runs a
-    script reaching archived history without mounting the private archive."""
+    script reaching archived history but would not see `dataset`'s private
+    files: it prepares no private mount listing that dataset in
+    --with-history. With no dataset, jobs with no private mount at all.
+
+    Per dataset, because the mount is sparse: tick.yml mounts only
+    `forecasts`, so its readers would miss pruned observations even though
+    it is mounted. A job is held to every dataset whether or not it reads
+    that one, which refuses more than it must and never less.
+    """
     import yaml
 
     root = Path(root)
@@ -139,16 +159,36 @@ def unmounted_readers(root=SOURCE):
         for name, job in (doc.get("jobs") or {}).items():
             if str(job.get("if", "")).replace(" ", "") in ("${{false}}", "False"):
                 continue
-            text = yaml.safe_dump(job)
+            text = yaml.safe_dump(job, width=10**6)
             env = {**top, **(job.get("env") or {})}
-            if MOUNT in env or MOUNTER in text:
+            covered = {d for m in HISTORY_ARG.findall(text) for d in m.split(",") if d}
+            if dataset is None:
+                if MOUNT in env or MOUNTER in text:
+                    continue
+            elif MOUNTER in text and dataset in covered:
                 continue
             hits = set()
             for script in SCRIPT.findall(text):
-                hits |= reach.get(Path(script).stem, set())
+                # This job is the writer; it verifies files against the
+                # commit it pushed, never against a reader mount.
+                if Path(script).stem != Path(__file__).stem:
+                    hits |= reach.get(Path(script).stem, set())
             if hits:
                 found.append((workflow.name, name, sorted(hits)))
     return found
+
+
+def retirable(names, root=SOURCE):
+    """{dataset: None if it may retire, else why not}."""
+    allowed = mountable()
+    out = {}
+    for name in names:
+        if name not in allowed:
+            out[name] = "the private mount cannot check out this dataset for its readers"
+            continue
+        jobs = unmounted_readers(root, name)
+        out[name] = None if not jobs else "unmounted readers: " + ", ".join(f"{w}:{j}" for w, j, _ in jobs)
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -250,10 +290,12 @@ def retire(root, token, names, *, now=None):
 
     if os.environ.get(SWITCH) != "on":
         raise RetirementRefused(f"{SWITCH} is not on; rows leave the live database only on Hassan's decision")
-    unmounted = unmounted_readers()
-    if unmounted:
-        raise RetirementRefused("Reader jobs still read archived history without the private mount: "
-                                + ", ".join(f"{w}:{j}" for w, j, _ in unmounted))
+    why = retirable(names)
+    refused = {n: r for n, r in why.items() if r}
+    names = [n for n in names if not why[n]]
+    if not names:
+        raise RetirementRefused("No dataset may retire yet; " + "; ".join(
+            f"{n}: {r}" for n, r in sorted(refused.items())))
     root = Path(root).resolve()
     destination = private.validate_destination(root, incremental.DESTINATION, token)
     env = private.git_environment(incremental.DESTINATION, token)
@@ -272,7 +314,7 @@ def retire(root, token, names, *, now=None):
     # exactly its rows.
     ao.save_pending({})
 
-    report = {}
+    report = {n: {"refused": r} for n, r in refused.items()}
     for name in names:
         try:
             report[name] = {"export_rc": ao.export_one(ao.TABLES[name], name, args)}
@@ -284,7 +326,7 @@ def retire(root, token, names, *, now=None):
 
     paths = _changed(root, git)
     if not paths:
-        return {"ok": all(r["export_rc"] == 0 for r in report.values()),
+        return {"ok": all(report[n]["export_rc"] == 0 for n in names),
                 "remote_commit": None, "datasets": report}
     remote = _publish(root, token, destination, paths,
                       "Archive rows before live retirement")
@@ -298,7 +340,7 @@ def retire(root, token, names, *, now=None):
         except Exception as exc:                       # noqa: BLE001 - one dataset each
             report[name].update(prune_rc=1, error=type(exc).__name__)
 
-    ok = all(r["export_rc"] == 0 and r.get("prune_rc", 0) == 0 for r in report.values())
+    ok = all(report[n]["export_rc"] == 0 and report[n].get("prune_rc", 0) == 0 for n in names)
     return {"ok": ok, "remote_commit": remote, "datasets": report}
 
 
@@ -315,10 +357,13 @@ def main(argv=None):
               "unmounted_readers": [f"{w}:{j}" for w, j, _ in unmounted]}
     if args.mode == "plan":
         result["datasets"] = plan()
+        for name, why in retirable(sorted(result["datasets"])).items():
+            result["datasets"][name]["retirable"] = why is None
+            result["datasets"][name]["not_retirable_because"] = why
         result["would_delete"] = sum(int(d.get("would_delete") or 0)
                                      for d in result["datasets"].values())
         log_run("private_retirement", "ok", 0, {k: v for k, v in result.items() if k != "datasets"}
-                | {"datasets": {n: {k: d.get(k) for k in ("would_delete", "refused")}
+                | {"datasets": {n: {k: d.get(k) for k in ("would_delete", "refused", "retirable")}
                                 for n, d in result["datasets"].items()}})
         print(json.dumps(result, sort_keys=True, default=str))
         return 0
@@ -333,8 +378,10 @@ def main(argv=None):
         return 1
     token = os.environ.get("AD4_PRIVATE_ARCHIVE_TOKEN", "")
     try:
-        if os.environ.get(SWITCH) != "on" or unmounted:
-            raise RetirementRefused("Retirement is switched off or a reader is unmounted")
+        if os.environ.get(SWITCH) != "on":
+            raise RetirementRefused(f"{SWITCH} is not on")
+        if not any(why is None for why in retirable(names).values()):
+            raise RetirementRefused("No requested dataset may retire yet")
         root = Path(args.private_root or "").resolve()
         if (not token or not args.private_root or root.exists()
                 or root.is_relative_to(SOURCE) or SOURCE.is_relative_to(root)):

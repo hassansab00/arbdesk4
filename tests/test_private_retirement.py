@@ -94,7 +94,7 @@ def test_the_real_repository_scan_runs():
 
 def test_retire_refuses_unless_switched_on(monkeypatch, tmp_path):
     monkeypatch.delenv(pr.SWITCH, raising=False)
-    monkeypatch.setattr(pr, "unmounted_readers", lambda root=None: [])
+    monkeypatch.setattr(pr, "unmounted_readers", lambda root=None, dataset=None: [])
     with pytest.raises(pr.RetirementRefused, match="not on"):
         pr.retire(tmp_path, "token", ["observations"])
     monkeypatch.setenv(pr.SWITCH, "yes")
@@ -105,14 +105,17 @@ def test_retire_refuses_unless_switched_on(monkeypatch, tmp_path):
 def test_retire_refuses_while_a_reader_is_unmounted(monkeypatch, tmp_path):
     monkeypatch.setenv(pr.SWITCH, "on")
     monkeypatch.setattr(pr, "unmounted_readers",
-                        lambda root=None: [("backtest.yml", "backtest", ["weather_history"])])
-    with pytest.raises(pr.RetirementRefused, match="backtest.yml:backtest"):
+                        lambda root=None, dataset=None: [("backtest.yml", "backtest", ["weather_history"])])
+    with pytest.raises(pr.RetirementRefused, match="observations: unmounted readers: backtest.yml:backtest"):
         pr.retire(tmp_path, "token", ["observations"])
+    monkeypatch.setattr(pr, "unmounted_readers", lambda root=None, dataset=None: [])
+    with pytest.raises(pr.RetirementRefused, match="trades: the private mount cannot"):
+        pr.retire(tmp_path, "token", ["trades"])
 
 
 def test_main_retire_without_the_switch_clones_and_deletes_nothing(monkeypatch, tmp_path, capsys):
     monkeypatch.delenv(pr.SWITCH, raising=False)
-    monkeypatch.setattr(pr, "unmounted_readers", lambda root=None: [])
+    monkeypatch.setattr(pr, "unmounted_readers", lambda root=None, dataset=None: [])
     logged = []
     monkeypatch.setattr("common.log_run", lambda *a: logged.append(a))
     calls = []
@@ -234,7 +237,7 @@ def staged_retire(monkeypatch, tmp_path):
     import private_archive_snapshot as private
 
     monkeypatch.setenv(pr.SWITCH, "on")
-    monkeypatch.setattr(pr, "unmounted_readers", lambda root=None: [])
+    monkeypatch.setattr(pr, "unmounted_readers", lambda root=None, dataset=None: [])
     events = []
     pending = {}
     monkeypatch.setattr(private, "validate_destination", lambda *a, **k: {"branch": "main"})
@@ -265,11 +268,13 @@ def staged_retire(monkeypatch, tmp_path):
 def test_retire_publishes_before_any_prune_and_skips_failed_exports(staged_retire):
     events, pending, root = staged_retire
     pending["observations"] = {"file": "stale-from-november"}
-    report = pr.retire(root, "token", ["forecasts", "observations", "trades"])
-    assert events == [("export", "forecasts"), ("export", "observations"), ("export", "trades"),
-                      ("publish",), ("prune", "forecasts"), ("prune", "trades")]
+    report = pr.retire(root, "token", ["books", "forecasts", "observations", "trades"])
+    assert events == [("export", "books"), ("export", "forecasts"), ("export", "observations"),
+                      ("publish",), ("prune", "books"), ("prune", "forecasts")]
     assert report["remote_commit"] == "beef" and report["ok"] is False
     assert report["datasets"]["observations"] == {"export_rc": 1}
+    # trades has no private reader mount, so it is neither exported nor pruned.
+    assert report["datasets"]["trades"]["refused"].startswith("the private mount cannot")
 
 
 def test_no_prune_runs_when_publishing_fails(staged_retire, monkeypatch):
@@ -280,5 +285,38 @@ def test_no_prune_runs_when_publishing_fails(staged_retire, monkeypatch):
 
     monkeypatch.setattr(pr, "_publish", fail)
     with pytest.raises(pr.RetirementRefused):
-        pr.retire(root, "token", ["forecasts", "trades"])
+        pr.retire(root, "token", ["books", "forecasts"])
     assert not [e for e in events if e[0] == "prune"]
+
+
+def test_a_sparse_mount_covers_only_the_datasets_it_lists(tmp_path):
+    files = dict(READER_TREE)
+    files[".github/workflows/w.yml"] = """
+        on: workflow_dispatch
+        jobs:
+          only_forecasts:
+            runs-on: ubuntu-latest
+            env:
+              AD4_PRIVATE_ARCHIVE_READ_ROOT: /tmp/r
+            steps:
+              - run: python scripts/private_capture_prepare.py --private-root x --github-env --with-history forecasts
+              - run: python scripts/history.py
+          two:
+            runs-on: ubuntu-latest
+            steps:
+              - run: python scripts/private_capture_prepare.py --private-root x --with-history forecasts,observations
+              - run: python scripts/uses_history.py
+          env_only:
+            runs-on: ubuntu-latest
+            env:
+              AD4_PRIVATE_ARCHIVE_READ_ROOT: /tmp/r
+            steps:
+              - run: python scripts/history.py
+    """
+    root = _tree(tmp_path, files)
+    assert pr.unmounted_readers(root) == []
+    assert pr.unmounted_readers(root, "forecasts") == [("w.yml", "env_only", ["history"])]
+    assert {j for _, j, _ in pr.unmounted_readers(root, "observations")} == {"env_only", "only_forecasts"}
+    why = pr.retirable(["forecasts", "trades"], root)
+    assert why["forecasts"].startswith("unmounted readers: w.yml:env_only")
+    assert why["trades"] == "the private mount cannot check out this dataset for its readers"
