@@ -122,7 +122,7 @@ jobs:
         timeout-minutes: 2
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-        run: PYTHONPATH=scripts:tools .venv/bin/python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models --with-history forecasts
+        run: PYTHONPATH=scripts:tools .venv/bin/python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models --with-history forecasts,forecast_models
 
       - name: Trade prints, started beside the other steps (replaces n8n P0.4)
         # IN THE BACKGROUND, NOT LAST (28 Sep). Run last, the trade prints got

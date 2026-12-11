@@ -25,7 +25,13 @@ def _tree(tmp_path, files):
 
 READER_TREE = {
     "scripts/private_archive_read.py": "def verify_file(p): pass\n",
-    "scripts/history.py": "from private_archive_read import verify_file\n",
+    # A generic reader: it joins data/archive with whatever dataset it is given.
+    "scripts/history.py": """
+        import os
+        from private_archive_read import archive_root
+        def read(name):
+            return os.path.join(archive_root("."), "data", "archive", name)
+    """,
     "scripts/uses_history.py": "import history\n",
     "scripts/launches.py": """
         import subprocess, sys
@@ -36,6 +42,10 @@ READER_TREE = {
         # nor here: scripts/history.py
     ''',
     "scripts/private_writer.py": "import private_archive_read\n",
+    "scripts/mirror_only.py": """
+        from private_archive_read import verify_file
+        verify_file("data/mirror/manifest.json")
+    """,
     "scripts/unrelated.py": "import json\n",
 }
 
@@ -47,8 +57,10 @@ def test_readers_are_found_through_imports_and_launched_scripts(tmp_path):
     assert reach["launches"] == {"history"}
     # A docstring or comment naming a script does not run it.
     assert reach["only_mentions"] == set()
-    # The archive's own private_* writers are not readers.
+    # The archive's own private_* writers are not readers, and neither is a
+    # module that only verifies private files outside data/archive.
     assert reach["private_writer"] == set()
+    assert reach["mirror_only"] == set()
     assert reach["unrelated"] == set()
 
 
@@ -348,3 +360,117 @@ def test_a_sparse_mount_covers_only_the_datasets_it_lists(tmp_path):
     why = pr.retirable(["forecasts", "trades"], root)
     assert why["forecasts"].startswith("unmounted readers: w.yml:env_only")
     assert why["trades"] == "the private mount cannot check out this dataset for its readers"
+
+
+SCAN_TREE = {
+    **READER_TREE,
+    # Says where rows went, and names a script in its help: neither is a read.
+    "scripts/messages.py": """
+        import argparse
+        GONE = "those days are in data/archive"
+        argparse.ArgumentParser().add_argument("--x", help="see scripts/history.py")
+    """,
+    # A reader that globs the source checkout, not the private mount.
+    "scripts/source_reader.py": """
+        import glob
+        def files():
+            return glob.glob("data/archive/books/*.csv.gz")
+    """,
+    # Callers of the generic reader, naming its dataset three ways.
+    "scripts/names_books.py": """
+        import history
+        DATASET = "books"
+        history.archive_files(DATASET)
+    """,
+    "scripts/names_through_a_module.py": """
+        import history, names_books
+        history.archived(names_books.DATASET)
+    """,
+    "scripts/names_nothing.py": """
+        import sys, history
+        history.archive_files(sys.argv[1])
+    """,
+    # Mounts its own complete clone (private_candidate.activate).
+    "scripts/private_candidate.py": "import uses_history\n",
+}
+
+
+def test_only_paths_in_code_are_archive_reads(tmp_path):
+    root = _tree(tmp_path, SCAN_TREE)
+    reads = pr.archive_reads(root)
+    assert "messages" not in reads and "mirror_only" not in reads
+    assert reads["history"] == ({pr.ANY}, True)
+    assert reads["source_reader"] == ({"books"}, False)
+    # Help text naming a script does not launch it.
+    assert pr.archive_readers(root)["messages"] == set()
+
+
+def test_a_generic_reader_is_held_to_what_its_callers_name(tmp_path):
+    files = dict(SCAN_TREE)
+    files[".github/workflows/w.yml"] = """
+        on: workflow_dispatch
+        jobs:
+          books_mounted:
+            runs-on: ubuntu-latest
+            steps:
+              - run: python scripts/private_capture_prepare.py --history-only --with-history books
+              - run: python scripts/names_books.py
+          books_by_module:
+            runs-on: ubuntu-latest
+            steps:
+              - run: python scripts/private_capture_prepare.py --history-only --with-history forecasts
+              - run: python scripts/names_through_a_module.py
+          any_dataset:
+            runs-on: ubuntu-latest
+            steps:
+              - run: python scripts/private_capture_prepare.py --history-only --with-history books
+              - run: python scripts/names_nothing.py
+          source_checkout:
+            runs-on: ubuntu-latest
+            steps:
+              - run: python scripts/private_capture_prepare.py --history-only --with-history books
+              - run: python scripts/source_reader.py
+          self_mounted:
+            runs-on: ubuntu-latest
+            steps:
+              - run: python scripts/private_candidate.py
+          prose:
+            runs-on: ubuntu-latest
+            steps:
+              - run: python scripts/messages.py
+    """
+    root = _tree(tmp_path, files)
+    assert pr.unmounted_readers(root, "books") == [
+        ("w.yml", "books_by_module", ["history"]),
+        ("w.yml", "source_checkout", ["source_reader (source checkout)"]),
+    ]
+    # Only the caller that names no constant could read forecasts.
+    assert pr.unmounted_readers(root, "forecasts") == [("w.yml", "any_dataset", ["history"])]
+    assert pr.unmounted_readers(root) == []
+
+
+def test_private_candidate_points_every_archive_reader_at_its_own_clone(monkeypatch, tmp_path):
+    """SELF_MOUNTED trusts private_candidate to mount its own clone; this
+    holds activate() to that."""
+    import private_candidate as candidate
+    monkeypatch.syspath_prepend(str(candidate.archive.SOURCE_ROOT / "tools"))
+    from wxpredict import common
+    assert pr.SELF_MOUNTED == {"private_candidate"}
+    monkeypatch.setattr(candidate.training, "outside_source", lambda root: root)
+    monkeypatch.setattr(candidate.archive, "git", lambda *a: "c" * 40)
+    monkeypatch.setattr(common, "use_root", lambda root: None)
+    # setenv, not delenv: monkeypatch then restores what activate() writes.
+    for key in ("MODEL", "TRAINING", "CAPTURE", "RESEARCH", "ARCHIVE_READ"):
+        monkeypatch.setenv(f"AD4_PRIVATE_{key}_ROOT", "unset")
+        monkeypatch.setenv(f"AD4_PRIVATE_{key}_COMMIT", "unset")
+    candidate.activate(tmp_path)
+    import os
+    assert os.environ["AD4_PRIVATE_ARCHIVE_READ_ROOT"] == str(tmp_path)
+    assert os.environ["AD4_PRIVATE_ARCHIVE_READ_COMMIT"] == "c" * 40
+
+
+def test_every_reader_job_mounts_each_history_dataset_it_reads():
+    """The retirement gate opens per dataset only when this holds; pinning it
+    keeps a new reader job from closing it again unnoticed."""
+    for dataset in sorted(pr.mountable()):
+        assert pr.unmounted_readers(dataset=dataset) == [], dataset

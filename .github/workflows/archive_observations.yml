@@ -85,14 +85,25 @@ jobs:
       - name: Preserve nightly training and learning outputs privately
         if: ${{ !cancelled() && github.event.inputs.archive_only != 'true' }}
         run: PYTHONPATH=scripts:tools python scripts/private_training.py --private-root "$RUNNER_TEMP/ad4-incremental"
+      # The scoring below reads archived forecasts through weather_history.
+      # It reads them from this verified mount or refuses: the step points the
+      # reader at the mount and takes its commit from it, so a mount that was
+      # not prepared fails the step instead of falling back to the public
+      # checkout (scripts/private_retirement.py names what each job reads).
+      - name: Prepare verified private history for scoring
+        if: ${{ !cancelled() && github.event.inputs.archive_only != 'true' }}
+        timeout-minutes: 3
+        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$RUNNER_TEMP/ad4-history-reader" --history-only --with-history forecasts,forecast_models
       - name: Score original city predictions with the private candidate registry
         if: ${{ !cancelled() && github.event.inputs.archive_only != 'true' }}
         timeout-minutes: 4
         env:
           PYTHONPATH: scripts:tools
           AD4_PRIVATE_MODEL_ROOT: ${{ runner.temp }}/ad4-incremental
+          AD4_PRIVATE_ARCHIVE_READ_ROOT: ${{ runner.temp }}/ad4-history-reader
         run: |
           export AD4_PRIVATE_MODEL_COMMIT="$(git -C "$AD4_PRIVATE_MODEL_ROOT" rev-parse HEAD)"
+          export AD4_PRIVATE_ARCHIVE_READ_COMMIT="$(git -C "$AD4_PRIVATE_ARCHIVE_READ_ROOT" rev-parse HEAD)"
           python scripts/private_model_runner.py scripts/predictive_validation.py --score-only
   private_retirement:
     # LIVE ROWS LEAVE ONLY AFTER THE PRIVATE ARCHIVE HOLDS THEM (11 Dec; Hassan

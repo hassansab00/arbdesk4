@@ -88,3 +88,52 @@ except reader.PrivateArchiveUnavailable:pass
 else:raise AssertionError('Modified private file was not refused')
 '''
     subprocess.run([sys.executable, '-c', code], env=env, check=True, capture_output=True)
+
+
+def test_a_history_only_mount_holds_the_listed_datasets_and_nothing_live(history, tmp_path, monkeypatch):
+    """Jobs that only read archived history mount just those datasets: no live
+    capture files are selected, no capture rows are counted, and the result
+    tells --github-env not to point the capture reader at this mount."""
+    from types import SimpleNamespace
+    root, commit = history
+    monkeypatch.setattr(prepare.requests, 'get', lambda *a, **k: SimpleNamespace(status_code=200, json=lambda: {
+        'full_name': prepare.reader.REPO, 'private': True, 'visibility': 'private', 'default_branch': 'main'}))
+    original = prepare.git
+    commands = []
+    def local_git(dest, *args, **kwargs):
+        commands.append(args)
+        if args[0] == 'fetch':
+            return original(dest, 'fetch', '--quiet', str(root), 'HEAD', **kwargs)
+        return original(dest, *args, **kwargs)
+    monkeypatch.setattr(prepare, 'git', local_git)
+    monkeypatch.setattr(prepare, 'select_paths', lambda *a: pytest.fail('live capture is not selected'))
+    mount = tmp_path / 'mount'
+    result = prepare.prepare(mount, 'fixture-credential', history=['forecasts', 'forecast_models'], history_only=True)
+    assert result['history_only'] is True and result['commit'] == commit
+    assert result['files'] == 2 and result['rows'] == 0
+    assert not (result['training'] or result['models'] or result['research'])
+    checked_out = {p.parent.name for p in (mount / 'data/archive').rglob('*.csv.gz')}
+    assert checked_out == {'forecasts', 'forecast_models'}
+    assert not any(c[0] in ('push', 'commit') for c in commands)
+    assert not any('fixture-credential' in str(c) for c in commands)
+    for bad in (dict(history=()), dict(history=['forecasts'], include_training=True),
+                dict(history=['forecasts'], include_models=True),
+                dict(history=['forecasts'], include_research=True)):
+        with pytest.raises(ValueError, match='history-only'):
+            prepare.prepare(tmp_path / 'refused', 'fixture-credential', history_only=True, **bad)
+
+
+def test_history_only_writes_only_the_archive_reader_environment(history, tmp_path, monkeypatch):
+    root, commit = history
+    out = tmp_path / 'github_env'
+    monkeypatch.setenv('GITHUB_ENV', str(out))
+    monkeypatch.setattr(prepare, 'prepare', lambda *a, **k: {
+        'root': str(root), 'commit': commit, 'files': 2, 'rows': 0, 'training': False, 'models': False,
+        'research': False, 'history': list(k['history']), 'history_only': k['history_only']})
+    monkeypatch.setattr(sys, 'argv', ['private_capture_prepare.py', '--private-root', str(tmp_path / 'm'),
+                                      '--history-only', '--with-history', 'forecasts,forecast_models', '--github-env'])
+    assert prepare.main() in (0, None)
+    written = out.read_text()
+    assert 'AD4_PRIVATE_ARCHIVE_READ_ROOT=' + str(root) in written
+    assert 'AD4_PRIVATE_ARCHIVE_READ_COMMIT=' + commit in written
+    assert 'AD4_PRIVATE_CAPTURE' not in written

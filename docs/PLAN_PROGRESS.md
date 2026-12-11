@@ -27,8 +27,32 @@ read back from the pushed commit through `private_archive_read.verify_file`,
 and only then pruned with the exact count. `is_committed` fetches the private
 remote with the archive token in a header.
 
-Open, in order: mount the private archive, with every dataset, in the reader
-jobs the count names (twelve name `observations` at this PR); let the mount
+**Reader jobs mounted (PR after #563).** The scan now finds readers by what
+they read: a module that names a `data/archive/<dataset>` path in code (a
+message or help text that only says where rows went is not a read), and for
+the generic `weather_history` the datasets its callers in the job name. A
+module that verifies private files outside `data/archive` (the capture
+mirror, the training seed) is no longer counted. A reader that globs the
+source checkout instead of going through `private_archive_read` blocks its
+dataset even when the job is mounted. Measured on this branch against main
+(`unmounted_readers(dataset=...)`, jobs blocked): books 10 -> 0,
+forecast_models 9 -> 0, forecasts 8 -> 0, ladders 10 -> 0, observations
+9 -> 0, probabilities 9 -> 0, resolution 10 -> 0. To get there, a
+`--history-only` mount (`private_capture_prepare.py`: only the listed
+datasets, no live capture files, and no capture-reader environment) was
+added to `weather_model` (forecasts, forecast_models, observations),
+`forecasts` (forecasts, forecast_models) and `backtest` (forecasts,
+forecast_models, books, ladders); `tick` and `private_candidate_proof` list
+`forecast_models` as well; private preservation's scoring step mounts
+forecasts and forecast_models; and `private_candidate.activate` points the
+archive reader at its own full clone, which a test pins.
+`test_every_reader_job_mounts_each_history_dataset_it_reads` keeps it so.
+Not verified yet: the new mount steps on a real run (they need the private
+token, which only the workflows hold). Still named with no mount, and not
+retirable either way: `temperature_verify` reaches `live_reader`
+(`live_capture`, which the mount cannot check out).
+
+Open, in order: check the mounted jobs on their next real runs; let the mount
 check out the other 12 datasets; tables no archive dataset covers (for example
 `book_snapshots_full`) need their own guarded prunes, sized from the nightly
 largest-tables list (#561); a prune frees pages but does not shrink files, so
