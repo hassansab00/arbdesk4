@@ -18,9 +18,13 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 6
     env:
       PYTHONPATH: scripts
+      # Fail closed until the step below mounts the private archive: the
+      # verification reaches weather_history (forecasts, forecast_models).
+      AD4_PRIVATE_ARCHIVE_READ_ROOT: /tmp/ad4-history-reader-${{ github.run_id }}-${{ github.run_attempt }}
+      AD4_PRIVATE_ARCHIVE_READ_COMMIT: unavailable
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       TEMP_BOOTSTRAP: ${{ inputs.bootstrap }}
@@ -32,6 +36,11 @@ jobs:
       - name: Install operational dependencies
         timeout-minutes: 2
         run: pip install -r requirements.runtime.txt
+      - name: Prepare verified private history
+        timeout-minutes: 2
+        env:
+          AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
+        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_ARCHIVE_READ_ROOT" --history-only --with-history forecasts,forecast_models --github-env
       - name: Verify bounded temperature research operations
         timeout-minutes: 2
         run: |

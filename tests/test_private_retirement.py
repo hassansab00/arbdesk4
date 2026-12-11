@@ -474,3 +474,15 @@ def test_every_reader_job_mounts_each_history_dataset_it_reads():
     keeps a new reader job from closing it again unnoticed."""
     for dataset in sorted(pr.mountable()):
         assert pr.unmounted_readers(dataset=dataset) == [], dataset
+
+
+def test_a_reader_behind_an_import_cycle_is_reached_from_every_member(tmp_path):
+    """A memoised walk stored cycle_b's readers while cycle_a was still on its
+    stack, so cycle_b (and whatever imports it) missed history; which module
+    was hit depended on set order, so CI and local runs disagreed."""
+    files = dict(READER_TREE)
+    files["scripts/cycle_a.py"] = "import cycle_b, history\n"
+    files["scripts/cycle_b.py"] = "import cycle_a\n"
+    files["scripts/via_b.py"] = "import cycle_b\n"
+    reach = pr.archive_readers(_tree(tmp_path, files))
+    assert reach["cycle_a"] == reach["cycle_b"] == reach["via_b"] == {"history"}

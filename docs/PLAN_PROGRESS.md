@@ -48,9 +48,12 @@ forecasts and forecast_models; and `private_candidate.activate` points the
 archive reader at its own full clone, which a test pins.
 `test_every_reader_job_mounts_each_history_dataset_it_reads` keeps it so.
 Not verified yet: the new mount steps on a real run (they need the private
-token, which only the workflows hold). Still named with no mount, and not
-retirable either way: `temperature_verify` reaches `live_reader`
-(`live_capture`, which the mount cannot check out).
+token, which only the workflows hold). **Fixed in #529:** `archive_readers`
+memoised a depth-first walk, which on import cycles lost readers depending on
+set order (`PYTHONHASHSEED`), so CI found `temperature_verify` reaching
+`weather_history` where a local run did not. Each module now gets its own
+walk (checked on 8 hash seeds: 0 blocked jobs for each of the 7 datasets),
+and `temperature_verify` mounts forecasts and forecast_models.
 
 Open, in order: check the mounted jobs on their next real runs; let the mount
 check out the other 12 datasets; tables no archive dataset covers (for example

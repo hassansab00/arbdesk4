@@ -265,23 +265,19 @@ def archive_readers(root=SOURCE):
     modules = _modules(root)
     graph = {name: _edges(path, modules) for name, path in modules.items()}
     direct = set(archive_reads(root))
+    # One walk per module. A memoised depth-first walk is wrong on import
+    # cycles: a module first reached while a cycle member is on the stack
+    # stores what it saw then, without that member's readers, and the result
+    # depended on set order, i.e. on PYTHONHASHSEED.
     reach = {}
-
-    def visit(name, stack):
-        if name in reach:
-            return reach[name]
-        if name in stack:
-            return set()
-        stack.add(name)
-        found = {name} if name in direct else set()
-        for dep in graph.get(name, ()):
-            found |= visit(dep, stack)
-        stack.discard(name)
-        reach[name] = found
-        return found
-
-    for name in modules:
-        visit(name, set())
+    for start in modules:
+        seen, todo = set(), [start]
+        while todo:
+            name = todo.pop()
+            if name not in seen:
+                seen.add(name)
+                todo.extend(graph.get(name, ()))
+        reach[start] = seen & direct
     return reach
 
 
