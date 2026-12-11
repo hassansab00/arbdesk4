@@ -48,9 +48,12 @@ forecasts and forecast_models; and `private_candidate.activate` points the
 archive reader at its own full clone, which a test pins.
 `test_every_reader_job_mounts_each_history_dataset_it_reads` keeps it so.
 Not verified yet: the new mount steps on a real run (they need the private
-token, which only the workflows hold). Still named with no mount, and not
-retirable either way: `temperature_verify` reaches `live_reader`
-(`live_capture`, which the mount cannot check out).
+token, which only the workflows hold). **Fixed in #529:** `archive_readers`
+memoised a depth-first walk, which on import cycles lost readers depending on
+set order (`PYTHONHASHSEED`), so CI found `temperature_verify` reaching
+`weather_history` where a local run did not. Each module now gets its own
+walk (checked on 8 hash seeds: 0 blocked jobs for each of the 7 datasets),
+and `temperature_verify` mounts forecasts and forecast_models.
 
 Open, in order: check the mounted jobs on their next real runs; let the mount
 check out the other 12 datasets; tables no archive dataset covers (for example
@@ -686,6 +689,39 @@ order:
   (`trig_01KbKRaWUvyM5rVwzkZLZvim`; counted 29 Oct, below the look), da_floor:v1 second look
   (`trig_01D6fCuEL6KDsHRe1EVPmMeq`; due since 14 Nov, waits on a database
   connection, retries daily). sd_corr:v1's second look ran 15 Nov: rejected (above).
+
+## 30 Nov: the platform has been down since 19 Nov 22:36Z (Supabase egress quota)
+
+- **What:** every AD4 clock run since 19 Nov 22:36Z fails. Supabase answers
+  every REST request with HTTP 402: "Service for this project is restricted
+  due to the following violations: exceed_egress_quota. The project owner must
+  upgrade their plan or remove spend caps to restore service." (job logs of
+  run 44630149679, 19 Nov 22:36Z, and run 46392058129, 30 Nov 09:36Z). No tick,
+  checkpoint, price, nightly fit, archive or paper trade has run since; the
+  nightly mirror commits only the market and station-report files it fetches
+  from outside the database. **Needs Hassan:** the plan or the spend cap
+  (Supabase dashboard, billing).
+- **The learning changes of #521, on the nights that ran (17-19 Nov):**
+  - The station correction went live on 17 Nov as built
+    (`data/mirror/derived_station_correction`): leads 0-2 `own_w:v1`, 329
+    cells each; lead 3 `p39`, 329 cells. First-night weights 0.9 to 1.1; 18 Nov
+    0.8 to 1.2. Of 987 stepped weights, 0 moved more than 0.10.
+  - Model choice by city and horizon learns
+    (`data/eval/wxpredict/city_calibration/2026-11-19.json`): 179 cells with 10
+    or more older dates. 61 validated, 112 held by their unseen-date gate, 6 kept
+    a still-fresh previous choice; one cell switched on 18 Nov.
+  - **Failed: same-day calibration by city and phase.** 93 cells had 10 or
+    more older training dates on 19 Nov and every one was still held for
+    "insufficient ... dates": its pooled sample has its own gate,
+    `min_pool_dates` 20, which #521 missed (12 of 20 available). Lowered to
+    10 here, the same decision; `min_pool_rows` 200 is unchanged.
+  - Early-city strength: at most 6 older dates on 19 Nov; not yet 10.
+- **Morning log-loss acceptance (due 30 Nov): not measurable yet.** 4 settled
+  target dates (15-18 Nov, 137 scored first calls) before the outage, against
+  the 14 the acceptance needs. Their mean log loss is 1.366; that is not a
+  verdict. Re-armed to wait for the platform.
+- **da_floor's last look:** still no database read tool in the session, and
+  the database refuses reads anyway.
 
 ## P3.10 ensemble record test (R23) — 17 Nov: first look, does not add to the price
 
