@@ -1,0 +1,494 @@
+{
+ "contract": "fec-v1",
+ "counts": {
+  "first_date": "2026-10-03",
+  "last_date": "2026-10-22",
+  "left_out_not_one_winner": 0,
+  "pairs_by_date": {
+   "2026-10-03": 61,
+   "2026-10-04": 234,
+   "2026-10-05": 234,
+   "2026-10-06": 232,
+   "2026-10-07": 199,
+   "2026-10-08": 234,
+   "2026-10-09": 234,
+   "2026-10-10": 234,
+   "2026-10-11": 234,
+   "2026-10-12": 233,
+   "2026-10-13": 234,
+   "2026-10-14": 233,
+   "2026-10-15": 232,
+   "2026-10-16": 166,
+   "2026-10-17": 234,
+   "2026-10-18": 234,
+   "2026-10-19": 233,
+   "2026-10-20": 232,
+   "2026-10-21": 234,
+   "2026-10-22": 234
+  },
+  "pairs_on_settled_dates": 4395,
+  "scored": 4395,
+  "settled_dates": 20,
+  "winner_disagrees_with_fact_band_outcome": 0
+ },
+ "export_date": "2026-10-25",
+ "look_1": {
+  "by_checkpoint": {
+   "morning": {
+    "ch": {
+     "cover80": 0.8314,
+     "cover80_n": 866,
+     "cover80_vs_settlement": 0.8291,
+     "logloss": 1.4204,
+     "top1": 0.4169,
+     "top1_wilson95": [
+      0.3845,
+      0.45
+     ],
+     "width80_c": 2.88
+    },
+    "cities": 47,
+    "dates": 20,
+    "gain_rd1_minus_rd3": {
+     "ci90": [
+      0.1109,
+      0.1655
+     ],
+     "ci95": [
+      0.1065,
+      0.1706
+     ],
+     "dates": 20,
+     "mean": 0.1383,
+     "n": 866
+    },
+    "inc": {
+     "cover80": 0.8141,
+     "cover80_n": 866,
+     "cover80_vs_settlement": 0.8129,
+     "logloss": 1.5586,
+     "top1": 0.3522,
+     "top1_wilson95": [
+      0.3211,
+      0.3846
+     ],
+     "width80_c": 3.204
+    },
+    "market_information_only": {
+     "dates": 20,
+     "logloss": {
+      "market": 1.104,
+      "rd1": 1.5514,
+      "rd3": 1.4188
+     },
+     "n": 786,
+     "rd3_minus_market": {
+      "ci90": [
+       -0.3603,
+       -0.2705
+      ],
+      "ci95": [
+       -0.37,
+       -0.2625
+      ],
+      "dates": 20,
+      "mean": -0.3148,
+      "n": 786
+     },
+     "top1": {
+      "market": 0.5115,
+      "rd1": 0.3575,
+      "rd3": 0.4135
+     }
+    },
+    "n": 866
+   },
+   "noon": {
+    "ch": {
+     "cover80": 0.7966,
+     "cover80_n": 885,
+     "cover80_vs_settlement": 0.7876,
+     "logloss": 1.1522,
+     "top1": 0.5096,
+     "top1_wilson95": [
+      0.4767,
+      0.5424
+     ],
+     "width80_c": 2.158
+    },
+    "cities": 47,
+    "dates": 20,
+    "gain_rd1_minus_rd3": {
+     "ci90": [
+      0.0557,
+      0.0906
+     ],
+     "ci95": [
+      0.053,
+      0.0939
+     ],
+     "dates": 20,
+     "mean": 0.0732,
+     "n": 885
+    },
+    "inc": {
+     "cover80": 0.7989,
+     "cover80_n": 885,
+     "cover80_vs_settlement": 0.7932,
+     "logloss": 1.2254,
+     "top1": 0.4881,
+     "top1_wilson95": [
+      0.4553,
+      0.521
+     ],
+     "width80_c": 2.333
+    },
+    "market_information_only": {
+     "dates": 20,
+     "logloss": {
+      "market": 0.8587,
+      "rd1": 1.2251,
+      "rd3": 1.1563
+     },
+     "n": 796,
+     "rd3_minus_market": {
+      "ci90": [
+       -0.3436,
+       -0.2558
+      ],
+      "ci95": [
+       -0.3513,
+       -0.2498
+      ],
+      "dates": 20,
+      "mean": -0.2976,
+      "n": 796
+     },
+     "top1": {
+      "market": 0.6256,
+      "rd1": 0.4824,
+      "rd3": 0.505
+     }
+    },
+    "n": 885
+   },
+   "postpeak_1h": {
+    "ch": {
+     "cover80": 0.818,
+     "cover80_n": 868,
+     "cover80_vs_settlement": 0.7995,
+     "logloss": 0.6152,
+     "top1": 0.7972,
+     "top1_wilson95": [
+      0.7692,
+      0.8226
+     ],
+     "width80_c": 1.018
+    },
+    "cities": 46,
+    "dates": 20,
+    "gain_rd1_minus_rd3": {
+     "ci90": [
+      0.0061,
+      0.0283
+     ],
+     "ci95": [
+      0.0042,
+      0.0305
+     ],
+     "dates": 20,
+     "mean": 0.0176,
+     "n": 868
+    },
+    "inc": {
+     "cover80": 0.8099,
+     "cover80_n": 868,
+     "cover80_vs_settlement": 0.7903,
+     "logloss": 0.6328,
+     "top1": 0.7823,
+     "top1_wilson95": [
+      0.7536,
+      0.8084
+     ],
+     "width80_c": 1.055
+    },
+    "market_information_only": {
+     "dates": 20,
+     "logloss": {
+      "market": 0.2846,
+      "rd1": 0.6377,
+      "rd3": 0.6217
+     },
+     "n": 775,
+     "rd3_minus_market": {
+      "ci90": [
+       -0.386,
+       -0.2888
+      ],
+      "ci95": [
+       -0.3995,
+       -0.2838
+      ],
+      "dates": 20,
+      "mean": -0.3371,
+      "n": 775
+     },
+     "top1": {
+      "market": 0.8903,
+      "rd1": 0.7832,
+      "rd3": 0.7961
+     }
+    },
+    "n": 868
+   },
+   "prepeak_1h": {
+    "ch": {
+     "cover80": 0.7778,
+     "cover80_n": 891,
+     "cover80_vs_settlement": 0.7767,
+     "logloss": 1.1209,
+     "top1": 0.5253,
+     "top1_wilson95": [
+      0.4924,
+      0.5579
+     ],
+     "width80_c": 2.031
+    },
+    "cities": 47,
+    "dates": 20,
+    "gain_rd1_minus_rd3": {
+     "ci90": [
+      0.0484,
+      0.084
+     ],
+     "ci95": [
+      0.0451,
+      0.0874
+     ],
+     "dates": 20,
+     "mean": 0.0658,
+     "n": 891
+    },
+    "inc": {
+     "cover80": 0.7497,
+     "cover80_n": 891,
+     "cover80_vs_settlement": 0.7486,
+     "logloss": 1.1868,
+     "top1": 0.4938,
+     "top1_wilson95": [
+      0.4611,
+      0.5266
+     ],
+     "width80_c": 2.15
+    },
+    "market_information_only": {
+     "dates": 20,
+     "logloss": {
+      "market": 0.7797,
+      "rd1": 1.1889,
+      "rd3": 1.1235
+     },
+     "n": 804,
+     "rd3_minus_market": {
+      "ci90": [
+       -0.4032,
+       -0.2937
+      ],
+      "ci95": [
+       -0.4119,
+       -0.2839
+      ],
+      "dates": 20,
+      "mean": -0.3438,
+      "n": 804
+     },
+     "top1": {
+      "market": 0.6741,
+      "rd1": 0.4876,
+      "rd3": 0.5224
+     }
+    },
+    "n": 891
+   },
+   "prepeak_2h": {
+    "ch": {
+     "cover80": 0.8316,
+     "cover80_n": 885,
+     "cover80_vs_settlement": 0.8282,
+     "logloss": 1.2473,
+     "top1": 0.4667,
+     "top1_wilson95": [
+      0.434,
+      0.4996
+     ],
+     "width80_c": 2.362
+    },
+    "cities": 47,
+    "dates": 20,
+    "gain_rd1_minus_rd3": {
+     "ci90": [
+      0.0658,
+      0.1098
+     ],
+     "ci95": [
+      0.0614,
+      0.1137
+     ],
+     "dates": 20,
+     "mean": 0.0873,
+     "n": 885
+    },
+    "inc": {
+     "cover80": 0.8,
+     "cover80_n": 885,
+     "cover80_vs_settlement": 0.7989,
+     "logloss": 1.3346,
+     "top1": 0.4452,
+     "top1_wilson95": [
+      0.4128,
+      0.4781
+     ],
+     "width80_c": 2.499
+    },
+    "market_information_only": {
+     "dates": 20,
+     "logloss": {
+      "market": 0.9434,
+      "rd1": 1.3363,
+      "rd3": 1.2528
+     },
+     "n": 800,
+     "rd3_minus_market": {
+      "ci90": [
+       -0.3579,
+       -0.2656
+      ],
+      "ci95": [
+       -0.3658,
+       -0.259
+      ],
+      "dates": 20,
+      "mean": -0.3093,
+      "n": 800
+     },
+     "top1": {
+      "market": 0.59,
+      "rd1": 0.44,
+      "rd3": 0.4625
+     }
+    },
+    "n": 885
+   }
+  },
+  "checks": {
+   "cover80_in_0.75_0.88": true,
+   "gain_ci90_above_0": true,
+   "no_checkpoint_ci90_below_0": true,
+   "top1_not_lower_beyond_wilson": true
+  },
+  "dates": [
+   "2026-10-03",
+   "2026-10-04",
+   "2026-10-05",
+   "2026-10-06",
+   "2026-10-07",
+   "2026-10-08",
+   "2026-10-09",
+   "2026-10-10",
+   "2026-10-11",
+   "2026-10-12",
+   "2026-10-13",
+   "2026-10-14",
+   "2026-10-15",
+   "2026-10-16",
+   "2026-10-17",
+   "2026-10-18",
+   "2026-10-19",
+   "2026-10-20",
+   "2026-10-21",
+   "2026-10-22"
+  ],
+  "final": true,
+  "pooled": {
+   "ch": {
+    "cover80": 0.8109,
+    "cover80_n": 4395,
+    "cover80_vs_settlement": 0.8041,
+    "logloss": 1.1118,
+    "top1": 0.5427,
+    "top1_wilson95": [
+     0.5279,
+     0.5573
+    ],
+    "width80_c": 2.09
+   },
+   "cities": 47,
+   "dates": 20,
+   "gain_rd1_minus_rd3": {
+    "ci90": [
+     0.0602,
+     0.0934
+    ],
+    "ci95": [
+     0.0564,
+     0.096
+    ],
+    "dates": 20,
+    "mean": 0.0764,
+    "n": 4395
+   },
+   "inc": {
+    "cover80": 0.7943,
+    "cover80_n": 4395,
+    "cover80_vs_settlement": 0.7886,
+    "logloss": 1.1882,
+    "top1": 0.5119,
+    "top1_wilson95": [
+     0.4972,
+     0.5267
+    ],
+    "width80_c": 2.248
+   },
+   "market_information_only": {
+    "dates": 20,
+    "logloss": {
+     "market": 0.7961,
+     "rd1": 1.19,
+     "rd3": 1.1166
+    },
+    "n": 3961,
+    "rd3_minus_market": {
+     "ci90": [
+      -0.3636,
+      -0.2817
+     ],
+     "ci95": [
+      -0.3731,
+      -0.2751
+     ],
+     "dates": 20,
+     "mean": -0.3205,
+     "n": 3961
+    },
+    "top1": {
+     "market": 0.6574,
+     "rd1": 0.509,
+     "rd3": 0.5388
+    }
+   },
+   "n": 4395
+  },
+  "verdict": "accepted"
+ },
+ "looks_at_dates": [
+  20,
+  40
+ ],
+ "pair": {
+  "challenger": "rd3:2026-09-25:555719d4a1",
+  "incumbent": "rd1:2026-09-25:f5372ebb05"
+ },
+ "rule": "docs/CHALLENGER_C_PREREG.md, Forward shadow",
+ "settle_days": 3,
+ "verdict": "accepted"
+}

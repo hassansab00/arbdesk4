@@ -296,3 +296,118 @@ The market (`v_checkpoint_outcome`, only when its ladder is complete and its dec
 
 **When the first look can run.** rd3's 20th date is 22 Oct, which is settled from an export on
 25 Oct.
+
+### Forward result: the first look (export of 25 Oct 2026)
+
+Appended after the run. Nothing above this heading changed.
+
+**How it was run, 25 Oct.** The trigger fired at 09:48Z.
+1. `tools/fec_s10_forward.py sql --export-date 2026-10-25` was run through the Supabase SQL tool,
+   in one statement (no parts).
+2. Its single text cell was written verbatim to a gzip file. The same statement, wrapped in
+   `length()` and `md5()`, returned 707,089 characters, md5 `5c2e37d8a343ca0bf60d970a4cdecb3e`
+   and 4,395 newlines. The file held exactly that.
+3. `tools/fec_s10_forward.py score` wrote the report. A second run wrote it again byte for byte
+   (sha256 `6efe2ac4cd210ddfc3ac5e8dca09fea8933bc44a8bc18f290eaf09b942a89ffb`).
+
+**What is committed, and why it is not the 25 Oct export.** The 25 Oct commit never reached
+GitHub: its push was refused, and the session's container was replaced before another branch was
+chosen, so the export file was lost. It is recorded on 11 Dec. The tool, its tests and this file
+are unchanged since 25 Oct, and the tool still emits the same statement character for character.
+In `data/eval/fec_v1/s10_forward/`:
+- `rows_2026-10-25_rerun-2026-12-11.csv.gz` is that statement run again on 11 Dec. It holds
+  707,194 characters, md5 `b17c238e3049464d4e4d02b8c7fdfe25` and 4,395 newlines, which is what the
+  database's own `length()` and `md5()` returned.
+- It is not byte-identical to the 25 Oct export. The 528 rows of 3-5 Oct are: their md5 matches
+  the part checked on 25 Oct (`c0f9a51651ebc52332fbcb8c7c5e2998`).
+- The known change: Cape Town's 18 Oct had no winner on record on 25 Oct. It has settled since,
+  so its five rows now carry a winner, and both models put 0 on it.
+- `report_2026-10-25.json` is the first look's report, byte for byte (sha256 `6efe2ac4…`, as on
+  25 Oct). It is reproduced from the re-run with those five rows set back to no winner:
+
+  ```bash
+  python3 - <<'PY'
+  import gzip
+  d = "data/eval/fec_v1/s10_forward/"
+  rows = gzip.open(d + "rows_2026-10-25_rerun-2026-12-11.csv.gz", "rt", newline="").read().split("\n")
+  for i, r in enumerate(rows):
+      if r.startswith("cape_town,C,2026-10-18,"):  # settled after 25 Oct
+          f = r.split(","); f[7] = "0"; f[8:13] = [""] * 5  # n_winners; fb_agrees .. hit_ch
+          rows[i] = ",".join(f)
+  with gzip.open("/tmp/rows_2026-10-25.csv.gz", "wt", newline="") as g:
+      g.write("\n".join(rows))
+  PY
+  python3 tools/fec_s10_forward.py score /tmp/rows_2026-10-25.csv.gz --out /tmp/report_2026-10-25.json
+  sha256sum /tmp/report_2026-10-25.json  # 6efe2ac4cd210ddf...
+  ```
+
+  So the report the rule reads is the one of 25 Oct. Whatever else changed lies in fields or
+  digits the report does not show: setting the five rows' winner fields back does not restore the
+  25 Oct md5, and which other bytes differ is not known.
+- `report_2026-10-25_rerun-2026-12-11.json` is the tool on the re-run as it is, with the five rows
+  scored. It is accepted again: 4,395 scored, log loss rd1 1.1882 and rd3 1.1118, pooled gain
+  +0.0764 (90% +0.0602 to +0.0934).
+
+**The versions held for the whole test** (`s10_shadow_checkpoints`, 25 Oct):
+
+| version | rows | dates |
+|---|---|---|
+| `rd1:2026-09-25:f5372ebb05` | 5,760 | 30 Sep - 25 Oct |
+| `rd3:2026-09-25:555719d4a1` | 4,973 | 3 Oct - 25 Oct |
+
+Neither was refitted. The 17 rows of `rd1:2026-09-25:66d6600c72` are a separate fit for one late
+checkpoint, which rd3 has no fit for, so they make no pair.
+
+**Counts (25 Oct).**
+- 4,395 pairs on the 20 settled dates, 3-22 Oct. 4,390 were scored, on 47 cities.
+- 5 were left out with no winner on record: Cape Town, 18 Oct, all five checkpoints.
+- 0 winners disagree with `fact_band_outcome`, so the stop rule did not apply.
+- Each model put 0 on the winner in 5 pairs, which scored the 1e-6 floor.
+- The pooled log losses, top-1 rates and coverages were recomputed independently of the tool,
+  from the export (25 Oct) and from the re-run (11 Dec). They are equal.
+
+**Look 1 (the first 20 settled dates): accepted.** It is final under the rule.
+
+| | rd1 | rd3 |
+|---|---|---|
+| log loss | 1.1738 | 1.0973 |
+| top-1 | 51.25% (Wilson 95% 49.77-52.73%) | 54.33% |
+| 80% coverage (the label) | 0.7941 | 0.8107 |
+| 80% width | 2.251 °C | 2.092 °C |
+| 80% coverage (the settlement figure, information only) | 0.7884 | 0.8039 |
+
+Pooled gain, rd1 minus rd3: **+0.0765, 90% +0.0602 to +0.0936** (date-clustered, 20 dates).
+
+| checkpoint | pairs | gain | 90% interval | top-1 rd1 → rd3 | coverage rd3 |
+|---|---|---|---|---|---|
+| morning | 865 | +0.1384 | +0.1110 to +0.1660 | 35.26% → 41.73% | 0.8312 |
+| noon | 884 | +0.0733 | +0.0557 to +0.0906 | 48.87% → 51.02% | 0.7964 |
+| prepeak_2h | 884 | +0.0874 | +0.0658 to +0.1098 | 44.57% → 46.72% | 0.8314 |
+| prepeak_1h | 890 | +0.0659 | +0.0485 to +0.0841 | 49.44% → 52.58% | 0.7775 |
+| postpeak_1h | 867 | +0.0176 | +0.0061 to +0.0283 | 78.32% → 79.82% | 0.8178 |
+
+**The four rules:**
+1. The pooled 90% interval is above 0.
+2. No checkpoint's interval lies below 0; every one is above it.
+3. rd3's top-1 is above rd1's.
+4. rd3's coverage is 0.811, inside 0.75-0.88.
+
+**The market, for information only, not part of the rule.** 3,956 pairs on 20 dates had a
+complete ladder within 15 minutes:
+
+| | market | rd1 | rd3 |
+|---|---|---|---|
+| log loss | 0.7912 | 1.1741 | 1.1006 |
+| top-1 | 65.82% | 50.96% | 53.94% |
+
+rd3 minus the market: **-0.3094, 90% -0.3477 to -0.2733**. The market is still far ahead,
+as it was on the historical window (-0.29).
+
+**What follows, and whose decision it is.** By the rule, acceptance means S10's shadow ladders
+switch from rd1 to rd3.
+- That switch is a change to what the shadow strategies decide on, so it is proposed to Hassan,
+  not made with this result.
+- The same goes for lifting rd3's `blind` flag in the registry. While it stays, the board
+  withholds rd3's past calls. On 11 Dec its latest registry event is still 16 (4 Oct, `blind`),
+  and rd1 and rd3 both still write shadow rows (8,647 each from 23 Oct to 11 Dec).
+- Acceptance changes no trading weight and no capital.

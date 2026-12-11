@@ -1271,6 +1271,6 @@ Updated in every PR.
 | Phase 5 (5.1-5.6) | todo (5.6 only if G4 shows an edge) | |
 | G5 | | |
 | Full testing (7.1-7.7) | todo | |
-| Dated: rd3 / `da_floor` / `sd_corr` first looks | ~25 Oct, as pre-registered | |
+| Dated: rd3 / `da_floor` / `sd_corr` first looks | **rd3: accepted at its first look, 25 Oct** (gain +0.0765, 90% +0.0602 to +0.0936; rd3 minus the market -0.31; recorded 11 Dec). The switch, the unblinding and D6 are Hassan's. `da_floor` and `sd_corr`: their looks are in `docs/PLAN_PROGRESS.md` | `docs/CHALLENGER_C_PREREG.md`, `data/eval/fec_v1/s10_forward/` |
 | Dated: P3.10 ensemble test | ~29 Oct | |
 | CI minutes used by this build | #314: 4 CI runs before 5 Oct ~17:30Z (pytest 3.5-5.0 min each); 0 since (three `[skip ci]` docs pushes). #315: 2 runs, 305 s and 313 s, 6 billed each. #317: 1 run, 235 s, 4 billed. #316: 2 runs on `2ff90c8` and 2 on `8e3e19a`, all cancelled before a runner was assigned (0 billed). `retire_desks.yml`: 43 s, 1 billed (jobs API). #316's re-run by Hassan: green, minutes not measured. #318: Tests 3 runs (the first cancelled by the next push; then 5 min 42 s and 5 min 16 s), web build 3 runs (57 s failed on Node 20, then 1 min 40 s and 1 min 36 s), as run times from the runs API, queueing included; billed minutes not measured | jobs API; runs API |
