@@ -22,7 +22,7 @@ DIRECTORY = 'data/training/market_definitions'
 COLUMNS = {'markets': mirror.MARKET_DEFINITION, 'bands': mirror.BAND_DEFINITION}
 
 
-def export(root, manifest, today):
+def export(root, manifest, today, *, recovery_rows=None):
     root = Path(root).resolve()
     assets = {}
     changed = []
@@ -31,7 +31,7 @@ def export(root, manifest, today):
     with tempfile.TemporaryDirectory(prefix='ad4-definitions-', dir=root.parent) as staged:
         mirror.DEFINITIONS = staged
         try:
-            counts = mirror.recent_definitions(manifest, today, False)
+            counts = mirror.recent_definitions(manifest, today, False, recovery_rows=recovery_rows)
         finally:
             mirror.DEFINITIONS = previous
         prepared = []

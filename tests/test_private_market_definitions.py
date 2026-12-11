@@ -16,7 +16,7 @@ import test_private_archive_snapshot as seed
 
 
 def producer(monkeypatch, *, empty=False, fail=False, mismatch=False):
-    def export(manifest, today, dry_run):
+    def export(manifest, today, dry_run, *, recovery_rows=None):
         assert not dry_run
         target = Path(mirror.DEFINITIONS)
         rows = {table: [{column: ('synthetic-' + column) for column in columns}]

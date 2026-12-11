@@ -492,6 +492,10 @@ def mirror_one(table, spec, manifest, today, dry_run):
                            "paging skipped or repeated rows")
     if dry_run:
         return len(rows), f"would export ({lower} .. {upper})"
+    return publish_window(table, state, rows, lower, upper, now)
+
+
+def publish_window(table, state, rows, lower, upper, now):
     if rows:
         start = (lower or "start")[:10]
         name = f"{table}-{start}-to-{upper[:10]}.csv.gz"
@@ -512,7 +516,7 @@ BAND_DEFINITION = ["band_id", "market_id", "band_index", "band_label", "band_lo"
                    "open_low", "open_high", "condition_id", "token_yes", "token_no"]
 
 
-def recent_definitions(manifest, today, dry_run):
+def recent_definitions(manifest, today, dry_run, *, recovery_rows=None):
     """A market and its bands reach the mirror CLOSED_AFTER_DAYS after the
     market's date, because a market row changes until it settles. Research
     on recent dates still needs which band is which bucket: on 11 Oct the
@@ -529,13 +533,16 @@ def recent_definitions(manifest, today, dry_run):
              "markets.resolution_date")):
         through = manifest["tables"].get(table, {}).get("through") or \
             (today - dt.timedelta(days=CLOSED_AFTER_DAYS)).isoformat()
-        filters = [(col, f"gt.{through}")]
-        rows = read_rows(table, dict(spec, select=",".join(cols)), filters)
-        count_filters = filters if table == "markets" else \
-            [("select", "band_id,markets!inner(resolution_date)")] + filters
-        n = exact_count(table, count_filters)
-        if n != len(rows):
-            raise RuntimeError(f"{table} definitions: read {len(rows)} rows after {through}, the table has {n}")
+        if recovery_rows is None:
+            filters = [(col, f"gt.{through}")]
+            rows = read_rows(table, dict(spec, select=",".join(cols)), filters)
+            count_filters = filters if table == "markets" else \
+                [("select", "band_id,markets!inner(resolution_date)")] + filters
+            n = exact_count(table, count_filters)
+            if n != len(rows):
+                raise RuntimeError(f"{table} definitions: read {len(rows)} rows after {through}, the table has {n}")
+        else:
+            rows = recovery_rows(table, lower=through, upper=None, columns=cols)
         out[table] = len(rows)
         if dry_run or not rows:
             continue

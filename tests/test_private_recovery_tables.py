@@ -170,3 +170,76 @@ def test_verified_recovery_reuses_full_mirror_rows_without_redundant_fetches(rep
     assert row['json_null']=='null' and row['sql_null']==''
     again=writer.incremental(root,['paper_accounts'],'fixture-private-token',today=dt.date(2026,12,3),recovery_rows={'paper_accounts':table})
     assert again['ok'] and again['tables']['paper_accounts']['rows_exported']==0
+
+
+def window_packet(name, types, rows):
+    primary_key = writer.mirror.TABLES[name]['pk']
+    records = []
+    for row in rows:
+        raw = json.dumps(dict(row=row, jsonb_sql_nulls=[]))
+        key = json.dumps([row[col] for col in primary_key])
+        records.append(dict(record_id=recovery.sha(key.encode()), payload=raw,
+                            sha256=recovery.sha(raw.encode())))
+    records.sort(key=lambda record: record['record_id'])
+    return dict(table=name, primary_key=primary_key, rows=len(records), records=records,
+                columns=[dict(name=col, type=kind) for col, kind in types.items()],
+                source_sha256=recovery.sha('\n'.join(r['sha256'] for r in records).encode()))
+
+
+def test_append_window_keeps_exact_utc_boundaries_and_refuses_bad_packets(repos, monkeypatch):
+    root, _, _ = prepare(repos, monkeypatch)
+    name = 'day_max_prediction_entries'
+    rows = [dict(city_key=city, target_date='2026-12-02', created_at=stamp) for city, stamp in (
+        ('earlier', '2026-12-01T23:59:59.999999+00:00'),
+        ('included', '2026-12-02T02:00:00+02:00'),
+        ('later', '2026-12-02T19:00:00-05:00'),
+    )]
+    packet = window_packet(name, dict(city_key='text', target_date='date',
+                                     created_at='timestamp with time zone'), rows)
+    lower = '2026-12-02T00:00:00+00:00'
+    upper = '2026-12-03T00:00:00+00:00'
+    assert recovery.window_rows({name: packet}, name, lower=lower, upper=upper) == [rows[1]]
+    monkeypatch.setattr(writer.mirror, 'read_rows', lambda *a: pytest.fail('Unexpected live read'))
+    monkeypatch.setattr(writer.mirror, 'exact_count', lambda *a: pytest.fail('Unexpected live count'))
+    result = writer.incremental(root, [name], 'fixture-private-token', today=dt.date(2026, 12, 3),
+                                recovery_rows={name: packet})
+    assert result['ok'] and result['tables'][name]['rows_exported'] == 2
+    before = json.loads((root / writer.private.MIRROR).read_text())['tables'][name]
+    packet['records'][0]['sha256'] = '0' * 64
+    result = writer.incremental(root, [name], 'fixture-private-token', today=dt.date(2026, 12, 4),
+                                recovery_rows={name: packet})
+    assert not result['ok']
+    assert json.loads((root / writer.private.MIRROR).read_text())['tables'][name] == before
+
+
+def test_closed_mirrors_and_recent_definitions_share_the_verified_market_join(repos, monkeypatch):
+    import private_market_definitions as definitions
+
+    root, _, _ = prepare(repos, monkeypatch)
+    today = dt.date(2026, 12, 10)
+    cutoff = today - dt.timedelta(days=writer.mirror.CLOSED_AFTER_DAYS)
+    keys = ['closed', 'recent', 'undated', 'orphan']
+    market_types = dict.fromkeys(definitions.COLUMNS['markets'], 'text')
+    band_types = dict.fromkeys(definitions.COLUMNS['bands'], 'text')
+    markets = [dict.fromkeys(market_types) | dict(market_id=key, resolution_date=date) for key, date in (
+        ('closed', cutoff.isoformat()), ('recent', (cutoff + dt.timedelta(days=1)).isoformat()),
+        ('undated', None),
+    )]
+    bands = [dict.fromkeys(band_types) | dict(band_id=f'band-{key}', market_id=key) for key in keys]
+    packets = {'markets': window_packet('markets', market_types, markets),
+               'bands': window_packet('bands', band_types, bands)}
+    monkeypatch.setattr(writer.mirror, 'read_rows', lambda *a: pytest.fail('Unexpected live read'))
+    monkeypatch.setattr(writer.mirror, 'exact_count', lambda *a: pytest.fail('Unexpected live count'))
+    result = writer.incremental(root, ['markets', 'bands'], 'fixture-private-token', today=today,
+                                recovery_rows=packets)
+    assert result['ok']
+    for table, pk, expected in [('markets', 'market_id', 'closed'), ('bands', 'band_id', 'band-closed')]:
+        assert result['tables'][table]['rows_exported'] == 1
+        state = json.loads((root/writer.private.MIRROR).read_text())['tables'][table]
+        assert state['through'] == cutoff.isoformat()
+        asset = root/'data/mirror'/table/state['files'][-1]['file']
+        assert next(csv.DictReader(io.StringIO(gzip.decompress(asset.read_bytes()).decode())))[pk] == expected
+    recent = definitions.paths(root, result['remote_commit'])
+    for path, pk, expected in zip(recent[1:], ('market_id', 'band_id'), ('recent', 'band-recent')):
+        rows = list(csv.DictReader(io.StringIO(gzip.decompress((root/path).read_bytes()).decode())))
+        assert [row[pk] for row in rows] == [expected]

@@ -34,6 +34,7 @@ INDEX = ROOT + '/index.json'
 TABLES = {'day_max_prediction_entries','paper_orders','paper_accounts','paper_position_settlements',
           'paper_trades','bands','markets','resolution_verdicts'}
 MIRROR_SNAPSHOTS = {'paper_accounts','paper_orders','paper_position_settlements','paper_trades'}
+MIRROR_WINDOWS = TABLES - MIRROR_SNAPSHOTS
 MAX_RAW = 96 * 1024 * 1024
 MAX_COMPRESSED = 32 * 1024 * 1024
 
@@ -152,6 +153,74 @@ def _json_exact(value):
         return '{'+','.join(json.dumps(k)+':'+_json_exact(v) for k,v in value.items())+'}'
     if isinstance(value,list):return '['+','.join(_json_exact(v) for v in value)+']'
     return json.dumps(value,ensure_ascii=False)
+
+
+def window_rows(tables, name, *, lower, upper, columns=None):
+    """Select a mirror window from the same verified snapshot, including its joins."""
+    spec = mirror.TABLES[name]
+    table = tables[name]
+    if (name not in MIRROR_WINDOWS or spec['kind'] not in ('append', 'closed')
+            or table['table'] != name or table['primary_key'] != spec['pk']
+            or spec.get('source') or spec.get('via') not in (None, 'markets')):
+        raise ValueError('Unsupported verified mirror window')
+    verify_records(table)
+    fields = {col['name']: col['type'] for col in table['columns']}
+    if columns is not None and not set(columns).issubset(fields):
+        raise ValueError('Verified market definition columns are incomplete')
+
+    append = spec['kind'] == 'append'
+    if append and upper is None:
+        raise ValueError('Verified append window requires a cutoff')
+    parse = dt.datetime.fromisoformat if append else dt.date.fromisoformat
+    start = parse(lower) if lower is not None else None
+    end = parse(upper) if upper is not None else None
+    if spec.get('via') == 'markets':
+        markets = tables['markets']
+        if markets['table'] != 'markets' or markets['primary_key'] != ['market_id']:
+            raise ValueError('Verified parent markets are incomplete')
+        verify_records(markets)
+        market_dates = {row['market_id']: row['resolution_date']
+                        for row in (json.loads(r['payload'])['row'] for r in markets['records'])}
+    else:
+        market_dates = None
+
+    selected = []
+    for record in table['records']:
+        packet = json.loads(record['payload'], parse_float=Decimal)
+        row = packet['row']
+        value = (market_dates.get(row['market_id']) if market_dates is not None
+                 else row[spec['time'] if append else spec['date']])
+        if value is None:
+            continue
+        date = parse(value)
+        if append:
+            in_window = (start is None or date >= start) and date < end
+        else:
+            in_window = (start is None or date > start) and (end is None or date <= end)
+        if not in_window:
+            continue
+        key = tuple(dt.datetime.fromisoformat(row[col]) if fields[col] == 'timestamp with time zone'
+                    else row[col] for col in spec['pk'])
+        nulls = set(packet['jsonb_sql_nulls'])
+        values = {col: _json_exact(row[col]) if fields[col] == 'jsonb' and col not in nulls else row[col]
+                  for col in (columns if columns is not None else fields)}
+        selected.append((key, values))
+    return [row for _, row in sorted(selected, key=lambda item: item[0])]
+
+
+def mirror_window(name, tables, manifest, today):
+    spec = mirror.TABLES[name]
+    state = manifest['tables'].setdefault(name, dict(kind=spec['kind'], files=[]))
+    if state['kind'] != spec['kind']:
+        raise ValueError('Mirror window kind differs')
+    window = mirror.window(spec, state, today)
+    if window is None:
+        return 0, 'up to date'
+    _, lower, upper = window
+    rows = window_rows(tables, name, lower=lower, upper=upper)
+    now = dt.datetime.now(dt.timezone.utc).isoformat(timespec='microseconds')
+    count, _ = mirror.publish_window(name, state, rows, lower, upper, now)
+    return count, 'window reused from independently verified full recovery'
 
 
 def mirror_snapshot(name,table,manifest,today):

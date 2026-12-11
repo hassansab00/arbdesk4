@@ -8,6 +8,7 @@ import argparse
 from contextlib import contextmanager
 import copy
 import datetime as dt
+from functools import partial
 import hashlib
 import json
 import os
@@ -100,15 +101,18 @@ def checked_inventory(root):
 
 def export_tables(root, names, today, recovery_rows=None):
     """A refused table cannot advance its window or hide successful tables."""
+    from private_recovery_tables import MIRROR_SNAPSHOTS, MIRROR_WINDOWS, mirror_snapshot, mirror_window
+
     results, changed = {}, []
     with mirror_root(root):
         manifest = mirror.load_manifest()
         for name in names:
             before = copy.deepcopy(manifest['tables'].get(name))
             try:
-                if recovery_rows is not None and name in {'paper_accounts','paper_orders','paper_position_settlements','paper_trades'}:
-                    from private_recovery_tables import mirror_snapshot
-                    count,state=mirror_snapshot(name,recovery_rows[name],manifest,today)
+                if recovery_rows is not None and name in MIRROR_SNAPSHOTS:
+                    count, state = mirror_snapshot(name, recovery_rows[name], manifest, today)
+                elif recovery_rows is not None and name in MIRROR_WINDOWS:
+                    count, state = mirror_window(name, recovery_rows, manifest, today)
                 elif name == 'book_snapshots_full':
                     from private_raw_books import export
                     count, state = export(root, manifest, today)
@@ -157,9 +161,12 @@ def incremental(root, names, token, *, today=None, recovery_rows=None):
     definitions = None
     if {'markets', 'bands'}.issubset(names):
         from private_market_definitions import export
+        from private_recovery_tables import window_rows
+
+        recovered = partial(window_rows, recovery_rows) if recovery_rows is not None else None
         try:
             definitions, files = export(root, json.loads((root / private.MIRROR).read_text()),
-                                        today or started.date())
+                                        today or started.date(), recovery_rows=recovered)
             changed.extend(files)
         except Exception:
             definitions = {'ok': False, 'reason': 'Recent market definitions were not completely verified'}
