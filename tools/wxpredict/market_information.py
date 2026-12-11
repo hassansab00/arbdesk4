@@ -68,21 +68,34 @@ def _rows(root, table):
     return list(out.values())
 
 
+def book_mark(bid, ask, last):
+    """public.book_mark (supabase/migrations/20260926090000): the mid of a
+    two-sided book, else the last trade held inside the quoted side, else None.
+    The same number the outcome banker uses to call a book complete."""
+    if bid is not None and ask is not None:
+        return (bid + ask) / 2
+    if last is None:
+        return None
+    if ask is not None:
+        return min(last, ask)
+    if bid is not None:
+        return max(last, bid)
+    return last
+
+
 def mid_prices(market, buckets):
-    """The book's mid for each bucket, floored and renormalised, or None."""
+    """The book's mark for each bucket, floored and renormalised, or None."""
     market = _json(market)
     if not market or set(map(str, market)) != set(buckets):
         return None
     q = {}
     for band, quote in market.items():
         quote = quote or {}
-        bid, ask = quote.get("bid"), quote.get("ask")
-        if bid is not None and ask is not None:
-            q[str(band)] = (float(bid) + float(ask)) / 2
-        elif ask is not None:
-            q[str(band)] = float(ask) / 2
-        else:
-            q[str(band)] = 0.0
+        num = lambda k: None if quote.get(k) is None else float(quote[k])  # noqa: E731
+        mark = book_mark(num("bid"), num("ask"), num("last"))
+        if mark is None:
+            return None             # an unpriced bucket is not a price of zero
+        q[str(band)] = mark
     if any(not math.isfinite(v) or v < 0 for v in q.values()) or sum(q.values()) <= 0:
         return None
     total = sum(q.values())
@@ -162,7 +175,10 @@ def replay(by_date, min_fit=MIN_FIT_DATES, window=WINDOW_DATES, seed=11):
     dates = sorted(by_date)
     fused_grid = [(a, b) for a in MARKET_GRID for b in MODEL_GRID]
     temper_grid = [(0.0, t) for t in TEMPER_GRID]
-    market_grid = [(a, 0.0) for a in MARKET_GRID]
+    # The control can make every market-only transform the fusion can: a call
+    # that copies the price turns q^a * p^b into q^(a+b), so tempering the
+    # price alone is never credited to the call.
+    market_grid = [(a, 0.0) for a in sorted({round(a + b, 6) for a, b in fused_grid})]
     grids = (fused_grid, temper_grid, market_grid)
     totals = {d: [_totals(by_date[d], g) for g in grids] for d in dates}
     per_date, fitted = [], []

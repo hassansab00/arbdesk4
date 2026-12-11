@@ -74,13 +74,25 @@ def test_the_fused_score_is_a_proper_renormalised_ladder():
     assert mi.nll(q, p, "a", 1.0, 1.0) == pytest.approx(-math.log(.5))
 
 
-def test_mid_prices_use_the_book_and_never_call_a_bucket_impossible():
-    book = {"a": {"bid": .2, "ask": .3}, "b": {"ask": .1}, "c": {}}
+def test_a_call_that_copies_the_price_is_not_credited_for_tempering_it():
+    copied = ladder({"a": .55, "b": .45})
+    data = {f"2026-10-{d + 1:02d}": [(copied, copied, "a")] for d in range(16)}
+    r = mi.replay(data)
+    assert r["model_adds_over_market"]["mean"] == pytest.approx(0, abs=1e-9)
+    assert r["verdict"] == "no measured information beyond the price"
+
+
+def test_prices_are_the_banked_book_mark_and_never_call_a_bucket_impossible():
+    book = {"a": {"bid": .2, "ask": .3, "last": .9},       # two-sided: the mid
+            "b": {"bid": .9, "ask": None, "last": .5},     # bid only: max(last, bid)
+            "c": {"bid": None, "ask": .05, "last": .2}}    # ask only: min(last, ask)
     q = mi.mid_prices(book, {"a", "b", "c"})
     assert sum(q.values()) == pytest.approx(1)
-    assert q["c"] > 0 and q["a"] > q["b"] > q["c"]
+    assert q["b"] / q["a"] == pytest.approx(.9 / .25) and q["c"] / q["a"] == pytest.approx(.05 / .25)
+    tiny = mi.mid_prices({"a": {"bid": .99, "ask": 1}, "b": {"bid": 0, "ask": 0, "last": None}}, {"a", "b"})
+    assert tiny["b"] > 0
     assert mi.mid_prices(book, {"a", "b"}) is None          # a different ladder
-    assert mi.mid_prices({"a": {}, "b": {}}, {"a", "b"}) is None
+    assert mi.mid_prices({"a": {"ask": .5}, "b": {"bid": .4, "ask": .5}}, {"a", "b"}) is None  # unpriced
 
 
 def test_only_settled_first_calls_with_a_complete_book_are_read():
