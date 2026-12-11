@@ -29,6 +29,41 @@ def assess(receipt):
                 policy='storage-headroom-acceptance-v1')
 
 
+LARGEST = 15
+BREAKDOWN_VIEW = 'v_storage_report'  # read only (tools/gen_provenance.py maps a literal REST path as a write)
+BREAKDOWN_TIMEOUT_S = 20   # the step has 120 s; the receipt's RPC and log take at most 45
+
+
+def largest(rows, limit=LARGEST):
+    """The biggest tables from v_storage_report, in MiB, largest first.
+
+    The nightly receipt says how big the database is; this says where the size
+    is, which is what any archive, compaction or move has to be planned from.
+    A row that is not a measurement is refused rather than shown as zero.
+    """
+    out = []
+    for row in rows or []:
+        size, live = row.get('total_bytes'), row.get('approx_rows')
+        if (not isinstance(row.get('table_name'), str) or isinstance(size, bool)
+                or not isinstance(size, (int, float)) or not math.isfinite(size) or size < 0):
+            raise ValueError('invalid table size row')
+        out.append({'table': row['table_name'], 'mib': round(size / 1048576, 1),
+                    'approx_rows': live if isinstance(live, int) and not isinstance(live, bool) else None})
+    out.sort(key=lambda r: (-r['mib'], r['table']))
+    return out[:limit]
+
+
+def read_breakdown():
+    """One bounded GET of v_storage_report: no retries, no 90-second read."""
+    import common
+    response = common._get(f"{common._cfg()['url']}/rest/v1/{BREAKDOWN_VIEW}",
+                           headers=common._headers(), timeout=BREAKDOWN_TIMEOUT_S,
+                           params={'select': 'table_name,total_bytes,approx_rows',
+                                   'order': 'total_bytes.desc', 'limit': str(LARGEST)})
+    response.raise_for_status()
+    return response.json()
+
+
 def main():
     from common import rpc, log_run
     try:
@@ -37,7 +72,16 @@ def main():
         log_run('storage_acceptance', 'error', 0,
                 {'error': f'{type(exc).__name__}: {exc}'[:300], 'capacity_ok': None})
         raise
-    log_run('storage_acceptance', 'ok' if report['capacity_ok'] else 'attention', 0, report)
+    log_run('storage_acceptance', 'ok' if report['capacity_ok'] else 'attention', 0, dict(report))
+    # Where the size is, printed after the verdict is logged. Best effort, one
+    # request bounded to BREAKDOWN_TIMEOUT_S (the step has two minutes): an
+    # unreadable breakdown never changes or outlasts the capacity receipt, and
+    # it is said rather than left out silently.
+    try:
+        report['largest_tables'] = largest(read_breakdown())
+    except Exception as exc:
+        report['largest_tables'] = None
+        report['largest_tables_error'] = f'{type(exc).__name__}: {exc}'[:200]
     print(json.dumps(report, sort_keys=True))
     if not report['capacity_ok']:
         print(f"::warning::Database is {report['db_mb']} MiB; capacity target is below "
