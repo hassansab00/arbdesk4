@@ -32,6 +32,7 @@ import requests
 
 from common import log_run, rest_all, upsert
 import metar_contract
+import weather_evidence_review
 
 
 PARSER_VERSION = "weather-outcomes-v6"
@@ -532,6 +533,24 @@ def wu_fallback_cutoff(for_date: dt.date) -> dt.datetime:
                                ZoneInfo("America/New_York"))
 
 
+def _demonstrated_clock_defects(text, station, skipped):
+    """The skipped reports, if every one is a proved unreadable routine clock.
+
+    None when any skip is a conflicting version, a SPECI, a wrong station or
+    generic garbage. The day stays unknown either way; this only names what
+    stopped it, so a later run can recognise the same reports.
+    """
+    if not skipped or any(reason != "unreadable observation time" for reason in skipped):
+        return None
+    try:
+        defects = weather_evidence_review.clock_defects(text, station)
+    except ValueError:
+        return None
+    if len(defects) != len(skipped):
+        return None
+    return [{k: d[k] for k in ("report_sha256", "time_token", "reason")} for d in defects]
+
+
 def _awc_complete_day(session, station, for_date, zone, now, known):
     """Read the entire local day in bounded, non-future six-hour windows.
 
@@ -576,7 +595,12 @@ def _awc_complete_day(session, station, for_date, zone, now, known):
             raise failure("parse_error", str(error)) from error
         # An unknown timestamp or duplicate version could hide the maximum.
         if skipped:
-            raise failure("parse_error", "AWC supplementary window contains unreadable or conflicting reports")
+            error = failure("parse_error", "AWC supplementary window contains unreadable or conflicting reports")
+            defects = _demonstrated_clock_defects(response.content.decode("utf-8-sig"), station, skipped)
+            if defects:
+                error.detail["unreadable_report_times"] = [
+                    dict(d, window_end=right.isoformat()) for d in defects]
+            raise error
         if any(not right - dt.timedelta(hours=hours) <= r["when"] <= right for r in rows):
             raise failure("incomplete_source", "AWC supplementary response does not match its requested window")
         if any(r["when"] > now for r in rows):
@@ -1116,6 +1140,57 @@ def _last_attempts(days: int) -> dict[tuple[str, str], str]:
             for r in rows if r.get("captured_at")}
 
 
+def _retained_clock_defects(row: dict[str, Any], station: str) -> set[str]:
+    """Report fingerprints that one earlier failed attempt's own replies prove unreadable."""
+    packet = row.get("incomplete_retrieval")
+    if not isinstance(packet, dict) or packet.get("encoding") != "gzip+base64":
+        return set()
+    packed = gzip.decompress(base64.b64decode(packet["data"], validate=True))
+    if len(packed) > 2_000_000:
+        return set()
+    retained = json.loads(packed)
+    if retained.get("schema") != "awc-incomplete-retrieval-v1" or retained.get("station") != station:
+        return set()
+    seen: set[str] = set()
+    for window in retained.get("windows") or []:
+        text = window["response"]
+        skipped: list[str] = []
+        metar_contract.raw_reports(text.encode(), station, dt.datetime.fromisoformat(window["window_end"]),
+                                   strict=False, skipped=skipped)
+        seen.update(d["report_sha256"] for d in _demonstrated_clock_defects(text, station, skipped) or [])
+    return seen
+
+
+def _seen_clock_defect(city_key: str, for_date: str, station_id: str | None,
+                       source_url: str, defects: list[dict[str, Any]]) -> str | None:
+    """The earliest attempt whose retained replies stopped on these same reports.
+
+    Recomputed from each earlier attempt's own retained replies, never from a
+    label it carries. Anything unreadable or different counts as not seen, so
+    a new defect, a different station or a different source still fails.
+    """
+    wanted = {d["report_sha256"] for d in defects}
+    if not wanted or not station_id:
+        return None
+    try:
+        rows = rest_all("weather_resolution_attempts", [
+            ("select", "attempt_id,station_id,source_url,captured_at,incomplete_retrieval:detail->incomplete_retrieval"),
+            ("city_key", f"eq.{city_key}"), ("for_date", f"eq.{for_date}"),
+            ("outcome_status", "eq.parse_error"),
+        ], order="captured_at.asc,attempt_id.asc", page_size=50)
+    except Exception:  # Unread means unproved: the job fails exactly as before.
+        return None
+    for row in rows:
+        if row.get("station_id") != station_id or row.get("source_url") != source_url:
+            continue
+        try:
+            if _retained_clock_defects(row, station_id) == wanted:
+                return row["attempt_id"]
+        except (KeyError, TypeError, ValueError, OSError):
+            continue
+    return None
+
+
 def _existing_evidence(days: int) -> dict[tuple[str, str], dict[str, Any]]:
     cutoff = (dt.date.today() - dt.timedelta(days=days)).isoformat()
     rows = rest_all(
@@ -1171,7 +1246,7 @@ def _run(days, maximum, dry_run, cities, now, bounded=False):
     counts = {
         "targets": len(targets), "backlog_done": len(finalized), "already_final": 0, "captured": 0,
         "not_final": 0, "unsupported": 0, "failures": 0,
-        "needs_attention": 0, "reviewed_unresolved": 0, "dry_run": 0,
+        "needs_attention": 0, "reviewed_unresolved": 0, "known_clock_defects": 0, "dry_run": 0,
         # Visible in ingest_log, because a number that silently grows is how
         # the budget got eaten in the first place.
         "skipped_unparseable": len(unparseable),
@@ -1250,6 +1325,17 @@ def _run(days, maximum, dry_run, cities, now, bounded=False):
             and prior.get("station_id") == station_id
             and prior.get("source_url") == source_url
             and dt.date.fromisoformat(market["resolution_date"]) < now.date() - dt.timedelta(days=7))
+        # The same proved unreadable report clocks that already stopped an
+        # earlier attempt on this day. The first run that meets them fails the
+        # job; repeating that tells no one anything new. Collection carries on,
+        # so a repaired source still becomes verified, and the day stays
+        # visible as attention with no maximum recorded for it.
+        first_seen = None
+        if (status == "parse_error" and not reviewed_unresolved
+                and error == "AWC supplementary window contains unreadable or conflicting reports"
+                and error_detail.get("unreadable_report_times")):
+            first_seen = _seen_clock_defect(market["city_key"], market["resolution_date"], station_id,
+                                            source_url, error_detail["unreadable_report_times"])
         attempt = {
             "attempt_id": attempt_id,
             "market_id": market["market_id"],
@@ -1268,6 +1354,8 @@ def _run(days, maximum, dry_run, cities, now, bounded=False):
                 **({"error": error} if error else {}),
                 **({"reviewed_unresolved": True, "review_evidence_id": prior["evidence_id"]}
                    if reviewed_unresolved else {}),
+                **({"known_clock_defect": True, "first_seen_attempt_id": first_seen}
+                   if first_seen else {}),
                 # The verdict is about this text, so the text is identified.
                 # Without it the next run cannot tell an answer it already has
                 # from a question worth asking again.
@@ -1321,6 +1409,9 @@ def _run(days, maximum, dry_run, cities, now, bounded=False):
             counts["needs_attention"] += 1
         elif reviewed_unresolved:
             counts["reviewed_unresolved"] += 1
+            counts["needs_attention"] += 1
+        elif first_seen:
+            counts["known_clock_defects"] += 1
             counts["needs_attention"] += 1
         elif status not in {"unchanged"}:
             counts["failures"] += 1
