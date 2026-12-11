@@ -116,7 +116,17 @@ def history_paths(root, commit, datasets):
     return sorted(selected)
 
 
-def prepare(root, token, now=None, include_training=False, include_models=False, include_research=False, history=()):
+def prepare(root, token, now=None, include_training=False, include_models=False, include_research=False, history=(),
+            history_only=False):
+    """Check out and verify a sparse private mount.
+
+    `history_only` mounts the listed archive datasets and nothing else: no
+    live capture files, so a job that reads only archived history does not
+    depend on the capture mirror being current, and its readers of live
+    capture are not switched to the mirror.
+    """
+    if history_only and (not history or include_training or include_models or include_research):
+        raise ValueError('A history-only mount lists its datasets and nothing else')
     root = Path(root).resolve()
     source = SOURCE_ROOT.resolve()
     if not token:
@@ -159,7 +169,7 @@ def prepare(root, token, now=None, include_training=False, include_models=False,
     # 40h input history plus 6h shadow retry; 72h includes setup/UTC rollover.
     first = (now - dt.timedelta(hours=72)).timestamp()
     last = (now.replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(days=1)).timestamp()
-    paths = select_paths(root, commit, first, last)
+    paths = [] if history_only else select_paths(root, commit, first, last)
     if include_training:
         paths.extend(training_paths(root, commit))
     if include_models:
@@ -179,6 +189,10 @@ def prepare(root, token, now=None, include_training=False, include_models=False,
     if include_research:
         from private_market_definitions import paths as definitions
         definitions(root, commit, minimum_asof=now - dt.timedelta(hours=36))
+    if history_only:
+        return {'root': str(root), 'commit': commit, 'files': len(paths), 'rows': 0,
+                'training': False, 'models': False, 'research': False,
+                'history': list(history), 'history_only': True}
     # Parse/count exactly the rows the serving reader will see, before opt-in.
     from wxpredict import capture_history
     previous = {k: os.environ.get(k) for k in ('AD4_PRIVATE_CAPTURE_ROOT', 'AD4_PRIVATE_CAPTURE_COMMIT')}
@@ -204,17 +218,21 @@ def main():
     parser.add_argument('--with-models', action='store_true')
     parser.add_argument('--with-research', action='store_true')
     parser.add_argument('--with-history', default='', help='Complete comma-separated historical datasets, not a shortened window')
+    parser.add_argument('--history-only', action='store_true',
+                        help='Mount only the --with-history datasets; set only the archive reader')
     args = parser.parse_args()
     try:
         result = prepare(args.private_root, os.environ.get('AD4_PRIVATE_ARCHIVE_TOKEN', ''),
                          include_training=args.with_training, include_models=args.with_models,
                          include_research=args.with_research,
-                         history=args.with_history.split(',') if args.with_history else ())
+                         history=args.with_history.split(',') if args.with_history else (),
+                         history_only=args.history_only)
         if args.github_env:
             if any('\n' in result[k] or '\r' in result[k] for k in ('root', 'commit')):
                 raise ValueError('Invalid environment path')
             with open(os.environ['GITHUB_ENV'], 'a') as fh:
-                fh.write('AD4_PRIVATE_CAPTURE_ROOT=' + result['root'] + '\nAD4_PRIVATE_CAPTURE_COMMIT=' + result['commit'] + '\n')
+                if not result.get('history_only'):
+                    fh.write('AD4_PRIVATE_CAPTURE_ROOT=' + result['root'] + '\nAD4_PRIVATE_CAPTURE_COMMIT=' + result['commit'] + '\n')
                 if result['training']:
                     fh.write('AD4_PRIVATE_TRAINING_ROOT=' + result['root'] + '\nAD4_PRIVATE_TRAINING_COMMIT=' + result['commit'] + '\n')
                 if result['history']:

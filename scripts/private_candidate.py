@@ -24,7 +24,9 @@ STAGES = {'city': ('scripts/predictive_validation.py', []),
 def activate(root):
     root = training.outside_source(root)
     commit = archive.git(root, 'rev-parse', 'HEAD')
-    for key in ('MODEL', 'TRAINING', 'CAPTURE', 'RESEARCH'):
+    # ARCHIVE_READ too: the candidate stages read archived forecasts through
+    # weather_history, and this full clone holds every archived dataset.
+    for key in ('MODEL', 'TRAINING', 'CAPTURE', 'RESEARCH', 'ARCHIVE_READ'):
         os.environ['AD4_PRIVATE_' + key + '_ROOT'] = str(root)
         os.environ['AD4_PRIVATE_' + key + '_COMMIT'] = commit
     sys.path.insert(0, str(archive.SOURCE_ROOT / 'tools'))

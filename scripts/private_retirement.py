@@ -34,6 +34,7 @@ the plan's size limit counts. That needs a table rewrite, a separate step.
 import argparse
 import ast
 import datetime as dt
+import functools
 import json
 import os
 from pathlib import Path
@@ -48,7 +49,16 @@ MOUNT = "AD4_PRIVATE_ARCHIVE_READ_ROOT"
 # environment (scripts/private_capture_prepare.py).
 MOUNTER = "private_capture_prepare"
 CODE_DIRS = ("scripts", "scripts/backtest", "tools", "tools/wxpredict")
+# Scripts that point every reader they run at their own complete private
+# clone: private_candidate.activate sets AD4_PRIVATE_ARCHIVE_READ_ROOT to the
+# depth-1 clone it works in, which holds every archived dataset. A test pins
+# that, so this list cannot outlive the code that earns it.
+SELF_MOUNTED = {"private_candidate"}
 SCRIPT = re.compile(r"(?:scripts|tools)/[\w/]+\.py")
+
+
+# Keyword arguments that hold prose for a person, never a path to run.
+PROSE_KEYWORDS = {"help", "description", "epilog"}
 
 
 class RetirementRefused(RuntimeError):
@@ -67,14 +77,34 @@ def _modules(root):
     return found
 
 
-def _edges(path, modules):
-    """Local modules this file imports or launches by path."""
-    text = path.read_text(encoding="utf-8")
-    names = set()
+@functools.lru_cache(maxsize=4096)
+def _parse(path_text, mtime_ns, size):
     try:
-        tree = ast.parse(text)
+        return ast.parse(Path(path_text).read_text(encoding="utf-8"))
     except SyntaxError:
-        tree = None
+        return None
+
+
+def _parsed(path):
+    """The file's syntax tree, or None. Cached by path, mtime and size: the
+    scan reads each module several times. Callers must not change it."""
+    return _parse(*_stat_key(path))
+
+
+def _docstrings(tree):
+    return {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)} if tree else set()
+
+
+def _stat_key(path):
+    stat = Path(path).stat()
+    return str(path), stat.st_mtime_ns, stat.st_size
+
+
+@functools.lru_cache(maxsize=4096)
+def _named(path_text, mtime_ns, size):
+    """Module and script names this file imports or launches by path."""
+    tree = _parse(path_text, mtime_ns, size)
+    names = set()
     for node in ast.walk(tree) if tree else ():
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -84,30 +114,157 @@ def _edges(path, modules):
             names.update(alias.name for alias in node.names)
     # A script started as a subprocess or through runpy is a reader too:
     # scripts/forecast_backfill_job.py starts scripts/ingest_forecasts.py.
-    # Only string values in code count; a docstring or comment that names a
-    # script does not run it.
-    docstrings = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)} if tree else set()
+    # Only string values in code count; a docstring, a comment or an
+    # argparse help text that names a script does not run it.
+    docstrings = _docstrings(tree)
+    for node in ast.walk(tree) if tree else ():
+        if isinstance(node, ast.keyword) and node.arg in PROSE_KEYWORDS:
+            docstrings.update(id(n) for n in ast.walk(node.value))
     for node in ast.walk(tree) if tree else ():
         if (isinstance(node, ast.Constant) and isinstance(node.value, str)
                 and id(node) not in docstrings):
             names.update(Path(m).stem for m in SCRIPT.findall(node.value))
-    return {n for n in names if n in modules and modules[n] != path}
+    return frozenset(names)
+
+
+def _edges(path, modules):
+    """Local modules this file imports or launches by path."""
+    return {n for n in _named(*_stat_key(path)) if n in modules and modules[n] != path}
+
+
+# A path into the archive named in code: data/archive/<dataset>, or the
+# os.path.join("data", "archive", <dataset>) spelling. With no constant
+# dataset after it (f"data/archive/{name}", a variable), the reader could
+# read any dataset.
+ARCHIVE_PATH = re.compile(r"data/archive(?:/(\w*))?")
+ANY = "*"
+# Writers of the archive, not readers of history: the exporter and the
+# private_* modules (skipped by name below).
+WRITERS = {"archive_observations", "private_retirement"}
+
+
+def _archive_reads(path):
+    return set(_archive_reads_cached(*_stat_key(path)))
+
+
+@functools.lru_cache(maxsize=4096)
+def _archive_reads_cached(path_text, mtime_ns, size):
+    """{dataset or ANY} this file reads from data/archive, from its code.
+
+    Only string values in code count, as in _edges, and only ones shaped like
+    a path: a docstring or a message that says where rows went ("those days
+    are in data/archive") is not a read.
+    """
+    tree = _parse(path_text, mtime_ns, size)
+    if tree is None:
+        return frozenset()
+    skip = _docstrings(tree)
+    found = set()
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and id(node) not in skip and not re.search(r"\s", node.value)):
+            for match in ARCHIVE_PATH.finditer(node.value):
+                found.add(match.group(1) or ANY)
+        elif isinstance(node, ast.Call):
+            args = node.args
+            for i in range(len(args) - 1):
+                pair = [a.value if isinstance(a, ast.Constant) else None for a in args[i:i + 2]]
+                if pair == ["data", "archive"]:
+                    nxt = args[i + 2] if i + 2 < len(args) else None
+                    found.add(nxt.value if isinstance(nxt, ast.Constant)
+                              and isinstance(nxt.value, str) else ANY)
+    return frozenset(found)
+
+
+# weather_history's functions that take an archive dataset by name. Its
+# read() takes a source name and maps it through SOURCES to its own
+# datasets, which are constants in weather_history itself.
+DATASET_CALLS = {"archive_files", "archived", "prune_boundary"}
+
+
+def _constants(tree):
+    """{NAME: "value"} for module-level string assignments."""
+    out = {}
+    for node in getattr(tree, "body", ()):
+        if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    out[target.id] = node.value.value
+    return out
+
+
+def _named_datasets(path, datasets, modules, calls=True):
+    """Archive datasets this file names for a generic reader, or {ANY}.
+
+    A generic reader (weather_history) joins data/archive with whatever
+    dataset its caller passes. So what it reads in a job is what the job's
+    code names: the dataset constants in each caller. A caller that passes
+    a dataset this cannot resolve to a constant could read any of them.
+    The reader's own calls (`calls=False`) pass its own SOURCES datasets,
+    which are constants in it.
+    """
+    tree = _parsed(path)
+    if tree is None:
+        return {ANY}
+    skip = _docstrings(tree)
+    found = {n.value for n in ast.walk(tree)
+             if isinstance(n, ast.Constant) and isinstance(n.value, str)
+             and id(n) not in skip and n.value in datasets}
+    local = _constants(tree)
+    for node in ast.walk(tree) if calls else ():
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        func = node.func
+        called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+        if called not in DATASET_CALLS:
+            continue
+        arg = node.args[0]
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            value = arg.value
+        elif isinstance(arg, ast.Name):
+            value = local.get(arg.id)
+        elif (isinstance(arg, ast.Attribute) and isinstance(arg.value, ast.Name)
+              and arg.value.id in modules):
+            other = _parsed(modules[arg.value.id])
+            value = _constants(other).get(arg.attr) if other else None
+        else:
+            value = None
+        found.add(value if value in datasets else ANY)
+    return found
+
+
+def archive_reads(root=SOURCE):
+    """{module: (datasets, private_aware)} for every module that reads data/archive.
+
+    `private_aware` means it imports private_archive_read, whose archive_root
+    points it at the private mount. A module that globs data/archive itself
+    reads the source checkout, which a private-only prune leaves behind.
+    """
+    root = Path(root)
+    modules = _modules(root)
+    out = {}
+    for name, path in modules.items():
+        if name.startswith("private_") or name in WRITERS:
+            continue
+        reads = _archive_reads(path)
+        if reads:
+            out[name] = (reads, "private_archive_read" in _edges(path, modules))
+    return out
 
 
 def archive_readers(root=SOURCE):
-    """Modules that read archived history, and what each one reaches.
+    """Modules that read archived history, and which readers each one reaches.
 
-    A direct reader is a module that verifies files through
-    private_archive_read; the private_* modules are the archive's own writers
-    and provers. Everything that imports or launches a direct reader, at any
-    depth, reads archived history. This over-counts rather than misses: a
-    module that only shares an import with a reader is still listed.
+    A direct reader names a data/archive path in its code (archive_reads).
+    Everything that imports or launches a direct reader, at any depth, reads
+    archived history. This over-counts rather than misses: a module that
+    only shares an import with a reader is still listed.
     """
     root = Path(root)
     modules = _modules(root)
     graph = {name: _edges(path, modules) for name, path in modules.items()}
-    direct = {n for n, deps in graph.items()
-              if "private_archive_read" in deps and not n.startswith("private_")}
+    direct = set(archive_reads(root))
     reach = {}
 
     def visit(name, stack):
@@ -138,20 +295,53 @@ def mountable():
 
 
 def unmounted_readers(root=SOURCE, dataset=None):
-    """[(workflow, job, [reader modules])] for every enabled job that runs a
-    script reaching archived history but would not see `dataset`'s private
-    files: it prepares no private mount listing that dataset in
-    --with-history. With no dataset, jobs with no private mount at all.
+    """[(workflow, job, [reader modules])] for every enabled job that would
+    miss `dataset`'s pruned days. With no dataset: jobs that reach a reader
+    of any exported dataset and prepare no private mount at all.
 
-    Per dataset, because the mount is sparse: tick.yml mounts only
-    `forecasts`, so its readers would miss pruned observations even though
-    it is mounted. A job is held to every dataset whether or not it reads
-    that one, which refuses more than it must and never less.
+    For a dataset, a job is named when a script it runs reaches a module that
+    reads that dataset (or any dataset) from data/archive, and either
+      * its private mount does not list the dataset in --with-history (the
+        mount is sparse: tick.yml mounts only `forecasts`), or
+      * that module reads the source checkout instead of the mount; it is
+        named with "(source checkout)" after it.
     """
     import yaml
 
     root = Path(root)
     reach = archive_readers(root)
+    reads = archive_reads(root)
+    modules = _modules(root)
+    graph = {name: _edges(path, modules) for name, path in modules.items()}
+    from archive_observations import TABLES
+    names = set(TABLES)
+    named = {}
+
+    def closure(start):
+        seen, todo = set(), [start]
+        while todo:
+            name = todo.pop()
+            if name not in seen:
+                seen.add(name)
+                todo.extend(graph.get(name, ()))
+        return seen
+
+    def datasets(reader, reached):
+        """What `reader` reads in a job that reaches `reached` modules."""
+        own = reads[reader][0]
+        if ANY not in own:
+            return own
+        # A generic reader reads what it and its callers in this job name.
+        out = set(own - {ANY})
+        for module in reached:
+            if module == reader or reader in graph.get(module, ()):
+                if module not in named:
+                    named[module] = _named_datasets(modules[module], names, modules,
+                                                    calls=module != reader)
+                out |= named[module]
+        # Nothing in the job names a dataset: it could read any of them.
+        return out or {ANY}
+
     found = []
     for workflow in sorted((root / ".github" / "workflows").glob("*.yml")):
         doc = yaml.safe_load(workflow.read_text(encoding="utf-8")) or {}
@@ -162,19 +352,27 @@ def unmounted_readers(root=SOURCE, dataset=None):
             text = yaml.safe_dump(job, width=10**6)
             env = {**top, **(job.get("env") or {})}
             covered = {d for m in HISTORY_ARG.findall(text) for d in m.split(",") if d}
-            if dataset is None:
-                if MOUNT in env or MOUNTER in text:
-                    continue
-            elif MOUNTER in text and dataset in covered:
-                continue
-            hits = set()
+            hits, reached = set(), set()
             for script in SCRIPT.findall(text):
                 # This job is the writer; it verifies files against the
                 # commit it pushed, never against a reader mount.
-                if Path(script).stem != Path(__file__).stem:
-                    hits |= reach.get(Path(script).stem, set())
-            if hits:
-                found.append((workflow.name, name, sorted(hits)))
+                stem = Path(script).stem
+                if stem != Path(__file__).stem and stem not in SELF_MOUNTED:
+                    hits |= reach.get(stem, set())
+                    reached |= closure(stem)
+            if dataset is None:
+                # Only datasets the exporter archives can be retired; a
+                # reader of another folder (paper_desks) is not at risk.
+                hits = {h for h in hits if datasets(h, reached) & (names | {ANY})}
+                if hits and not (MOUNT in env or MOUNTER in text):
+                    found.append((workflow.name, name, sorted(hits)))
+                continue
+            hits = {h for h in hits if {dataset, ANY} & datasets(h, reached)}
+            mounted = MOUNTER in text and dataset in covered
+            blocked = sorted(h if reads[h][1] else f"{h} (source checkout)"
+                             for h in hits if not (mounted and reads[h][1]))
+            if blocked:
+                found.append((workflow.name, name, blocked))
     return found
 
 

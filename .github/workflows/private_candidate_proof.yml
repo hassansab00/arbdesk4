@@ -57,7 +57,7 @@ jobs:
         run: python scripts/private_input_audit.py "$RUNNER_TEMP/ad4-model-proof"
       - name: Prepare a separate bounded private reader
         if: ${{ !cancelled() }}
-        run: python scripts/private_capture_prepare.py --private-root "$RUNNER_TEMP/ad4-model-reader-proof" --with-training --with-models --github-env
+        run: python scripts/private_capture_prepare.py --private-root "$RUNNER_TEMP/ad4-model-reader-proof" --with-training --with-models --with-history forecasts,forecast_models --github-env
       - name: Verify model pointers and weights without database or writer credentials
         if: ${{ !cancelled() }}
         env:
