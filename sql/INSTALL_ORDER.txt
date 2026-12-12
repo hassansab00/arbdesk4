@@ -93,6 +93,7 @@ ad4_96_prune_band_probabilities.sql
 # ad4_phase2.sql, which creates derived_city_correlation.
 ad4_prune_city_correlation.sql
 ad4_model_skill_archive.sql
+
 # A week-old forecast's payload goes to the repository, the rows stay (WXPredict
 # build 2.A): weather_forecasts.variables and derived_model_forecast's
 # contributions and inputs. After ad4_00_preflight.sql and ad4_25_model_forecast.sql.
@@ -196,3 +197,8 @@ ad4_live_capture_asof.sql
 
 # Temporary private evidence continuity after verified preservation.
 ad4_original_side_paid_recovery.sql
+
+# The job log leaves through the verified archive; the rows readers need stay.
+# Last: it re-states request_reclaim (ad4_66, ad4_disk_io_budget_repair) with
+# ingest_log allowed, and seeds its job_sla row (ad4_91).
+ad4_ingest_log_archive.sql

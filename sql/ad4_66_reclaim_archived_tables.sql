@@ -13,7 +13,8 @@ begin
     'weather_observations','weather_forecasts','trades_observed','decisions',
     'paper_book_evidence','weather_forecast_features','signals',
     'weather_forecast_models','band_probabilities','derived_city_correlation',
-    'derived_model_forecast','live_capture','derived_forecast_skill_model'] loop
+    'derived_model_forecast','live_capture','derived_forecast_skill_model',
+    'ingest_log'] loop
     if to_regclass('public.'||t) is not null then
       execute format('alter table public.%I set (autovacuum_enabled=true, autovacuum_vacuum_scale_factor=0.05, autovacuum_vacuum_threshold=1000, autovacuum_analyze_scale_factor=0.05, autovacuum_analyze_threshold=500)',t);
     end if;
@@ -29,7 +30,8 @@ declare
     'weather_observations','weather_forecasts','trades_observed','decisions',
     'paper_book_evidence','weather_forecast_features','signals',
     'weather_forecast_models','band_probabilities','derived_city_correlation',
-    'derived_model_forecast','live_capture','derived_forecast_skill_model'];
+    'derived_model_forecast','live_capture','derived_forecast_skill_model',
+    'ingest_log'];
 begin
   if p_table is null or not(p_table=any(v_allowed)) then
     raise exception 'request_reclaim: % is not a table the archive prunes',p_table using errcode='22023';
