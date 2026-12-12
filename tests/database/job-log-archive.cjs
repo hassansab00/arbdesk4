@@ -17,6 +17,9 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
   const sql = read('sql/ad4_ingest_log_archive.sql');
   assert.equal(read('supabase/migrations/20261212170000_ingest_log_archive.sql'), sql);
   await db.exec(sql); await db.exec(sql);
+  const stable = read('sql/ad4_job_log_stable_cutoff.sql');
+  assert.equal(read('supabase/migrations/20261212180000_job_log_stable_cutoff.sql'), stable);
+  await db.exec(stable); await db.exec(stable);
   let id = 0;
   const add = (job, status, age, detail = {}, finished = true) => db.query(
     `insert into public.ingest_log(log_id,job,status,detail,started_at,finished_at,logged_at)
@@ -48,32 +51,44 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
   assert.equal((await prune('15,true')).ok, false);
   assert.equal((await prune('16,null')).ok, false);
   assert.equal((await prune('16,false')).ok, false);
-  const dry = await prune('16,true');
-  // tick 40, 35, 30, 25 (1 is newest); old_job ok 90; the older archive attention row;
-  // P0.4 at 70 days (65 is the mark) and at 20 (3 is the newest ok). Both page rows stay.
-  const offered = (await db.query(`select log_id,job,status,logged_at from v_prunable_ingest_log
-    where logged_at < now()-interval '16 days' order by log_id`)).rows.map(r => Number(r.log_id));
+  const cut = (await one(`select (now()-interval '16 days')::text c`)).c;
+  const dry = await prune(`16,true,'${cut}'`);
+  // A row goes only when a row superseding it is itself past the cutoff:
+  // tick 40, 35, 30 (25 is the newest before the cutoff, 1 the newest); old_job
+  // ok 90 (80 supersedes it); the older archive attention row; P0.4 at 70 days
+  // (65 is the mark). P0.4 at 20 stays: only the 3-day row supersedes it.
+  // Both page rows stay.
+  const offeredAt = async c => (await db.query(`select log_id from v_prunable_ingest_log
+    where prunable_after < '${c}' order by log_id`)).rows.map(r => Number(r.log_id));
+  const offered = await offeredAt(cut);
   assert.equal(dry.would_delete, offered.length);
-  assert.deepEqual(offered, [1, 2, 3, 4, 6, 11, 14, 16]);
+  assert.deepEqual(offered, [1, 2, 3, 6, 11, 14]);
+  // New runs after the export change nothing at that cutoff: a recurring error
+  // for old_job, a new tick, a new trade ingest without `since`.
+  await add('old_job', 'error', 0); await add('tick', 'ok', 0); await add('P0.4_trade_history', 'ok', 0);
+  await add('page', 'running', 0);
+  assert.deepEqual(await offeredAt(cut), offered);
+  assert.equal((await prune(`16,true,'${cut}'`)).would_delete, offered.length);
   assert.equal((await prune(`16,false,null,${offered.length + 1}`)).ok, false);
-  assert.deepEqual(await ids(), before);
+  assert.deepEqual((await ids()).filter(x => before.includes(x)), before);
   for (const role of ['anon', 'authenticated']) {
     await db.exec(`set role ${role}`);
     await assert.rejects(db.query('select * from v_prunable_ingest_log'));
     await assert.rejects(db.query('select prune_ingest_log(16,true)'));
     await db.exec('reset role');
   }
-  const done = await prune(`16,false,null,${offered.length}`);
+  const added = (await ids()).filter(x => !before.includes(x));
+  const done = await prune(`16,false,'${cut}',${offered.length}`);
   assert.equal(done.deleted, offered.length);
-  assert.deepEqual(await ids(), before.filter(x => !offered.includes(x)));
-  assert.equal((await prune('16,true')).would_delete, 0);
+  assert.deepEqual(await ids(), before.filter(x => !offered.includes(x)).concat(added));
+  assert.equal((await prune(`16,true,'${cut}'`)).would_delete, 0);
   // what readers ask for is unchanged
   assert.equal((await one(`select detail->>'since' s from ingest_log where job='P0.4_trade_history'
     and detail->>'since' is not null order by logged_at desc nulls last, log_id desc limit 1`)).s, '2026-01-02');
   assert.equal((await one(`select count(*)::int n from ingest_log where job='archive_trades' and status='ok'`)).n, 3);
-  assert.equal((await one(`select count(*)::int n from ingest_log where job='old_job'`)).n, 2);
+  assert.equal((await one(`select count(*)::int n from ingest_log where job='old_job' and logged_at < now()-interval '1 day'`)).n, 2);
   assert.equal((await one(`select cadence_minutes::int c from job_sla where job='archive_job_log'`)).c, 1440);
   await assert.rejects(db.query(`select request_reclaim('bands')`), /not a table the archive prunes/);
   await db.close();
-  console.log('job-log-archive: window, newest per job and status, archive receipts, trade mark, exact count and role contracts passed');
+  console.log('job-log-archive: window, stable cutoff, newest per job and status, archive receipts, trade mark, exact count and role contracts passed');
 })().catch(e => { console.error(e); process.exit(1); });

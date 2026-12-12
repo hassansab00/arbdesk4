@@ -178,7 +178,7 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
     # without an entry fails here rather than silently skipping the check.
     defines = {
         "v_prunable_model_skill": "ad4_model_skill_archive.sql",
-        "v_prunable_ingest_log": "ad4_ingest_log_archive.sql",
+        "v_prunable_ingest_log": "ad4_job_log_stable_cutoff.sql",
         "v_prunable_resolution_evidence": "ad4_74_prune_resolution_evidence.sql",
         "v_prunable_book_redundancy":     "ad4_79_prune_book_redundancy.sql",
         "v_prunable_edge_history":        "ad4_80_prune_edge_history.sql",

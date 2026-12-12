@@ -30,7 +30,7 @@ def test_job_log_exports_from_the_view_the_prune_deletes_from(monkeypatch):
 def test_sixteen_days_stay_whatever_the_pressure():
     spec = a.TABLES["job_log"]
     assert spec["keep_days"] == spec["min_keep_days"] == 16
-    sql = open(a._root() + "/sql/ad4_ingest_log_archive.sql").read()
+    sql = open(a._root() + "/sql/ad4_job_log_stable_cutoff.sql").read()
     assert "p_keep_days<16" in sql
 
 
