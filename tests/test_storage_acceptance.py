@@ -106,3 +106,31 @@ def test_the_breakdown_is_one_short_request(monkeypatch):
     (url, kw), = seen
     assert url.endswith('/rest/v1/v_storage_report')
     assert kw['timeout'] == storage.BREAKDOWN_TIMEOUT_S <= 20
+
+
+def test_the_receipt_says_how_much_lies_outside_the_public_tables(monkeypatch, capsys):
+    """v_storage_report lists public tables only; the rest of db_mb is other
+    schemas, materialized views and the catalogs, and the receipt says how much."""
+    import common
+    rows = [{'table_name': f't{i}', 'total_bytes': 1048576 * (i + 1), 'approx_rows': i} for i in range(50)]
+    monkeypatch.setattr(common, 'rpc', lambda *a, **k: receipt(2000))
+    monkeypatch.setattr(storage, 'read_breakdown', lambda: rows)
+    monkeypatch.setattr(common, 'log_run', lambda *args: None)
+    assert storage.main() == 0
+    printed = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert len(printed['largest_tables']) == storage.LARGEST == 40
+    assert printed['largest_tables'][0] == {'table': 't49', 'mib': 50.0, 'approx_rows': 49}
+    assert printed['public_tables'] == 50 and printed['public_tables_mib'] == 1275.0
+    assert printed['outside_public_tables_mib'] == 725.0
+
+
+def test_a_breakdown_that_may_be_cut_short_is_not_summed(monkeypatch, capsys):
+    import common
+    rows = [{'table_name': f't{i}', 'total_bytes': 1} for i in range(storage.BREAKDOWN_ROWS)]
+    monkeypatch.setattr(common, 'rpc', lambda *a, **k: receipt(2000))
+    monkeypatch.setattr(storage, 'read_breakdown', lambda: rows)
+    monkeypatch.setattr(common, 'log_run', lambda *args: None)
+    assert storage.main() == 0
+    printed = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert printed['largest_tables'] is None and 'cut short' in printed['largest_tables_error']
+    assert 'public_tables_mib' not in printed

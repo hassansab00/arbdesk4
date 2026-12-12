@@ -29,7 +29,13 @@ def assess(receipt):
                 policy='storage-headroom-acceptance-v1')
 
 
-LARGEST = 15
+LARGEST = 40
+# Every public table is read so the receipt can say how much of the database
+# they hold: v_storage_report lists public tables only, so what is left of
+# db_mb is other schemas (arbdesk_private), materialized views and the system
+# catalogs. A read that returns BREAKDOWN_ROWS rows may be cut short, so it
+# is refused rather than summed.
+BREAKDOWN_ROWS = 1000
 BREAKDOWN_VIEW = 'v_storage_report'  # read only (tools/gen_provenance.py maps a literal REST path as a write)
 BREAKDOWN_TIMEOUT_S = 20   # the step has 120 s; the receipt's RPC and log take at most 45
 
@@ -50,7 +56,15 @@ def largest(rows, limit=LARGEST):
         out.append({'table': row['table_name'], 'mib': round(size / 1048576, 1),
                     'approx_rows': live if isinstance(live, int) and not isinstance(live, bool) else None})
     out.sort(key=lambda r: (-r['mib'], r['table']))
-    return out[:limit]
+    return out if limit is None else out[:limit]
+
+
+def public_total(rows, db_mb):
+    """How much of db_mb the public tables hold, and what is left outside them."""
+    largest(rows, limit=None)                      # refuses a row that is not a size
+    mib = round(sum(r['total_bytes'] for r in rows or []) / 1048576, 1)
+    return {'public_tables': len(rows or []), 'public_tables_mib': mib,
+            'outside_public_tables_mib': round(db_mb - mib, 1)}
 
 
 def read_breakdown():
@@ -59,7 +73,7 @@ def read_breakdown():
     response = common._get(f"{common._cfg()['url']}/rest/v1/{BREAKDOWN_VIEW}",
                            headers=common._headers(), timeout=BREAKDOWN_TIMEOUT_S,
                            params={'select': 'table_name,total_bytes,approx_rows',
-                                   'order': 'total_bytes.desc', 'limit': str(LARGEST)})
+                                   'order': 'total_bytes.desc', 'limit': str(BREAKDOWN_ROWS)})
     response.raise_for_status()
     return response.json()
 
@@ -78,7 +92,11 @@ def main():
     # unreadable breakdown never changes or outlasts the capacity receipt, and
     # it is said rather than left out silently.
     try:
-        report['largest_tables'] = largest(read_breakdown())
+        rows = read_breakdown()
+        if len(rows) >= BREAKDOWN_ROWS:
+            raise ValueError(f'{len(rows)} tables: the public total would be cut short')
+        report['largest_tables'] = largest(rows)
+        report.update(public_total(rows, report['db_mb']))
     except Exception as exc:
         report['largest_tables'] = None
         report['largest_tables_error'] = f'{type(exc).__name__}: {exc}'[:200]
