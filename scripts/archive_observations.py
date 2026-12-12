@@ -114,12 +114,16 @@ TABLES = {
         "table": "ingest_log",
         "read_from": "v_prunable_ingest_log",
         "pk": "log_id",
-        "cutoff_col": "logged_at",
+        # Not logged_at: prunable_after is when a row superseding it under
+        # every protecting order had itself been logged, so the rows offered
+        # at one cutoff never change between the export and the prune
+        # (sql/ad4_job_log_stable_cutoff.sql).
+        "cutoff_col": "prunable_after",
         "cutoff_is_date": False,
         "prune_rpc": "prune_ingest_log",
         "tag": "job-log-archive",
         "columns": ["log_id", "job", "started_at", "finished_at", "status", "rows_written",
-                    "detail", "rows", "logged_at"],
+                    "detail", "rows", "logged_at", "prunable_after"],
         "keep_days": 16,
         "min_keep_days": 16,
         "mirror_first": True,

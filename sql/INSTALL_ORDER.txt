@@ -202,3 +202,6 @@ ad4_original_side_paid_recovery.sql
 # Last: it re-states request_reclaim (ad4_66, ad4_disk_io_budget_repair) with
 # ingest_log allowed, and seeds its job_sla row (ad4_91).
 ad4_ingest_log_archive.sql
+# The job log's prunable set is fixed by the cutoff, so the export, the prune
+# and a stranded recovery count the same rows. After ad4_ingest_log_archive.
+ad4_job_log_stable_cutoff.sql

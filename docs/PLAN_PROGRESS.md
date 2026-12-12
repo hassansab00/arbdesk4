@@ -71,6 +71,16 @@ what_is_p), `books`, `observations`, `forecasts` and `edges`
 archive day since 30 Nov either way. Nothing is switched on: retiring still
 needs `AD4_PRIVATE_RETIREMENT=on` (Hassan, 11 Dec 16:22Z: "Not yet").
 
+**The job log's prunable set is fixed by the cutoff (12 Dec, Codex review of
+#569).** A row older than an exported cutoff could become prunable after the
+export, when its job and status ran again; the prune's exact count would then
+exceed the file and the stranded-export recovery would refuse every night.
+`v_prunable_ingest_log` now gives each row `prunable_after`, the time a row
+superseding it under every protecting order had itself been logged, and the
+export and the prune both filter on it. At one cutoff the set depends only on
+rows older than that cutoff, so later runs cannot change it. Each job and
+status keeps its newest row before the cutoff until a newer one ages past it.
+
 **The job log gets an archive dataset, `job_log` (12 Dec, row removal still
 off).** `ingest_log` (100.7 MiB on 12 Dec) was never pruned. Its readers, read
 one by one in the code (not measured on the database): none needs all
