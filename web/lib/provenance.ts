@@ -1923,6 +1923,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "cities",
     "markets"
   ],
+  "v_prunable_ingest_log": [
+    "ingest_log"
+  ],
   "v_prunable_model_skill": [
     "derived_forecast_skill_model"
   ],

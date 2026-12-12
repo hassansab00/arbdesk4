@@ -71,6 +71,23 @@ what_is_p), `books`, `observations`, `forecasts` and `edges`
 archive day since 30 Nov either way. Nothing is switched on: retiring still
 needs `AD4_PRIVATE_RETIREMENT=on` (Hassan, 11 Dec 16:22Z: "Not yet").
 
+**The job log gets an archive dataset, `job_log` (12 Dec, row removal still
+off).** `ingest_log` (100.7 MiB on 12 Dec) was never pruned. Its readers, read
+one by one in the code (not measured on the database): none needs all
+history, but several need one particular old row. `v_prunable_ingest_log`
+offers a row only when it is older than 16 days (`v_outcome_pipeline` reads
+15 days from midnight) and it is none of: the newest per job and status under
+every order a reader uses (`should_run`, `v_workflow_runs`, `v_job_last_ok`,
+`v_calibration_status`, the trade ingest and backfill cursors); an archive_*
+ok row naming `archived_through` or `asset` (`prune_boundary`,
+`observation_cut`, `prune_was_recorded`); the newest `P0.4_trade_history` row
+with `since` (`prune_trades`' ingest mark). `prune_ingest_log` refuses below
+16 days, counts exactly and rolls back if a kept row went. The dataset is
+named `job_log`, not `ingest_log`, because weather_history names the table
+and the retirement gate would read that as an archive read. How much it
+frees is not measured: the dry run's first count comes with the night run
+after merge.
+
 **live_capture's record is named on the command line (12 Dec).** The 7 jobs
 reached `live_reader` as a library; its one read of `data/archive`
 (`record_files`, the default of `--record`) ran only in the `live_reader.py`

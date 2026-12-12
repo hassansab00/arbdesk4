@@ -102,6 +102,36 @@ TABLES = {
         "bytes_per_row": 345,
         "content_addressed": True,
     },
+    # THE JOB LOG (12 Dec; Hassan chose the Supabase free plan on 11 Dec).
+    # ingest_log was never pruned. v_prunable_ingest_log offers only rows no
+    # reader asks for again: never the newest per job and status, never an
+    # archive receipt that prune_boundary, observation_cut or
+    # prune_was_recorded reads, never the trade ingest mark. Sixteen days stay
+    # whole, the widest window a reader keeps (v_outcome_pipeline, 15 days
+    # from midnight). A newer run can make an older row prunable inside an
+    # archived range, so the file name carries its content.
+    "job_log": {
+        "table": "ingest_log",
+        "read_from": "v_prunable_ingest_log",
+        "pk": "log_id",
+        "cutoff_col": "logged_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_ingest_log",
+        "tag": "job-log-archive",
+        "columns": ["log_id", "job", "started_at", "finished_at", "status", "rows_written",
+                    "detail", "rows", "logged_at"],
+        "keep_days": 16,
+        "min_keep_days": 16,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 100.7 MiB over about 38,600 rows on 12 Dec is the
+        # table with its indexes, not the row.
+        "bytes_per_row": None,
+        "content_addressed": True,
+        "pk_is_exported_because": "readers order ties in logged_at by log_id (prune_trades' "
+                                  "ingest mark, page cache receipts), and the mirror's copy "
+                                  "of ingest_log carries it",
+    },
     "observations": {
         "table": "weather_observations",
         "pk": "obs_id",
@@ -1310,7 +1340,8 @@ def prune_was_recorded(name, asset):
     """Did a prune of exactly this file report success?
 
     ingest_log is the record: prune_one logs `ok` with the asset name only
-    after the database confirms the delete, and nothing prunes that table. An
+    after the database confirms the delete, and the job_log archive keeps
+    every archive_* ok row that names an asset. An
     export is recorded in the index the moment its file verifies, so the index
     alone cannot tell an archive that finished from one whose prune never ran.
     """
