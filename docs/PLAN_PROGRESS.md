@@ -83,8 +83,52 @@ rewrites `derived_city_prediction_validation` four times a day (10 Dec:
 20:36Z, and 53,095,904 at the 11 Dec 02:36Z run, every row's fingerprint
 changed); whether that churn leaves the table bloated is not measured.
 
-Open, in order: check the mounted jobs on their next real runs; read the
-12 Dec largest-tables list and plan the archive from it; tables no archive dataset covers (for example
+**The first largest-tables list, 12 Dec 02:36Z** (run 48920152420 on
+`d96dd7f`, `storage_acceptance.py`): database 2,162.5 MiB, 74.9 more than on
+11 Dec. Top 15, MiB (approx rows): `trades_observed` 405.3 (666,447),
+`live_capture` 231.3 (277,123), `book_snapshots` 178.3 (283,413),
+`paper_resolution_evidence` 105.1 (8,832), `prediction_checkpoints` 102.9
+(19,497), `ingest_log` 100.7 (38,600), `edges` 70.5 (185,722),
+`variant_shadow_checkpoints` 53.2 (51,856), `band_probabilities` 52.0
+(176,838), `resolution_verdicts` 49.5 (60,123), `s10_shadow_checkpoints` 42.2
+(27,849), `weather_forecasts` 41.8 (70,179), `bands` 41.5 (56,428),
+`derived_model_forecast` 32.2 (104,295), `derived_city_prediction_validation`
+30.0 (1,128). They hold 1,536.5 MiB; 626.0 MiB is in smaller relations. The
+validation table's four rewrites a day leave it at 30.0 MiB, so it is not
+where the growth is.
+
+The same night's retirement plan (dry-run prunes, nothing deleted) would
+take 1,474,283 rows: trades 621,600 of `trades_observed`, live_capture
+255,379, edges 85,580, books 81,718 and ladders 53,275 of `book_snapshots`,
+forecasts 47,710 of `weather_forecasts`, resolution 7,219 of
+`paper_resolution_evidence`, probabilities 2,948, and the smaller datasets.
+That run predates this PR, so it still shows trades, edges and the other
+mount-less datasets as not retirable.
+
+**Archive plan, biggest first.** Space is NOT measured per row; the figures
+below assume each table's bytes are spread evenly over its rows, which is an
+estimate, and a prune frees pages for reuse without shrinking the files
+until a table rewrite (Hassan's yes). Retirable on main today: books,
+resolution, forecasts and probabilities, about 167 MiB of row share. This PR
+adds trades and edges, about 411 more (trades alone about 378). live_capture
+would add about 213, but 7 jobs read it through `live_reader.record_files`
+from the source checkout; it needs that reader moved to the private mount.
+Even all three together (about 790) leave the database near 1,370 MiB. The
+rest needs archive datasets for tables that have none: `prediction_checkpoints`,
+`ingest_log`, `variant_shadow_checkpoints`, `resolution_verdicts`,
+`s10_shadow_checkpoints` and `bands` hold 390.0 MiB together; the 626.0 MiB
+outside the top 15 is not broken down yet (`LARGEST` is 15). So 425 MiB
+needs, in order: this PR; live_capture's reader on the mount; datasets with
+retention for those six tables; a longer largest-tables list; then, with
+Hassan's yes, retirement switched on and a rewrite of the pruned tables.
+
+**Mounts checked on real runs.** Private preservation's scoring mount, 12 Dec
+02:53Z: `{"ok": true, "files_verified": 114}`, job success. Tick's mount, 11
+Dec 12:36Z: ok, 663 files. Not run since #564 merged: weather_model (weekly,
+next 14 Dec 08:36Z), forecasts, backtest, temperature_verify (dispatched only).
+
+Open, in order: check the remaining mounted jobs on their next real runs;
+move live_capture's reader to the private mount; tables no archive dataset covers (for example
 `book_snapshots_full`) need their own guarded prunes, sized from the nightly
 largest-tables list (#561); a prune frees pages but does not shrink files, so
 getting under the limit needs a table rewrite, with Hassan's yes; then three
