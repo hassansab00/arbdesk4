@@ -19,8 +19,9 @@ without mounting the private archive. It exports, commits and deletes nothing.
     own public checkout would, after a private-only prune, fail
     (weather_history raises StaleCheckout) or miss those days. The private
     mount is sparse, so a dataset retires only when every reader job's mount
-    lists it, and only datasets the mount can check out at all; any other
-    dataset is skipped and named in the report.
+    lists it. A dataset the mount cannot check out retires only while no
+    enabled job reads it at all; a refused dataset is skipped and named, with
+    the jobs that read it, in the report.
 
 Then, per dataset, the existing archive_observations two phases, unchanged:
 export into a fresh private clone and read the file back off disk; commit and
@@ -347,7 +348,9 @@ def unmounted_readers(root=SOURCE, dataset=None):
                 continue
             text = yaml.safe_dump(job, width=10**6)
             env = {**top, **(job.get("env") or {})}
-            covered = {d for m in HISTORY_ARG.findall(text) for d in m.split(",") if d}
+            # Only what the mount can check out: private_capture_prepare
+            # refuses any other name, so listing one covers nothing.
+            covered = {d for m in HISTORY_ARG.findall(text) for d in m.split(",") if d} & mountable()
             hits, reached = set(), set()
             for script in SCRIPT.findall(text):
                 # This job is the writer; it verifies files against the
@@ -373,15 +376,26 @@ def unmounted_readers(root=SOURCE, dataset=None):
 
 
 def retirable(names, root=SOURCE):
-    """{dataset: None if it may retire, else why not}."""
+    """{dataset: None if it may retire, else why not}.
+
+    A dataset may retire when no enabled job would miss its pruned days: every
+    job that reaches a reader of it mounts it from the private archive. A
+    dataset the mount cannot check out (it is not in HISTORY) therefore
+    retires only while no job reads it at all; the first job that does closes
+    the gate again, naming itself, until the mount learns the dataset.
+    Readers outside the jobs read the private archive directly: the web app
+    through /api/private-archive, a session through the same mount.
+    """
     allowed = mountable()
     out = {}
     for name in names:
-        if name not in allowed:
-            out[name] = "the private mount cannot check out this dataset for its readers"
-            continue
         jobs = unmounted_readers(root, name)
-        out[name] = None if not jobs else "unmounted readers: " + ", ".join(f"{w}:{j}" for w, j, _ in jobs)
+        if not jobs:
+            out[name] = None
+            continue
+        named = ", ".join(f"{w}:{j}" for w, j, _ in jobs)
+        out[name] = (f"unmounted readers: {named}" if name in allowed else
+                     f"the private mount cannot check out this dataset for its readers: {named}")
     return out
 
 
