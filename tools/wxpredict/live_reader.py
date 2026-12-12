@@ -34,7 +34,12 @@ MODELS_KIND = {1: "models1", 2: "models2"}
 # what the record's report payload holds, in order (scripts/live_capture.py
 # FULL_FIELDS: the training's fields and the METAR text)
 PAYLOAD_FIELDS = REPORT_FIELDS + ["metar"]
-RECORD_GLOBS = ("data/archive/live_capture/*.csv.gz", "data/mirror/live_capture/*.csv.gz")
+# The record's files are named on the command line. The source checkout's
+# archive stops where live_capture retires to the private archive, so a
+# default read of it would build rows from an incomplete record without a
+# word; read a private mount's files (or the CSVs you pulled) instead.
+RECORD_HELP = ("the record's CSVs: the archive's and the mirror's live_capture files, "
+               "from a private archive mount for days the database no longer holds")
 WIDE_SPREAD = 0.10        # step 2.1: up to this spread the midpoint is the price
 COLUMNS = ["live_mode", *features.COLUMNS, "mkt_spreads", "mkt_sides", "mkt_book_age_min", "books_seen"]
 
@@ -112,11 +117,6 @@ def read_record(paths):
             for r in csv.DictReader(f):
                 rows.append((r["kind"], r["key"], r["captured_at"], r["payload"]))
     return rows
-
-
-def record_files(root=None):
-    root = root or common.ROOT
-    return sorted(p for g in RECORD_GLOBS for p in glob.glob(os.path.join(root, g)))
 
 
 # ---------------------------------------------------------------------------
@@ -488,11 +488,11 @@ def main(argv=None):
     ap.add_argument("--mode", choices=("rule", "arrival", "both"), default="both")
     ap.add_argument("--report-lag-s", type=int, default=features.REPORT_LAG_S,
                     help="match the training contract (v1: 1200, v2: 480)")
-    ap.add_argument("--record", nargs="*", help="record files (default: the mirror's and the archive's)")
+    ap.add_argument("--record", nargs="+", required=True, help=RECORD_HELP)
     ap.add_argument("--out", default=os.path.join(common.WX, "live", "live_rows.csv.gz"))
     args = ap.parse_args(argv)
     from wxpredict import build_table
-    record = Record(read_record(args.record or record_files()))
+    record = Record(read_record(args.record))
     if record.first is None:
         raise SystemExit("the record holds no books: nothing to read")
     cities = common.cities()

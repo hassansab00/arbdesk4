@@ -71,6 +71,17 @@ what_is_p), `books`, `observations`, `forecasts` and `edges`
 archive day since 30 Nov either way. Nothing is switched on: retiring still
 needs `AD4_PRIVATE_RETIREMENT=on` (Hassan, 11 Dec 16:22Z: "Not yet").
 
+**live_capture's record is named on the command line (12 Dec).** The 7 jobs
+reached `live_reader` as a library; its one read of `data/archive`
+(`record_files`, the default of `--record`) ran only in the `live_reader.py`
+and `sdyes_forward.py` command lines, which no workflow runs. The jobs read
+live inputs from the database and the private mirror (`capture_history`).
+After retirement that default would have read a source archive that stops
+where retirement starts, and built rows from an incomplete record without a
+word. Both command lines now require `--record`; the library reads no
+archive. Measured on this branch: `unmounted_readers(dataset="live_capture")`
+is empty, and `retirable` allows all 19 datasets. Nothing is switched on.
+
 **Growth since the prunes stopped**, from each night's storage receipt
 (`storage_acceptance.py` in the archive run's log): 912.3 MiB on 12 Nov,
 1,100.3 on 19 Nov (20-30 Nov failed before the receipt), 1,299.6 on 2 Dec,
