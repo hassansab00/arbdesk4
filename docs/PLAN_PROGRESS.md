@@ -71,6 +71,30 @@ what_is_p), `books`, `observations`, `forecasts` and `edges`
 archive day since 30 Nov either way. Nothing is switched on: retiring still
 needs `AD4_PRIVATE_RETIREMENT=on` (Hassan, 11 Dec 16:22Z: "Not yet").
 
+**The storage receipt shows the whole database (12 Dec).** The 12 Dec list
+named 15 tables holding 1,536.5 MiB of 2,162.5. `v_storage_report` lists only
+public tables, so the other 626.0 MiB was partly tables past the 15th and
+partly what the view never shows: `arbdesk_private`, materialized views and
+the catalogs. The receipt now lists 40 tables and adds `public_tables_mib`
+and `outside_public_tables_mib`, from one read of every public table (a read
+that returns 1,000 rows may be cut short and is refused, not summed). The
+next nightly run measures both.
+
+**Six large tables with no archive dataset: who reads them (12 Dec, from the
+code; not measured on the database).** `resolution_verdicts` (49.5 MiB) is
+never pruned by design (plan v2 P4.5) and the nightly `--restore-verdicts`
+would put rows back. `bands` (41.5) is held by NO ACTION foreign keys from the
+paper and settlement tables and joined by kept books and edges.
+`prediction_checkpoints` (102.9) is immutable, referenced by the immutable
+`fact_checkpoint_outcome`, and read for all history by `strategy_learn`, the
+hindsight and scoreboard pages and `v_city_calibration_forward`.
+`s10_shadow_checkpoints` (42.2) is read for all history by `strategy_learn`.
+`variant_shadow_checkpoints` (53.2): only `forward_audit` (35 days) reads
+past a few days. `ingest_log` (100.7): a prune would have to keep the newest
+row per job and status (`prune_boundary`, `prune_was_recorded`,
+`v_workflow_runs`, `v_calibration_status` and the trades backfill read them).
+So these 390.0 MiB do not leave with a plain age cut.
+
 **Growth since the prunes stopped**, from each night's storage receipt
 (`storage_acceptance.py` in the archive run's log): 912.3 MiB on 12 Nov,
 1,100.3 on 19 Nov (20-30 Nov failed before the receipt), 1,299.6 on 2 Dec,
