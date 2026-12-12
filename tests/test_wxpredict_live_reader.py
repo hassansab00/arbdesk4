@@ -314,3 +314,19 @@ def test_a_row_at_quarter_past_knows_the_report_v2_counts(city_days):
     assert v2["obs_age_min"] == pytest.approx(15) and v1["obs_age_min"] == pytest.approx(45)
     far = int(dt.datetime(2026, 10, 16, 12, tzinfo=ZoneInfo(TZ)).timestamp())
     assert lr.row_at(record, d["event"], CITIES, d["sdays"], d["bm"], d["md"], far) is None, "not D-1 or D"
+
+
+def test_the_record_is_named_on_the_command_line():
+    """live_capture retires to the private archive with one day kept. The
+    source checkout's data/archive then stops where retirement starts, so a
+    default read of it would build rows from an incomplete record without a
+    word. The library reads no archive; the two command lines that read the
+    record take its files by name, and refuse to run without them."""
+    import private_retirement as pr
+
+    for module in ("live_reader.py", "sdyes_forward.py"):
+        assert pr._archive_reads(ROOT / "tools" / "wxpredict" / module) == set(), module
+    with pytest.raises(SystemExit) as stop:
+        lr.main(["--from", "2026-10-13", "--to", "2026-10-14"])
+    assert stop.value.code == 2
+    assert pr.unmounted_readers(dataset="live_capture") == []
