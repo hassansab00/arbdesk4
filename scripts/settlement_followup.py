@@ -24,7 +24,7 @@ def main(today=None):
             # flag refresh. The bank itself verifies the whole proof ladder.
             ("state", "in.(confirmed_not_banked,venue_resolved_proof_incomplete)"),
             ("resolution_date", f"gte.{today - dt.timedelta(days=DAYS_BACK)}"),
-            ("resolution_date", f"lt.{today}"),
+            ("resolution_date", f"lte.{today}"),
         ], order="market_id.asc", page_size=1000)
         if not pending:
             detail = {"pending": 0, "bands": 0, "refresh_requested": False}
@@ -34,7 +34,7 @@ def main(today=None):
             detail = {**banked, "pending": len(pending), "refresh_requested": False}
             if banked["bands"]:
                 request_id = str(uuid.uuid4())
-                receipt = rpc("request_page_cache_refresh", {"p_request_id": request_id}, timeout=15)
+                receipt = rpc("request_settlement_cache_refresh", {"p_request_id": request_id}, timeout=15)
                 if receipt.get("status") not in ("queued", "running", "waiting", "ok"):
                     raise RuntimeError(f"Page refresh {request_id} was not accepted: {receipt.get('status')}")
                 # Acceptance is not completion; the durable request keeps its

@@ -266,7 +266,7 @@ def _late_proof_markets(proof_days, days_back):
         return []
 
 
-def bank_bands(observed, days_back, force, late_markets=()):
+def bank_bands(observed, days_back, force, late_markets=(), *, now=None):
     """One row per band after its complete ladder is venue-confirmed.
 
     `observed` contains verified weather evidence when available. It is useful
@@ -274,8 +274,14 @@ def bank_bands(observed, days_back, force, late_markets=()):
     `late_markets` are ladders whose proof arrived after their day left the
     window (see _late_proof_markets); they are judged exactly like the rest.
     """
-    since = (dt.date.today() - dt.timedelta(days=days_back)).isoformat()
-    until = dt.date.today().isoformat()
+    now = now or dt.datetime.now(dt.timezone.utc)
+    if now.tzinfo is None:
+        raise ValueError('Band banking requires an aware current time')
+    now = now.astimezone(dt.timezone.utc)
+    since = (now.date() - dt.timedelta(days=days_back)).isoformat()
+    # A local day can finish while its UTC date is still today. The local
+    # clock below and the complete venue proof both gate banking that day.
+    until = (now.date() + dt.timedelta(days=1)).isoformat()
 
     markets = rest_all("markets", [("select", "market_id,city_key,resolution_date"),
                                     ("resolution_date", f"gte.{since}"),
@@ -285,6 +291,25 @@ def bank_bands(observed, days_back, force, late_markets=()):
     markets = markets + [{"market_id": m["market_id"], "city_key": m["city_key"],
                           "resolution_date": m["resolution_date"]}
                          for m in late_markets if m["market_id"] not in seen]
+    recent = [m for m in markets if str(m['resolution_date'])[:10] >=
+              (now.date() - dt.timedelta(days=1)).isoformat()]
+    if recent:
+        from confirm_queue import local_day_end
+        keys = sorted({m['city_key'] for m in recent})
+        zones = {r['city_key']: r.get('timezone') for r in rest_all('cities', [
+            ('select', 'city_key,timezone'), ('city_key', 'in.(' + ','.join(keys) + ')')
+        ], order='city_key.asc', page_size=1000)}
+        held = set()
+        for m in recent:
+            try:
+                end = local_day_end(m['resolution_date'], zones.get(m['city_key']))
+            except (ValueError, KeyError):
+                end = None
+            if end is None or end > now:
+                held.add(m['market_id'])
+        markets = [m for m in markets if m['market_id'] not in held]
+        if held:
+            print(f'  {len(held)} market-day(s) held: local day incomplete or timezone unavailable')
     if not markets:
         return []
     by_market = {m["market_id"]: m for m in markets}
