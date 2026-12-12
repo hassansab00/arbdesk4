@@ -21,7 +21,8 @@ counts. Before the first look (sdyes.FIRST_LOOK_DATES valid settled dates)
 nothing is settled and no profit is computed: the pre-registration allows
 counts only.
 
-    python tools/wxpredict/sdyes_forward.py --from 2026-10-13 --to 2026-10-14
+    python tools/wxpredict/sdyes_forward.py --from 2026-10-13 --to 2026-10-14 \
+        --record <the live_capture CSVs, archive and mirror>
 """
 import argparse
 import collections
@@ -179,13 +180,13 @@ def main(argv=None):
     ap.add_argument("--from", dest="first", default=sdyes.FIRST_FORWARD_DATE)
     ap.add_argument("--to", dest="last", required=True)
     ap.add_argument("--out", default=OUT)
-    ap.add_argument("--record", nargs="*", help="record files (default: the mirror's and the archive's)")
+    ap.add_argument("--record", nargs="+", required=True, help=lr.RECORD_HELP)
     args = ap.parse_args(argv)
     if args.first < sdyes.FIRST_FORWARD_DATE:
         raise SystemExit(f"forward dates start {sdyes.FIRST_FORWARD_DATE}; {args.first} is before the freeze")
     from wxpredict import build_table
     booster = load_model()
-    record = lr.Record(lr.read_record(args.record or lr.record_files()))
+    record = lr.Record(lr.read_record(args.record))
     if record.first is None:
         raise SystemExit("the record holds no tick: nothing to decide on")
     cities = common.cities()
