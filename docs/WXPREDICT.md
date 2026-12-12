@@ -817,7 +817,8 @@ mirror copies every row. Off or manual on the Workflows page
 ### The live reader: each decision's row from the record (WP3b, 12 Oct)
 
 `tools/wxpredict/live_reader.py` reads the record (the mirror's and the
-archive's copies) into the shapes `features.py` takes and makes each row with
+archive's copies, named with `--record` since 12 Dec: the source checkout's
+archive stops where `live_capture` retires to the private archive) into the shapes `features.py` takes and makes each row with
 `features.decision_row`, the function the training table is built with. The
 reports become the training's report rows by `fetch_obs.remarks`; the event's
 own day's daily forecasts (best_match and the seven models, both leads) are
