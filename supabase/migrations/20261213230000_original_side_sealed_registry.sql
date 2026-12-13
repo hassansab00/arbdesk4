@@ -56,17 +56,24 @@ end $$;
 -- settlement candidates re-check verified calls for 7 days), every order of
 -- the call is terminal, every allocation for its city and date has a terminal
 -- order or a release ledger entry, the latest settlement is verified_*, and
--- every filled or partial order has its payout entry for that settlement.
+-- every filled or partial order has its payout entry for that settlement,
+-- and no settlement or stage event for the call was written in the last day.
+-- The settlement worker records a settlement and then, in a separate call,
+-- its settlement_attempt stage event; the quiet day keeps a part from being
+-- registered between those two writes.
 create or replace function arbdesk_private.original_side_sealable(p_before date)
 returns table(call_id uuid,target_date date)
 language sql stable set search_path='' as $$
  select c.call_id,c.target_date
  from arbdesk_private.original_side_calls c
  cross join lateral(
-  select s.settlement_id,s.state from arbdesk_private.original_side_settlements s
+  select s.settlement_id,s.state,s.received_at from arbdesk_private.original_side_settlements s
   where s.call_id=c.call_id order by s.received_at desc,s.settlement_id desc limit 1) latest
  where p_before is not null and p_before<=current_date-8 and c.target_date<p_before
   and latest.state like 'verified_%'
+  and latest.received_at<clock_timestamp()-interval '1 day'
+  and not exists(select 1 from arbdesk_private.original_side_stage_events e
+   where e.call_id=c.call_id and e.recorded_at>=clock_timestamp()-interval '1 day')
   and not exists(select 1 from arbdesk_private.original_side_orders o
    where o.call_id=c.call_id and o.status not in ('filled','partial','rejected','expired'))
   and not exists(select 1 from arbdesk_private.original_side_orders o

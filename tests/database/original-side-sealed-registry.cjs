@@ -46,7 +46,7 @@ const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
     insert into arbdesk_private.original_side_books(snapshot_id,depth_hash,token_id,observed_at,payload) values(snap,'h','tok-'||p_city,now(),'{"asks":[]}');
     insert into arbdesk_private.original_side_quotes(attempt_id,call_id,side,quote_kind,status,requested_at,snapshot_id) values(qid,cid,'YES','direct','captured',now(),snap);
     insert into arbdesk_private.original_side_evaluations(quote_id,calculation_version,stake,result) values(qid,'original-bucket-sides-v2.1',10,'{"shares":"5"}');
-    insert into arbdesk_private.original_side_stage_events(call_id,stage,reason) values(cid,'quote','captured');
+    insert into arbdesk_private.original_side_stage_events(call_id,stage,reason,recorded_at) values(cid,'quote','captured',now()-interval '2 days');
     if p_mode<>'none' then
      insert into arbdesk_private.original_side_allocation_plans(account_id,policy_id,target_date,available_settled_cash,allocation_per_slot,rounding_remainder)
       values(acc,pol,p_date,100,10,0) on conflict(account_id,target_date) do nothing;
@@ -73,7 +73,7 @@ const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
      i:=i+1;
      insert into arbdesk_private.original_side_resolution_receipts(proof_hash,condition_id,evidence) values(md5(cid::text||i),'cond-'||p_city,'{}');
      insert into arbdesk_private.original_side_settlements(call_id,proof_hash,state,payout_yes,payout_no,evidence,received_at)
-      values(cid,md5(cid::text||i),st,case when st like 'verified_%' then 1 end,case when st like 'verified_%' then 0 end,'{}',now()+i*interval '1 second')
+      values(cid,md5(cid::text||i),st,case when st like 'verified_%' then 1 end,case when st like 'verified_%' then 0 end,'{}',now()-interval '2 days'+i*interval '1 second')
       returning settlement_id into sid;
      if p_mode='filled' then
       insert into arbdesk_private.original_side_ledger(account_id,event_key,event_type,call_id,order_id,settlement_id,cash_delta,reserved_delta)
@@ -94,6 +94,12 @@ const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
   const G=await seed('g',wk,4,'filled_nopay',['verified_binary']);      // filled order without its payout entry
   const H=await seed('h',wk,5,'none',['verified_binary']);              // never allocated
   const F=await seed('f',rwk,1,'filled',['verified_binary']);           // week too recent
+  const I=await seed('i',wk,6,'none',['verified_binary']);              // settlement attempt logged just now
+  await q(`insert into arbdesk_private.original_side_stage_events(call_id,stage,reason) values($1,'settlement_attempt','verified')`,[I]);
+  const J=await seed('j',wk,6,'none',['pending']);                      // verified only just now
+  await db.exec(`insert into arbdesk_private.original_side_resolution_receipts(proof_hash,condition_id,evidence) values(md5($1::text||'late'),'cond-j','{}');
+   insert into arbdesk_private.original_side_settlements(call_id,proof_hash,state,payout_yes,payout_no,evidence,received_at)
+    values($1,md5($1::text||'late'),'verified_binary',1,0,'{}',now())`.replace(/\$1/g,`'${J}'::uuid`));
 
   const counts=async()=>{
    const out=[];
@@ -123,7 +129,8 @@ const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
   const sealable=async before=>(await q(`select call_id::text id from arbdesk_private.original_side_sealable(${before}) order by 1`)).map(r=>r.id);
   const weekEnd=`'${wk}'::date+7`;
   assert.deepEqual(await sealable(weekEnd),[A,B,H].sort(),'only fully settled, terminal, fully allocated calls');
-  for(const [id,why] of [[C,'non-terminal order'],[D,'unverified latest settlement'],[E,'open allocation'],[G,'missing payout entry']])
+  for(const [id,why] of [[C,'non-terminal order'],[D,'unverified latest settlement'],[E,'open allocation'],[G,'missing payout entry'],
+   [I,'a stage event written in the last day'],[J,'a settlement written in the last day']])
    assert.ok(!(await sealable('current_date-8')).includes(id),why);
   assert.deepEqual(await sealable('current_date-7'),[],'a cutoff inside the last 8 days seals nothing');
   assert.deepEqual(await sealable(`'${rwk}'::date+7`),[],'the recent week is too recent');
@@ -159,7 +166,7 @@ const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
   await assert.rejects(()=>register({...part,tables:wrongRows}),/sealed_part_digest_differs/);
   const missing=structuredClone(part.tables);delete missing.original_side_books;
   await assert.rejects(()=>register({...part,tables:missing}),/sealed_part_digest_differs/);
-  for(const id of [C,D,E,G])await assert.rejects(()=>register(fresh({calls:[id]})),/call_not_sealable/);
+  for(const id of [C,D,E,G,I,J])await assert.rejects(()=>register(fresh({calls:[id]})),/call_not_sealable/);
   await assert.rejects(()=>register(fresh({calls:[F],period:rwklabel})),/call_not_sealable/,'a too-recent week is refused');
   await assert.rejects(()=>register(fresh({calls:[A,F]})),/sealed_calls_outside_period/);
   await assert.rejects(()=>register(fresh({calls:[A],period:rwklabel})),/sealed_calls_outside_period/);
