@@ -98,6 +98,7 @@ def test_every_page_of_a_view_backed_export_stays_on_the_view(monkeypatch):
 EXPORT_SOURCE = {
     "model_skill": "v_prunable_model_skill",
     "job_log": "v_prunable_ingest_log",
+    "variant_shadow": "v_prunable_variant_shadow",
     "observations": "weather_observations",
     "forecasts":    "weather_forecasts",
     "trades":       "trades_observed",
@@ -180,6 +181,7 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_model_skill": "ad4_model_skill_archive.sql",
         "v_prunable_ingest_log": "ad4_job_log_stable_cutoff.sql",
         "v_prunable_resolution_evidence": "ad4_74_prune_resolution_evidence.sql",
+        "v_prunable_variant_shadow": "ad4_variant_shadow_archive.sql",
         "v_prunable_book_redundancy":     "ad4_79_prune_book_redundancy.sql",
         "v_prunable_edge_history":        "ad4_80_prune_edge_history.sql",
         "v_unarchived_ladders":           "../supabase/migrations/20261007190000_a_decided_bands_last_ladder_goes_to_the_repo.sql",

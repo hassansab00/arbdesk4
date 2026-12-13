@@ -71,6 +71,26 @@ what_is_p), `books`, `observations`, `forecasts` and `edges`
 archive day since 30 Nov either way. Nothing is switched on: retiring still
 needs `AD4_PRIVATE_RETIREMENT=on` (Hassan, 11 Dec 16:22Z: "Not yet").
 
+**The engine variants' shadow calls get an archive dataset, `variant_shadow`
+(13 Dec).** `variant_shadow_checkpoints` (53.2 MiB, about 51,856 rows on 12
+Dec) was append-only and never pruned. Its readers, from the code: the
+database ones read at most 35 days (`forward_audit` by `target_date`;
+`day_review` 4 days; `current_shadow` from yesterday; `wxrd_live` 6 hours;
+`v_prediction_lineup` 7; `record_model_versions` 2), and the research tools
+read the mirror, which keeps every row. No foreign key points at it;
+`decisions.prediction_id` names a call softly, so `v_prunable_variant_shadow`
+never offers a call a decision names. `prune_variant_shadow` keeps 36 days at
+least (40 wanted), refuses a row the mirror may not have, a signed manifest,
+or a count that differs from the archive's, and deletes by claiming the
+append-only guard's transaction-local exemption (`ad4_70`). target_date never
+changes, so the set one cutoff offers is the same at the export and the prune.
+Retirement gate: no job reads the dataset from `data/archive`, so it may
+retire. The migration (`20261213130000`) is NOT applied live; it re-states
+`request_reclaim` and comes after the job log's two. Not done:
+`s10_shadow_checkpoints` (`strategy_learn` fits the market weight on every
+`rd1` row; `v_decision_prediction` links old decisions to their S10 row),
+`prediction_checkpoints`, `resolution_verdicts`, `bands`.
+
 **The job log's prunable set is fixed by the cutoff (12 Dec, Codex review of
 #569).** A row older than an exported cutoff could become prunable after the
 export, when its job and status ran again; the prune's exact count would then

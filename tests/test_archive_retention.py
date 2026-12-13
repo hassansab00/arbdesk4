@@ -196,7 +196,10 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # the job log: never the newest per job and status, an archive
               # receipt or the trade mark; v_outcome_pipeline reads 15 days
               # from midnight, so 16 stay whole (12 Dec)
-              "job_log": 16}
+              "job_log": 16,
+              # the variant shadow calls: forward_audit reads 35 days by
+              # target_date; nothing in Postgres reads further (13 Dec)
+              "variant_shadow": 40}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")

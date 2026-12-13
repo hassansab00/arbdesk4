@@ -1934,6 +1934,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "paper_resolution_evidence",
     "resolution_verdicts"
   ],
+  "v_prunable_variant_shadow": [
+    "decisions"
+  ],
   "v_risk_budget_health": [
     "paper_trades",
     "paper_accounts"
