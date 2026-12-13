@@ -141,6 +141,7 @@ SQL_RECORD = {
     "supabase/migrations/20261017170738_frozen_city_learning.sql",  
     "supabase/migrations/20261018084700_city_predictor_selection.sql",  
     "sql/ad4_city_calibration_forward.sql",  
+    "sql/ad4_checkpoint_call_record.sql",  # rebuilds v_city_calibration_forward on the call record; historical scores keep retired cities
 
     "sql/ad4_88_hit_tournament.sql",
 
@@ -190,6 +191,8 @@ MIGRATION_RECORD = {
     "supabase/migrations/20261030080013_day_max_prediction_paper.sql":
         "Clock lookup for one already selected frozen call, not city enumeration",
     "supabase/migrations/20261016174633_city_calibration_forward_record.sql":
+        "Historical or diagnostic city lookup",
+    "supabase/migrations/20261213160000_checkpoint_call_record.sql":
         "Historical or diagnostic city lookup",
 
     "supabase/migrations/20261009090000_the_weather_tables_keep_three_days.sql":
