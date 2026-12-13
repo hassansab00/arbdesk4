@@ -4,10 +4,11 @@ import { supabase } from '@/lib/supabase';
 import { useQuery } from '@/lib/useQuery';
 import { DataState } from '@/components/DataState';
 import { fmtDateTime } from '@/lib/time';
-import type { CheckpointScoreRow } from '@/lib/predictive';
 import { HORIZONS, CityReport, rankCities, recentCityScores, evidenceWords, timingView, timingReason, readinessWords } from '@/lib/cityValidation';
 
 type Row = { city_key: string; checkpoint: string; scope: string; as_of: string; report: CityReport };
+// The columns this section reads from v_checkpoint_scoreboard.
+type AllRow = { city_key: string; checkpoint: string; city_days: number | null; model_hits: number | null; first_day: string | null; last_day: string | null };
 const pct = (n: number | null | undefined) => n == null ? '—' : `${(100*n).toFixed(1)}%`;
 const num = (n: number | null | undefined) => n == null ? '—' : n.toFixed(3);
 export default function CityPredictionValidation({ cities, moment, setMoment }: {
@@ -24,10 +25,10 @@ export default function CityPredictionValidation({ cities, moment, setMoment }: 
   // first call is in v_checkpoint_scoreboard (fact_checkpoint_outcome, all
   // history), so each city shows both: a window with a gap in it (no calls
   // were frozen 20-29 Nov 2026) reads as lost history otherwise.
-  const allQ = useQuery<CheckpointScoreRow[]>(()=>supabase.from('v_checkpoint_scoreboard')
+  const allQ = useQuery<AllRow[]>(()=>supabase.from('v_checkpoint_scoreboard')
     .select('city_key,checkpoint,city_days,model_hits,first_day,last_day')
     .eq('checkpoint',horizon).in('city_key',cities).limit(500),[horizon,cities.join(',')],300000,500);
-  const allOf = new Map((horizon==='overall' ? [] : allQ.data ?? []).map(r=>[r.city_key,r] as [string,CheckpointScoreRow]));
+  const allOf = new Map((horizon==='overall' ? [] : allQ.data ?? []).map(r=>[r.city_key,r] as [string,AllRow]));
   const allTotal = [...allOf.values()].reduce((a,r)=>({hits:a.hits+Number(r.model_hits||0),n:a.n+Number(r.city_days||0)}),{hits:0,n:0});
   const ranked = rankCities((q.data ?? []).map(r=>timingView(r.report,strict)));
   const recent = recentCityScores(ranked);
