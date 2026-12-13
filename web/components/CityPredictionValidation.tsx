@@ -87,7 +87,7 @@ export default function CityPredictionValidation({ cities, moment, setMoment }: 
     </p>}
     <p className="max-w-5xl text-xs leading-relaxed text-muted">
       Rank, counts and scores below cover the last 30 days only. A date with no frozen calls (none were made 20–29 Nov 2026) leaves the window shorter.
-      All settled history is every settled day since the first call at this checkpoint, from the checkpoint scoreboard{horizon==='overall' ? '; it has no combined Overall figure, so pick a single checkpoint to see it' : ''}.
+      All settled history counts every served call this checkpoint has frozen since its first, from the checkpoint record. It ignores the predictor and timing controls above, and for Day ahead it leaves out calls made before day-ahead checkpoints began{horizon==='overall' ? '. It has no combined Overall figure, so pick a single checkpoint to see it' : ''}.
     </p>
     <div className="text-xs">{total.hits}/{total.n} correct · {pct(total.n ? total.hits/total.n : null)}
       {allTotal.n > 0 && <span className="ml-3">All settled history: {allTotal.hits}/{allTotal.n} · {pct(allTotal.hits/allTotal.n)}</span>}
