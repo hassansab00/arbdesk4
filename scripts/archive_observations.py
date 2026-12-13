@@ -136,6 +136,40 @@ TABLES = {
                                   "ingest mark, page cache receipts), and the mirror's copy "
                                   "of ingest_log carries it",
     },
+    # THE ENGINE VARIANTS' SHADOW CALLS (13 Dec; Hassan chose the Supabase
+    # free plan on 11 Dec). variant_shadow_checkpoints was append-only and
+    # never pruned. Its widest database reader is forward_audit, 35 days by
+    # target_date; the lineup keeps 7, the rest a day or less, and the
+    # research tools read the mirror. v_prunable_variant_shadow never offers a
+    # call a decision names. target_date never changes, so what one cutoff
+    # offers is the same at the export and the prune.
+    "variant_shadow": {
+        "table": "variant_shadow_checkpoints",
+        "read_from": "v_prunable_variant_shadow",
+        "pk": "shadow_id",
+        "cutoff_col": "target_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_variant_shadow",
+        "tag": "variant-shadow-archive",
+        "columns": ["shadow_id", "city_key", "target_date", "checkpoint", "variant",
+                    "variant_version", "decided_at", "engine_version", "day_ahead_centre_c",
+                    "day_ahead_sigma_c", "day_ahead_priced_at", "day_ahead_lead_days", "floor_c",
+                    "q_down", "q_up", "served_centre_c", "served_sigma_c", "served_calibrated",
+                    "unit", "probs", "top_band_id", "top_prob", "station", "corrected_centre_c",
+                    "corrected_width_c", "corrected_version", "corrected_width_version",
+                    "corrected_computed_at", "corrected_lead_days", "corrected_n_sources"],
+        # 40 wanted, 36 the floor: forward_audit reads target_date from 35
+        # days back; prune_variant_shadow refuses under 36.
+        "keep_days": 40,
+        "min_keep_days": 36,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 53.2 MiB over about 51,856 rows on 12 Dec is the table
+        # with its indexes, not the row.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "decisions.prediction_id names a call by it, and the mirror's "
+                                  "copy of variant_shadow_checkpoints carries it",
+    },
     "observations": {
         "table": "weather_observations",
         "pk": "obs_id",

@@ -205,3 +205,9 @@ ad4_ingest_log_archive.sql
 # The job log's prunable set is fixed by the cutoff, so the export, the prune
 # and a stranded recovery count the same rows. After ad4_ingest_log_archive.
 ad4_job_log_stable_cutoff.sql
+
+# The engine variants' shadow calls leave through the verified archive after
+# forward_audit's 35 days. After ad4_70_archive_exemption.sql and the job log
+# files: it re-states request_reclaim with ingest_log and
+# variant_shadow_checkpoints allowed, and seeds its job_sla row (ad4_91).
+ad4_variant_shadow_archive.sql
