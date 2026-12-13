@@ -10,10 +10,16 @@
 --   * v_prediction_contract -> v_prediction_lineup, which keeps 7 days
 --   * record_model_versions()               decided in the last 2 days
 -- The research tools read the mirror's copy, which keeps every row. So a row
--- may leave once its target_date is 36 days back, AND no decision names it
--- (decisions.prediction_id is a soft reference with no foreign key; a row a
--- decision acted on stays at any age). target_date never changes, so the rows
--- offered at one cutoff are the same at the export and at the prune.
+-- may leave once its target_date is 36 days back. target_date never changes,
+-- so the rows offered at one cutoff are the same at the export and at the
+-- prune, and on a later night that finishes a stranded export.
+-- A decision can name a call (decisions.prediction_id, a soft reference with
+-- no foreign key). That does NOT decide which rows are offered: the decisions
+-- archive retires decisions after 3 days, often in the same run between this
+-- export and this prune, and an offered set that shrank or grew with it would
+-- break the archive's row count (Codex, PR #571). It is a guard instead: a
+-- committed prune refuses while any doomed call is still named by a live
+-- decision, and the next night's run finishes the same file once it is not.
 -- The append-only guard lets a DELETE through only while arbdesk.archiving
 -- names this table, transaction-local (sql/ad4_70_archive_exemption.sql).
 create or replace view public.v_prunable_variant_shadow
@@ -25,12 +31,9 @@ select v.shadow_id,v.city_key,v.target_date,v.checkpoint,v.variant,v.variant_ver
        v.top_band_id,v.top_prob,v.station,v.corrected_centre_c,v.corrected_width_c,
        v.corrected_version,v.corrected_width_version,v.corrected_computed_at,
        v.corrected_lead_days,v.corrected_n_sources
-from public.variant_shadow_checkpoints v
-where not exists(select 1 from public.decisions d
-                  where d.prediction_source='variant_shadow_checkpoints'
-                    and d.prediction_id=v.shadow_id);
+from public.variant_shadow_checkpoints v;
 comment on view public.v_prunable_variant_shadow is
-  'Engine-variant shadow calls no decision names; the caller cuts on target_date (36 days at least: forward_audit reads 35). What the archive exports and prune_variant_shadow deletes. Service role only.';
+  'Engine-variant shadow calls; the caller cuts on target_date (36 days at least: forward_audit reads 35). What the archive exports and prune_variant_shadow deletes; the prune refuses while a live decision names a doomed call. Service role only.';
 revoke all on public.v_prunable_variant_shadow from public,anon,authenticated;
 grant select on public.v_prunable_variant_shadow to service_role;
 
@@ -44,7 +47,7 @@ set search_path=public,pg_temp as $fn$
 declare
   v_before date;
   v_unmirrored timestamptz := (date_trunc('day',now() at time zone 'UTC')-interval '1 day') at time zone 'UTC';
-  v_doomed bigint; v_young bigint; v_gone bigint;
+  v_doomed bigint; v_young bigint; v_named bigint; v_gone bigint;
 begin
   if p_keep_days is null or p_keep_days<36 then
     return jsonb_build_object('ok',false,'error','keep_days must be at least 36: forward_audit reads 35 days');
@@ -66,6 +69,11 @@ begin
   end if;
   select count(*),count(*) filter(where decided_at >= v_unmirrored)
     into v_doomed,v_young from public.v_prunable_variant_shadow where target_date<v_before;
+  select count(*) into v_named from public.v_prunable_variant_shadow p
+   where p.target_date<v_before
+     and exists(select 1 from public.decisions d
+                 where d.prediction_source='variant_shadow_checkpoints'
+                   and d.prediction_id=p.shadow_id);
   if v_young>0 then
     return jsonb_build_object('ok',false,'error','rows have not reached the mirror','would_delete',v_doomed);
   end if;
@@ -73,7 +81,12 @@ begin
     return jsonb_build_object('ok',false,'error','archive row count mismatch','would_delete',v_doomed);
   end if;
   if p_dry_run then
-    return jsonb_build_object('ok',true,'dry_run',true,'would_delete',v_doomed,'older_than',v_before);
+    return jsonb_build_object('ok',true,'dry_run',true,'would_delete',v_doomed,'older_than',v_before,
+                              'named_by_decision',v_named);
+  end if;
+  if v_named>0 then
+    return jsonb_build_object('ok',false,'error','a live decision still names calls in this range; the decisions archive retires it first',
+                              'would_delete',v_doomed,'named_by_decision',v_named);
   end if;
   perform set_config('arbdesk.archiving','variant_shadow_checkpoints',true);
   delete from public.variant_shadow_checkpoints v

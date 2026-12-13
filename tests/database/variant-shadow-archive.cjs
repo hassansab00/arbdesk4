@@ -6,8 +6,8 @@ const root = path.resolve(__dirname, '../..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 
 // The engine variants' shadow calls leave only through the archive, only once
-// forward_audit's 35 days are behind them, never one a decision names, and
-// only by claiming the append-only guard's archive exemption
+// forward_audit's 35 days are behind them, never while a live decision names
+// one, the offered set never moving when a decision retires, and only by claiming the append-only guard's archive exemption
 // (sql/ad4_variant_shadow_archive.sql).
 (async () => {
   const db = new PGlite();
@@ -66,27 +66,36 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
   // The append-only guard still refuses a plain delete.
   await assert.rejects(db.query(`delete from variant_shadow_checkpoints where shadow_id='${a90}'`));
 
-  // At 36 days: 90, 60 and 37 go (60's decision names another record); the
-  // call a decision acted on stays at any age; 36 and 35 are inside the window.
+  // At 36 days: 90, 60, the decision-named 50 and 37 are offered; 36 and 35
+  // are inside the window. Who names a call does not move the offered set.
   const offered = async c => (await db.query(`select shadow_id from v_prunable_variant_shadow
     where target_date < current_date-${c} order by target_date`)).rows.map(r => r.shadow_id);
-  assert.deepEqual(await offered(36), [a90, a60, a37]);
+  assert.deepEqual(await offered(36), [a90, a60, named, a37]);
   const dry = await prune('36,true');
-  assert.equal(dry.ok, true); assert.equal(dry.would_delete, 3);
+  assert.equal(dry.ok, true); assert.equal(dry.would_delete, 4); assert.equal(dry.named_by_decision, 1);
   // A later cutoff cannot widen the delete: p_before is clamped to the floor.
-  assert.equal((await prune(`36,true,current_date`)).would_delete, 3);
-  assert.equal((await prune('36,false,null,4')).ok, false);
+  assert.equal((await prune(`36,true,current_date`)).would_delete, 4);
+  assert.equal((await prune('36,false,null,5')).ok, false);
+  // While a live decision names a doomed call, a committed prune refuses and
+  // deletes nothing (60's decision names another record and does not count).
+  const held = await prune('36,false,null,4');
+  assert.equal(held.ok, false); assert.equal(held.named_by_decision, 1);
   assert.equal((await left()).length, 7);
   // A manifest that hashed this dataset stops the prune.
   await db.exec(`insert into proprietary_data_manifests values('variant_shadow')`);
   assert.equal((await prune('36,true')).ok, false);
   await db.exec(`delete from proprietary_data_manifests`);
 
-  const done = await prune('36,false,null,3');
-  assert.equal(done.ok, true); assert.equal(done.deleted, 3);
+  // Codex on PR #571: the decisions archive retires that decision after this
+  // export counted 4 rows and before this prune. The same 4 are still offered,
+  // so the prune of the exported count goes through.
+  await db.exec(`delete from public.decisions where decision_id=1`);
+  assert.deepEqual(await offered(36), [a90, a60, named, a37]);
+  const done = await prune('36,false,null,4');
+  assert.equal(done.ok, true); assert.equal(done.deleted, 4);
   const after = await left();
-  for (const gone of [a90, a60, a37]) assert.ok(!after.includes(gone));
-  for (const kept of [named, a36, a35]) assert.ok(after.includes(kept));
+  for (const gone of [a90, a60, named, a37]) assert.ok(!after.includes(gone));
+  for (const kept of [a36, a35]) assert.ok(after.includes(kept));
   // The exemption was transaction-local: the guard refuses again.
   await assert.rejects(db.query(`delete from variant_shadow_checkpoints where shadow_id='${a36}'`));
 
