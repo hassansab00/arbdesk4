@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { useQuery } from '@/lib/useQuery';
 import { DataState } from '@/components/DataState';
 import { fmtDateTime } from '@/lib/time';
+import type { CheckpointScoreRow } from '@/lib/predictive';
 import { HORIZONS, CityReport, rankCities, recentCityScores, evidenceWords, timingView, timingReason, readinessWords } from '@/lib/cityValidation';
 
 type Row = { city_key: string; checkpoint: string; scope: string; as_of: string; report: CityReport };
@@ -19,14 +20,25 @@ export default function CityPredictionValidation({ cities, moment, setMoment }: 
   useEffect(()=>{ setOverall(false); },[moment]);
   const q = useQuery<Row[]>(()=>supabase.from('v_city_prediction_validation').select('*')
     .eq('checkpoint',horizon).eq('scope',scope).in('city_key',cities).limit(500),[horizon,scope,cities.join(',')],60000,500);
+  // The ranking covers the report's last 30 days. Every settled day since the
+  // first call is in v_checkpoint_scoreboard (fact_checkpoint_outcome, all
+  // history), so each city shows both: a window with a gap in it (no calls
+  // were frozen 20-29 Nov 2026) reads as lost history otherwise.
+  const allQ = useQuery<CheckpointScoreRow[]>(()=>supabase.from('v_checkpoint_scoreboard')
+    .select('city_key,checkpoint,city_days,model_hits,first_day,last_day')
+    .eq('checkpoint',horizon).in('city_key',cities).limit(500),[horizon,cities.join(',')],300000,500);
+  const allOf = new Map((horizon==='overall' ? [] : allQ.data ?? []).map(r=>[r.city_key,r] as [string,CheckpointScoreRow]));
+  const allTotal = [...allOf.values()].reduce((a,r)=>({hits:a.hits+Number(r.model_hits||0),n:a.n+Number(r.city_days||0)}),{hits:0,n:0});
   const ranked = rankCities((q.data ?? []).map(r=>timingView(r.report,strict)));
   const recent = recentCityScores(ranked);
   const asOf = q.data?.map(r=>r.as_of).sort()[0];
+  const period = q.data?.[0]?.report;
   const overdue = asOf && Date.now()-Date.parse(asOf)>36*3600000;
   const total = ranked.reduce((a,r)=>({hits:a.hits+r.hits,n:a.n+r.n}),{hits:0,n:0});
   return <section className="space-y-3 rounded border border-border bg-panel p-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-sm font-semibold">City accuracy · original frozen calls</h2>
+      <h2 className="text-sm font-semibold">City accuracy · original frozen calls · last 30 days
+        {period?.period_start && <span className="font-normal text-muted"> ({period.period_start} to {period.period_end})</span>}</h2>
       <div className="flex flex-wrap gap-2 text-xs">
         <select aria-label="Accuracy horizon" className="rounded border border-border bg-panel p-1" value={horizon} onChange={e=>{
           const next=e.target.value;
@@ -72,7 +84,12 @@ export default function CityPredictionValidation({ cities, moment, setMoment }: 
       New evening-before calls also freeze a raw-input-centre comparison with the same width and calibration. Older calls and day-ahead rows have no such paired receipt;
       a missing comparison does not mean the correction helped. Recent dates can have incomplete settlements.
     </p>}
+    <p className="max-w-5xl text-xs leading-relaxed text-muted">
+      Rank, counts and scores below cover the last 30 days only. A date with no frozen calls (none were made 20–29 Nov 2026) leaves the window shorter.
+      All settled history is every settled day since the first call at this checkpoint, from the checkpoint scoreboard{horizon==='overall' ? '; it has no combined Overall figure, so pick a single checkpoint to see it' : ''}.
+    </p>
     <div className="text-xs">{total.hits}/{total.n} correct · {pct(total.n ? total.hits/total.n : null)}
+      {allTotal.n > 0 && <span className="ml-3">All settled history: {allTotal.hits}/{allTotal.n} · {pct(allTotal.hits/allTotal.n)}</span>}
       <span className={overdue ? 'ml-3 text-orange-400' : 'ml-3 text-muted'}>{overdue ? 'Scoring overdue · ' : 'Scored '}{fmtDateTime(asOf)}</span>
     </div>
     <DataState relation="v_city_prediction_validation" loading={q.loading} error={q.error} truncated={q.truncated}
@@ -94,10 +111,13 @@ export default function CityPredictionValidation({ cities, moment, setMoment }: 
         This is hindsight analysis of reviewed dates, not a real-time finality test or proof of tradeable skill. Missing reviews are unknown.
       </p>}
       <div className="overflow-x-auto"><table className="w-full text-xs">
-        <thead className="text-muted"><tr>{['Rank / city','Correct / settled','Hit rate · 95% interval','Log loss / Brier','Reliability error','Evidence / why'].map(h=><th key={h} className="px-2 py-2 text-left font-normal">{h}</th>)}</tr></thead>
+        <thead className="text-muted"><tr>{['Rank / city','Correct / settled · 30 days','All settled history','Hit rate · 95% interval','Log loss / Brier','Reliability error','Evidence / why'].map(h=><th key={h} className="px-2 py-2 text-left font-normal">{h}</th>)}</tr></thead>
         <tbody>{ranked.map((r,i)=><tr key={r.city} className="border-t border-border align-top">
           <td className="whitespace-nowrap px-2 py-2">{r.n ? i+1 : '—'}. {r.display_name}<span className="block text-[10px] text-muted">{r.timezone}</span></td>
           <td className="whitespace-nowrap px-2 py-2">{r.hits}/{r.n}<span className="block text-muted">{r.dates} dates · {r.pending == null ? "pending not measured" : `${r.pending} pending`}</span></td>
+          <td className="whitespace-nowrap px-2 py-2">{(()=>{ const a=allOf.get(r.city); const n=Number(a?.city_days||0);
+            return a && n ? <>{a.model_hits}/{n} · {pct(Number(a.model_hits)/n)}<span className="block text-muted">{a.first_day} to {a.last_day}</span></>
+              : <span className="text-muted">{horizon==='overall' ? 'Pick one checkpoint' : allQ.loading ? 'Loading' : 'Not available'}</span>; })()}</td>
           <td className="whitespace-nowrap px-2 py-2">{pct(r.hit_rate)}<span className="block text-muted">{r.interval95 ? r.interval95.map(pct).join('–') : 'Not measured'}</span></td>
           <td className="whitespace-nowrap px-2 py-2">{num(r.metrics.log_loss)} / {num(r.metrics.brier)}</td>
           <td className="px-2 py-2" title="Weighted absolute difference between stated confidence and hit rate, grouped by confidence; smaller is better. This is not the signed calibration gap on the cards.">{pct(r.calibration_gap)}</td>
