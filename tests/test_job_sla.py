@@ -24,7 +24,9 @@ SLA_ADDED = [MIGRATIONS / "20261011160000_the_trade_backfill_joins_the_watchdog.
              # the job log's archive dataset (12 Dec)
              MIGRATIONS / "20261212170000_ingest_log_archive.sql",
              # the variant shadow calls' archive dataset (13 Dec)
-             MIGRATIONS / "20261213130000_variant_shadow_archive.sql"]
+             MIGRATIONS / "20261213130000_variant_shadow_archive.sql",
+             # the full checkpoint rows' archive dataset (13 Dec)
+             MIGRATIONS / "20261213200000_checkpoint_archive.sql"]
 AD4_91 = (ROOT / "sql" / "ad4_91_database_jobs.sql").read_text()
 
 
