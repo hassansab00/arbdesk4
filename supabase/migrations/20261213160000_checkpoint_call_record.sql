@@ -8,8 +8,9 @@
 -- ladders, the inputs or predictive_context, which is most of a row.
 --
 -- checkpoint_call_record keeps, for every call, only the columns those two
--- views read: in the private mirror's copy of 16-18 Nov those are about 1,156
--- of a row's 12,030 bytes of text. It is append-only like the table it copies,
+-- views read, plus the published ladder (probs), which the outcome banking and
+-- the nightly learner also need: in the private mirror's copy of 18-19 Nov
+-- those are about 1,680 of a row's 12,030 bytes of text. It is append-only like the table it copies,
 -- filled once here from every existing call and then by a trigger on every new
 -- one, inside the same transaction as the call itself. Nothing is pruned here:
 -- removing old ladders needs its own change, its own guards and Hassan's yes.
@@ -29,6 +30,7 @@ create table if not exists public.checkpoint_call_record (
   centre_c             numeric,
   sigma_c              numeric,
   running_max_c        numeric,
+  probs                jsonb       not null,
   market               jsonb,
   inputs_ok            boolean     not null,
   priced_from          text
@@ -54,11 +56,11 @@ set search_path = '' as $fn$
 begin
   insert into public.checkpoint_call_record
     (checkpoint_id,city_key,target_date,checkpoint,decided_at,local_decision_time,engine_version,
-     top_band_id,top_prob,centre_c,sigma_c,running_max_c,market,inputs_ok,priced_from)
+     top_band_id,top_prob,centre_c,sigma_c,running_max_c,probs,market,inputs_ok,priced_from)
   values
     (new.checkpoint_id,new.city_key,new.target_date,new.checkpoint,new.decided_at,new.local_decision_time,
      new.engine_version,new.top_band_id,new.top_prob,new.centre_c,new.sigma_c,new.running_max_c,
-     new.market,new.inputs_ok,new.priced_from);
+     new.probs,new.market,new.inputs_ok,new.priced_from);
   return null;
 end $fn$;
 revoke all on function arbdesk_private.copy_checkpoint_call() from public, anon, authenticated;
@@ -77,9 +79,9 @@ begin
     for each row execute function arbdesk_private.copy_checkpoint_call();
   insert into public.checkpoint_call_record
     (checkpoint_id,city_key,target_date,checkpoint,decided_at,local_decision_time,engine_version,
-     top_band_id,top_prob,centre_c,sigma_c,running_max_c,market,inputs_ok,priced_from)
+     top_band_id,top_prob,centre_c,sigma_c,running_max_c,probs,market,inputs_ok,priced_from)
   select checkpoint_id,city_key,target_date,checkpoint,decided_at,local_decision_time,engine_version,
-         top_band_id,top_prob,centre_c,sigma_c,running_max_c,market,inputs_ok,priced_from
+         top_band_id,top_prob,centre_c,sigma_c,running_max_c,probs,market,inputs_ok,priced_from
     from public.prediction_checkpoints
   on conflict (checkpoint_id) do nothing;
   select count(*) into missing from public.prediction_checkpoints p
@@ -87,11 +89,11 @@ begin
                      where r.checkpoint_id=p.checkpoint_id
                        and (r.city_key,r.target_date,r.checkpoint,r.decided_at,r.local_decision_time,
                             r.engine_version,r.top_band_id,r.top_prob,r.centre_c,r.sigma_c,
-                            r.running_max_c,r.market,r.inputs_ok,r.priced_from)
+                            r.running_max_c,r.probs,r.market,r.inputs_ok,r.priced_from)
                        is not distinct from
                            (p.city_key,p.target_date,p.checkpoint,p.decided_at,p.local_decision_time,
                             p.engine_version,p.top_band_id,p.top_prob,p.centre_c,p.sigma_c,
-                            p.running_max_c,p.market,p.inputs_ok,p.priced_from));
+                            p.running_max_c,p.probs,p.market,p.inputs_ok,p.priced_from));
   if missing<>0 then raise exception 'checkpoint_call_record: % calls not copied exactly',missing; end if;
 end $migration$;
 

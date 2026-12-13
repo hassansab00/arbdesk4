@@ -83,6 +83,9 @@ const CALLS = read('supabase/migrations/20261030094246_reuse_frozen_checkpoint_m
   // A new call is copied with it, in the same statement.
   const fresh = await add('milan', 0, 'noon', 0, 'v1', w);
   assert.equal((await rows(`select count(*)::int n from checkpoint_call_record where checkpoint_id='${fresh}'`))[0].n, 1);
+  // The ladder is kept too: banking and the nightly learner read it.
+  assert.equal((await rows(`select count(*)::int n from checkpoint_call_record r join prediction_checkpoints p using (checkpoint_id)
+      where r.probs = p.probs and r.market is not distinct from p.market`))[0].n, 7);
   // The record is append-only.
   await assert.rejects(db.query(`update checkpoint_call_record set top_prob=1 where checkpoint_id='${fresh}'`));
   await assert.rejects(db.query(`delete from checkpoint_call_record where checkpoint_id='${fresh}'`));

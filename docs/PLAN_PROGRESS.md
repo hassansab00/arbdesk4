@@ -77,8 +77,10 @@ about 19,800 rows on 13 Dec), and four readers want all of its history: the
 checkpoint scoreboard and hit record and each city's daily status (through
 `v_checkpoint_calls`) and the calibration page (`v_city_calibration_forward`).
 None reads the ladders, inputs or `predictive_context`. New append-only table
-`checkpoint_call_record` keeps only the columns those two views read (about
-1,156 of a row's 12,030 bytes of text in the mirror's copy of 16-18 Nov),
+`checkpoint_call_record` keeps only the columns those two views read, plus
+the published ladder (`probs`), which the outcome banking and `strategy_learn`
+also need (about 1,682 of a row's 12,030 bytes of text in the mirror's copy of
+18-19 Nov),
 filled once from every call and then by an after-insert trigger in the same
 transaction; both views move onto it, and the install refuses if either
 returns anything different. Nothing is pruned. Still blocking an archive of
