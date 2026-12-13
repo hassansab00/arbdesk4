@@ -71,6 +71,21 @@ what_is_p), `books`, `observations`, `forecasts` and `edges`
 archive day since 30 Nov either way. Nothing is switched on: retiring still
 needs `AD4_PRIVATE_RETIREMENT=on` (Hassan, 11 Dec 16:22Z: "Not yet").
 
+**The outcome banking, the nightly learner and the outcome table's key read
+the call record (13 Dec).** Three of the whole-history dependants of
+`prediction_checkpoints` move onto `checkpoint_call_record`, which keeps every
+call's ladder and market and is never pruned: `fact_checkpoint_outcome`'s
+foreign key now references the record (before, its NO ACTION key refused every
+delete of an old call), `bank_checkpoint_outcomes()` reads the record (same
+function as `20260926090000`, only the source table changed), and
+`strategy_learn` reads the record for every settled day. A call whose market is
+confirmed after its full row has left is still banked, with the same scores.
+Nothing is pruned. Still in the way of an archive of `prediction_checkpoints`:
+the original-side fallbacks for calls frozen before 11 Nov, `forward_audit`'s
+35 days, and `v_wx_frozen_learning` / `v_city_predictor_pairs` (no window, no
+code reader found). Migration `20261213190000` is NOT applied live; it needs
+`20261213160000` first.
+
 **The scoreboard's views read a narrow record of every call (13 Dec).**
 `prediction_checkpoints` is the largest table not yet archived (105.5 MiB,
 about 19,800 rows on 13 Dec), and four readers want all of its history: the

@@ -44,7 +44,7 @@ class _DB:
         m.rest = rest
 
         def rest_all(path, params=None, *, order, page_size=500):
-            return {"prediction_checkpoints": self.checkpoints, "fact_checkpoint_outcome": self.outcomes,
+            return {"checkpoint_call_record": self.checkpoints, "fact_checkpoint_outcome": self.outcomes,
                     "s10_shadow_checkpoints": self.s10}[path]
         m.rest_all = rest_all
 
