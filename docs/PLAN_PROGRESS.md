@@ -71,6 +71,28 @@ what_is_p), `books`, `observations`, `forecasts` and `edges`
 archive day since 30 Nov either way. Nothing is switched on: retiring still
 needs `AD4_PRIVATE_RETIREMENT=on` (Hassan, 11 Dec 16:22Z: "Not yet").
 
+**The scoreboard's views read a narrow record of every call (13 Dec).**
+`prediction_checkpoints` is the largest table not yet archived (105.5 MiB,
+about 19,800 rows on 13 Dec), and four readers want all of its history: the
+checkpoint scoreboard and hit record and each city's daily status (through
+`v_checkpoint_calls`) and the calibration page (`v_city_calibration_forward`).
+None reads the ladders, inputs or `predictive_context`. New append-only table
+`checkpoint_call_record` keeps only the columns those two views read, plus
+the published ladder (`probs`), which the outcome banking and `strategy_learn`
+also need (about 1,682 of a row's 12,030 bytes of text in the mirror's copy of
+18-19 Nov),
+filled once from every call and then by an after-insert trigger in the same
+transaction; both views move onto it, and the install refuses if either
+returns anything different. Nothing is pruned. Still blocking an archive of
+`prediction_checkpoints` (census, from the code): the
+`fact_checkpoint_outcome` foreign key (NO ACTION) refuses every delete;
+`strategy_learn` reads every settled day and its market weight needs 40;
+`bank_checkpoint_outcomes` reads every unbanked row; the original-side
+fallbacks (`resolve_original_side_history_rows`, `original_side_source`) read
+calls frozen before 11 Nov from it; `forward_audit` reads 35 days; and
+`v_wx_frozen_learning` and `v_city_predictor_pairs` have no window (no code
+reader found). Migration `20261213160000` is NOT applied live.
+
 **The engine variants' shadow calls get an archive dataset, `variant_shadow`
 (13 Dec).** `variant_shadow_checkpoints` (53.2 MiB, about 51,856 rows on 12
 Dec) was append-only and never pruned. Its readers, from the code: the
@@ -78,8 +100,11 @@ database ones read at most 35 days (`forward_audit` by `target_date`;
 `day_review` 4 days; `current_shadow` from yesterday; `wxrd_live` 6 hours;
 `v_prediction_lineup` 7; `record_model_versions` 2), and the research tools
 read the mirror, which keeps every row. No foreign key points at it;
-`decisions.prediction_id` names a call softly, so `v_prunable_variant_shadow`
-never offers a call a decision names. `prune_variant_shadow` keeps 36 days at
+`decisions.prediction_id` names a call softly. That does not move the set
+`v_prunable_variant_shadow` offers (Codex on #571: the run prunes `decisions`
+between this export and this prune); a committed prune refuses while a live
+decision still names a doomed call, and the next night finishes the same
+file. `prune_variant_shadow` keeps 36 days at
 least (40 wanted), refuses a row the mirror may not have, a signed manifest,
 or a count that differs from the archive's, and deletes by claiming the
 append-only guard's transaction-local exemption (`ad4_70`). target_date never

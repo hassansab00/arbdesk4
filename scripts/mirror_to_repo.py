@@ -247,6 +247,7 @@ TABLES = {
 # Every public table the mirror does NOT copy, and why. A table in neither
 # TABLES nor here fails tests/test_every_table_has_a_home.py.
 NOT_MIRRORED = {
+    "checkpoint_call_record": "A narrowed copy of every prediction_checkpoints call, written only by its insert trigger; prediction_checkpoints is mirrored whole, so every row here is rebuildable from the mirror. Append-only, no pruning.",
     "arbdesk_private.private_evaluation_preservation": "Private control receipts derived from verified committed evaluation snapshots; retained without pruning and never in public mirrors. Rebuild by registering a fully restored private bundle; not a retirement authorization.",
     "arbdesk_private.page_cache_refresh_state": "Rebuildable cache invalidation state; no original research or financial facts.",
     "arbdesk_private.clock_startup_checks": "Bounded private operational receipts; no credentials or API bodies; retained without pruning.",

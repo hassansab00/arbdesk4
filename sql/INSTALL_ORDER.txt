@@ -211,3 +211,8 @@ ad4_job_log_stable_cutoff.sql
 # files: it re-states request_reclaim with ingest_log and
 # variant_shadow_checkpoints allowed, and seeds its job_sla row (ad4_91).
 ad4_variant_shadow_archive.sql
+# Every prediction checkpoint call, narrowed to what the scoreboard, hit record,
+# city status and calibration views read; those two views move onto it. After
+# ad4_city_calibration_forward.sql (it rebuilds that view) and the files that
+# define v_checkpoint_calls and v_checkpoint_outcome.
+ad4_checkpoint_call_record.sql
