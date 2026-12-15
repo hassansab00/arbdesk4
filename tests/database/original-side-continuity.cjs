@@ -58,5 +58,6 @@ module.exports=async function(db){
   a.cash is distinct from (select coalesce(sum(cash_delta),0) from arbdesk_private.original_side_ledger l where l.account_id=a.account_id)
   or a.reserved_cash is distinct from (select coalesce(sum(reserved_delta),0) from arbdesk_private.original_side_ledger l where l.account_id=a.account_id)`))[0].n;
  assert.equal(Number(difference),0);
+ await require('./original-side-continuity-v2.cjs')(db);
  console.log('original-side continuity: canonical hashes, exact committed receipt registration, idempotent retry, preserved leaf membership, mandatory live ledger, denied direct writes and no retirement passed');
 };

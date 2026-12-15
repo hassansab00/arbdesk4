@@ -13,6 +13,52 @@ const ENTITIES={original_side_owners:'owner_id',original_side_rule_receipts:'rul
  original_side_settlements:'settlement_id',original_side_ledger:'entry_id',original_side_stage_events:'event_id'};
 const MUTABLE=new Set(['original_side_accounts','original_side_orders']);
 const {isDeepStrictEqual}=require('node:util');
+// Sealed weekly parts (docs/private_original_side_sealed_parts.md): the member
+// tables and keys of original_side_seal_members() in
+// 20261213230000_original_side_sealed_registry.sql.
+const SEALED={original_side_calls:'call_id',original_side_quotes:'attempt_id',original_side_evaluations:'evaluation_id',
+ original_side_books:'snapshot_id',original_side_decisions:'decision_id',original_side_orders:'order_id',
+ original_side_execution_events:'order_id',original_side_settlements:'settlement_id',original_side_resolution_receipts:'proof_hash',
+ original_side_ledger:'entry_id',original_side_stage_events:'event_id'};
+const CALL_TABLES=['original_side_calls','original_side_quotes','original_side_decisions','original_side_orders','original_side_settlements','original_side_stage_events'];
+const byBytes=(a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b));// PostgreSQL collate "C"
+/** First and last date of an ISO week 'IYYY-"W"IW', or null. */
+function periodRange(period){
+ const m=typeof period==='string'&&/^([0-9]{4})-W([0-9]{2})$/.exec(period);if(!m)return null;
+ const jan4=Date.UTC(+m[1],0,4),monday=jan4-((new Date(jan4).getUTCDay()+6)%7)*86400000+(+m[2]-1)*7*86400000;
+ const day=t=>new Date(t).toISOString().slice(0,10);
+ if(+m[2]<1||new Date(monday+3*86400000).getUTCFullYear()!==+m[1])return null;
+ return {from:day(monday),to:day(monday+6*86400000)};
+}
+/** The key text PostgreSQL gives `pk::text`; JSON.parse would round bigints. */
+async function keyOf(db,raw,pk){
+ const parsed=JSON.parse(raw);
+ if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||parsed[pk]==null)throw Error('private archive packet key required');
+ const value=parsed[pk];
+ return typeof value==='number'&&!Number.isSafeInteger(value)?(await db.query('select $1::jsonb->>$2 key',[raw,pk])).rows[0].key:String(value);
+}
+/** Check one decoded sealed part against its own digests, as the web reader does. */
+async function verifySealedPart(db,part,hash){
+ const range=periodRange(part?.period),tables=Object.keys(SEALED).sort().join();
+ if(part?.schema!==1||!range||!Number.isSafeInteger(part.part)||part.part<1||!Array.isArray(part.calls)||part.calls.length<1||part.calls.length>500
+  ||!part.calls.every(c=>typeof c==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(c))||new Set(part.calls).size!==part.calls.length
+  ||!part.rows||Object.keys(part.rows).sort().join()!==tables||!part.manifest||Object.keys(part.manifest).sort().join()!==tables)throw Error('sealed part contract differs');
+ const calls=new Set(part.calls),keys={};
+ for(const [table,pk]of Object.entries(SEALED)){
+  const rows=part.rows[table],claimed=part.manifest[table];
+  if(!Array.isArray(rows)||rows.length>50000||!rows.every(x=>typeof x==='string'))throw Error('bounded sealed part rows required');
+  const map=new Map(),lines=[];
+  for(const raw of rows){const id=await keyOf(db,raw,pk);if(map.has(id))throw Error('sealed part row identity is duplicated');map.set(id,raw);lines.push(id+':'+hash(raw));}
+  const ids=[...map.keys()].sort(byBytes);
+  if(!claimed||Object.keys(claimed).some(k=>!['pk','ids','rows','digest'].includes(k))||('pk' in claimed&&claimed.pk!==pk)
+   ||claimed.rows!==rows.length||claimed.digest!==hash(lines.sort(byBytes).join('\n'))||!isDeepStrictEqual(claimed.ids,ids))throw Error('sealed part digest differs');
+  if(CALL_TABLES.includes(table)&&!rows.every(raw=>calls.has(JSON.parse(raw).call_id)))throw Error('sealed part row belongs to another call');
+  keys[table]=map;
+ }
+ const sealedCalls=part.rows.original_side_calls.map(raw=>JSON.parse(raw));
+ if(sealedCalls.length!==calls.size||sealedCalls.some(c=>!(c.target_date>=range.from&&c.target_date<=range.to)))throw Error('sealed part calls differ from its period');
+ return keys;
+}
 
 /** Execute the actual ledger reader over the restored tables, without a
  * database connection or a JavaScript reimplementation of financial SQL.
@@ -95,7 +141,7 @@ function validateMembership(manifest,packets){
  }
  return packetMap;
 }
-async function restore(document,{ledgerChecks=[],ledgerOutput=null,historyChecks=[]}={}){
+async function restore(document,{ledgerChecks=[],ledgerOutput=null,historyChecks=[],sealed=[]}={}){
  const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
  if(hash(document.payload)!==document.sha256)throw Error('private archive data hash mismatch');
  const data=JSON.parse(document.payload);
@@ -108,33 +154,41 @@ async function restore(document,{ledgerChecks=[],ledgerOutput=null,historyChecks
  const db=new PGlite();let rows=0;
  try{
   await db.exec('create schema arbdesk_private;');await db.exec(ddl);
+  if(!Array.isArray(sealed)||sealed.length>5000)throw Error('bounded sealed part list required');
+  const parts=[];for(const part of sealed)parts.push(await verifySealedPart(db,part,hash));
+  let sealedRows=0;
   for(const entity of manifest.entities){
    if(!/^original_side_[a-z_]+$/.test(entity.table))throw Error('unexpected private archive table');
    const packets=packetMap.get(entity.table);
    if(!packets||packets.length!==entity.rows)throw Error('private archive entity count mismatch');
-   const ids=new Set();for(const packet of packets){
-    const parsed=JSON.parse(packet);
-    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||parsed[entity.pk]==null)throw Error('private archive packet key required');
+   const ids=new Map();for(const packet of packets){
     // JSON.parse rounds numeric bigint keys above 2^53. Read those keys
     // from the unchanged JSON text through PostgreSQL, just like insertion.
-    const value=parsed[entity.pk];
-    const key=typeof value==='number'&&!Number.isSafeInteger(value)
-     ?(await db.query('select $1::jsonb->>$2 key',[packet,entity.pk])).rows[0].key:String(value);
-    if(ids.has(key))throw Error('duplicate private archive key');ids.add(key);
+    const key=await keyOf(db,packet,entity.pk);
+    if(ids.has(key))throw Error('duplicate private archive key');ids.set(key,packet);
     if(entity.immutable_ids&&!entity.immutable_ids.includes(key))throw Error('packet outside frozen membership');
     if(entity.immutable_sha256&&entity.immutable_sha256[key]!==hash(packet))throw Error('packet differs from frozen source fingerprint');
     await db.query(`insert into arbdesk_private.${entity.table} overriding system value select * from jsonb_populate_record(null::arbdesk_private.${entity.table},$1::jsonb)`,[packet]);
    }
+   // A row held by the rolling bundle and a sealed part, or by two parts,
+   // must be the identical text; the restore holds it once.
+   const extra=[];
+   for(const keys of parts)for(const [key,raw]of keys[entity.table]||[]){
+    const seen=ids.get(key);
+    if(seen!==undefined){if(seen!==raw)throw Error('sealed and rolling rows differ');continue;}
+    ids.set(key,raw);extra.push(raw);
+    await db.query(`insert into arbdesk_private.${entity.table} overriding system value select * from jsonb_populate_record(null::arbdesk_private.${entity.table},$1::jsonb)`,[raw]);
+   }
    const differences=(await db.query(`select count(*) n from(
     (select to_jsonb(t) packet from arbdesk_private.${entity.table} t except all select value::jsonb from jsonb_array_elements_text($1::jsonb))
     union all (select value::jsonb from jsonb_array_elements_text($1::jsonb) except all select to_jsonb(t) from arbdesk_private.${entity.table} t)
-   ) d`,[JSON.stringify(packets)])).rows[0].n;
-   if(Number(differences)!==0)throw Error('restored private receipt differs');rows+=packets.length;
+   ) d`,[JSON.stringify([...packets,...extra])])).rows[0].n;
+   if(Number(differences)!==0)throw Error('restored private receipt differs');rows+=packets.length+extra.length;sealedRows+=extra.length;
    if(MUTABLE.has(entity.table)){
     const frozenDifferences=(await db.query(`select count(*) n from(
      (select to_jsonb(t) packet from arbdesk_private.${entity.table} t except all select value::jsonb from jsonb_array_elements_text($1::jsonb))
      union all (select value::jsonb from jsonb_array_elements_text($1::jsonb) except all select to_jsonb(t) from arbdesk_private.${entity.table} t)
-    ) d`,[JSON.stringify(entity.mutable_snapshot)])).rows[0].n;
+    ) d`,[JSON.stringify([...entity.mutable_snapshot,...extra])])).rows[0].n;
     if(Number(frozenDifferences)!==0)throw Error('restored private mutable projection differs from frozen snapshot');
    }
   }
@@ -153,12 +207,18 @@ async function restore(document,{ledgerChecks=[],ledgerOutput=null,historyChecks
   if(ledgerOutput)fs.writeFileSync(ledgerOutput,JSON.stringify({schema:1,
    reader_sha256:ledger_reads.reader_sha256,snapshot_at:manifest.snapshot_at,
    membership_sha256:data.manifest.sha256,accounts:assets}),{flag:'wx',mode:0o600});
-  return {verified:true,tables:manifest.entities.length,rows,sha256:document.sha256,ledger_reads,...(history_reads?{history_reads}:{})};
+  return {verified:true,tables:manifest.entities.length,rows,sha256:document.sha256,ledger_reads,...(history_reads?{history_reads}:{}),...(parts.length?{sealed_parts:parts.length,sealed_rows:sealedRows}:{})};
  }finally{await db.close();}
 }
 module.exports={restore};
 if(require.main===module){
- const ledgerOutput=process.argv.length===5&&process.argv[3]==='--ledger-output'?process.argv[4]:null;
- if(process.argv.length!==3&&!ledgerOutput)throw Error('bounded offline restore arguments required');
- restore(JSON.parse(fs.readFileSync(process.argv[2],'utf8')),{ledgerOutput}).then(r=>console.log(JSON.stringify(r))).catch(e=>{console.error(e.message);process.exit(1);});
+ // <bundle> [--ledger-output <file>] [--sealed <part.json.gz>]...
+ const args=process.argv.slice(2);let ledgerOutput=null;const sealed=[];
+ if(args.length<1||args.length%2!==1)throw Error('bounded offline restore arguments required');
+ for(let i=1;i<args.length;i+=2){
+  if(args[i]==='--ledger-output'&&ledgerOutput===null)ledgerOutput=args[i+1];
+  else if(args[i]==='--sealed')sealed.push(JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(args[i+1]),{maxOutputLength:32*1024*1024}).toString()));
+  else throw Error('bounded offline restore arguments required');
+ }
+ restore(JSON.parse(fs.readFileSync(args[0],'utf8')),{ledgerOutput,sealed}).then(r=>console.log(JSON.stringify(r))).catch(e=>{console.error(e.message);process.exit(1);});
 }

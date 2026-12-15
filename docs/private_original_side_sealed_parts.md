@@ -3,8 +3,8 @@
 Stage B of the lasting fix for the original-call YES/NO paper desk. Stage A
 (`supabase/migrations/20261213230000_original_side_sealed_registry.sql`) added
 the registry and `original_side_seal_members()`. This stage teaches the web
-reader to read sealed parts. Nothing writes them yet (stage C), and no live row
-is retired (stage D, which needs Hassan's yes). While the archive manifest lists
+reader to read sealed parts. Stage C (last section) writes them, off by
+default, and no live row is retired (stage D, which needs Hassan's yes). While the archive manifest lists
 no sealed part, the reader does exactly what it did before.
 
 ## The part file
@@ -78,11 +78,33 @@ at most 192 MiB decoded including the rolling bundle; the decoded bundle and
 parts kept between requests are an LRU cache by content hash within the same
 192 MiB.
 
-## What stage C must keep
+## Stage C: nightly sealing (off by default)
 
-The rolling bundle and the parts are read together, so a row may be in both
-only with the same text. In particular an order (a mutable snapshot in the
-rolling bundle) must not differ from its sealed copy: stage C should drop a
-sealed call's rows from the rolling bundle, or take both from one snapshot.
-The offline restore (`tools/restore_original_sides.cjs`) does not read parts
-yet; stage C adds that before any part is published.
+`scripts/private_original_sides.py` seals only when the repository variable
+`AD4_ORIGINAL_SIDE_SEALING` is `on` and reaches the job's environment. After the
+nightly export has committed and restored the rolling bundle, `seal()`:
+
+1. registers again every listed part (an identical registration is a no-op),
+   which finishes a part whose registration failed on an earlier run;
+2. asks `plan_original_side_seal_v1(today - 8 days, 500)` for the oldest
+   sealable week, halving the call limit until the part fits the bounds above;
+3. builds the part from the rows the rolling export already verified, which
+   must reproduce the plan's ids, counts and digests exactly;
+4. writes `data/original_sides/sealed/<sha256>.json.gz` immutably, adds the
+   `sealed[]` entry, restores the rolling bundle with every part offline
+   (`tools/restore_original_sides.cjs --sealed`), commits, pushes, checks the
+   remote commit and reads the parts back at that commit;
+5. only then calls `register_original_side_sealed_v1`.
+
+At most two parts a run (a design choice, not a measurement). Without the
+stage A functions it reports `sealing_unavailable` and changes nothing.
+
+From the next run, `begin_original_side_continuity_archive_v2()`
+(`20261215100000_original_side_continuity_v2.sql`) leaves the rows of registered
+calls out of the rolling membership, except rows a rolling row still references
+(a shared book or resolution receipt) and every row of a part whose live rows no
+longer match its registration. The exporter accepts a row leaving the rolling
+membership only when a committed part whose registration matches holds the
+same bytes, restores the rolling bundle together with every listed part, and
+publishes the ledger pages from both. A rolling row and a part row with the same
+key must be identical, or the restore refuses. No live row is removed.

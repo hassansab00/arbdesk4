@@ -145,6 +145,39 @@ def export_tables(root, names, today, recovery_rows=None):
     return results, changed
 
 
+def commit_private(root, token, manifest, changed, message):
+    """Commit, push and verify one follow-up change to the private mirror.
+
+    Writes the manifest and the receipt, pushes, checks the remote commit is
+    this one with these bytes, and verifies every changed file through the
+    pinned reader before returning that commit. Nothing is ever removed.
+    """
+    root = Path(root).resolve()
+    destination = private.validate_destination(root, DESTINATION, token, require_clean=False)
+    env = private.git_environment(DESTINATION, token)
+    receipt = checked_inventory(root)
+    with mirror_root(root):
+        mirror.save_manifest(manifest)
+    paths = [*changed, private.MIRROR]
+    for relative in paths:
+        receipt['files'][relative] = private.file_receipt(private.checked_path(root, relative))
+    receipt['private_readers_verified'] = False
+    receipt['live_retirement_allowed'] = False
+    (root / private.RECEIPT).write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
+    paths.append(private.RECEIPT)
+    private.git(root, 'add', '--', *paths, env=env)
+    private.git(root, '-c', 'user.name=ArbDesk4 archive', '-c',
+                'user.email=archive@users.noreply.github.com', 'commit', '-m', message, env=env)
+    private.git(root, 'push', 'origin', f'HEAD:refs/heads/{destination["branch"]}', env=env)
+    private.git(root, 'fetch', '--quiet', 'origin', f'refs/heads/{destination["branch"]}', env=env)
+    remote = private.git(root, 'rev-parse', 'FETCH_HEAD')
+    if remote != private.git(root, 'rev-parse', 'HEAD') or private.git(root, 'diff', '--name-only', 'HEAD', 'FETCH_HEAD', '--', *paths):
+        raise private.SnapshotError('Remote private commit differs from the exported files')
+    for relative in [private.MIRROR, *changed]:
+        reader.verify_file(root / relative, root=root, commit=remote)
+    return remote
+
+
 def incremental(root, names, token, *, today=None, recovery_rows=None):
     root = Path(root).resolve()
     if not names or len(set(names)) != len(names) or any(n not in TABLES for n in names):
@@ -223,6 +256,23 @@ def incremental(root, names, token, *, today=None, recovery_rows=None):
             result['original_side_preservation'] = dict(ok=False,
                 reason='Committed evidence retained; source receipt registration failed', live_retirement_allowed=False)
             result['ok'] = False
+    # Off unless AD4_ORIGINAL_SIDE_SEALING is on; then a run without the
+    # stage A functions reports sealing_unavailable and changes nothing.
+    if results.get('original_side_evidence', {}).get('ok') and os.environ.get('AD4_ORIGINAL_SIDE_SEALING') == 'on':
+        from private_original_sides import seal
+        pushed = [remote]
+        def publish(manifest, files):
+            pushed.append(commit_private(root, token, manifest, files,
+                                         'Seal settled original-side calls privately; no live retirement'))
+            return pushed[-1]
+        try:
+            sealing = seal(root, remote, today or started.date(), publish)
+        except Exception:
+            sealing = dict(ok=False, live_retirement_allowed=False,
+                reason='Sealing refused; committed parts retained and registered again on the next run')
+        result['remote_commit'] = pushed[-1]
+        result['original_side_sealing'] = sealing
+        result['ok'] = result['ok'] and sealing['ok']
     return result
 
 

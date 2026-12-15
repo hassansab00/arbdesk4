@@ -43,6 +43,155 @@ LEDGER_READER = '4d6ef346f6d38fe84c1d22254a03eeaf48241131b38c17b1e8f95b83cc876e3
 HISTORY = 'data/original_sides/history'
 HISTORY_RAW_LIMIT = 128 * 1024 * 1024
 HISTORY_COMPRESSED_LIMIT = 32 * 1024 * 1024
+# Sealed weekly parts (docs/private_original_side_sealed_parts.md). The member
+# tables and keys are original_side_seal_members() in
+# supabase/migrations/20261213230000_original_side_sealed_registry.sql.
+SEALED_DIR = 'data/original_sides/sealed'
+SEALED = dict(original_side_calls='call_id', original_side_quotes='attempt_id',
+    original_side_evaluations='evaluation_id', original_side_books='snapshot_id',
+    original_side_decisions='decision_id', original_side_orders='order_id',
+    original_side_execution_events='order_id', original_side_settlements='settlement_id',
+    original_side_resolution_receipts='proof_hash', original_side_ledger='entry_id',
+    original_side_stage_events='event_id')
+SEALED_CALL_TABLES = ('original_side_calls', 'original_side_quotes', 'original_side_decisions',
+    'original_side_orders', 'original_side_settlements', 'original_side_stage_events')
+SEALING_VARIABLE = 'AD4_ORIGINAL_SIDE_SEALING'
+# Design bounds, not measurements: the web reader's limits for one part and
+# for the list (web/lib/privateHistory.ts), the registry's calls per part
+# (register_original_side_sealed_v1), and plan_original_side_seal_v1's
+# refusal of a window newer than eight days.
+PART_COMPRESSED_LIMIT = 8 * 1024 * 1024
+PART_RAW_LIMIT = 32 * 1024 * 1024
+SEALED_ENTRY_LIMIT = 5000
+SEAL_CALL_LIMIT = 500
+SEAL_WAIT_DAYS = 8
+# Design choice, not a measurement: each part costs one full restore and one
+# commit, so a nightly run seals at most this many and leaves the rest for later.
+SEAL_PARTS_PER_RUN = 2
+
+
+class SealingUnavailable(RuntimeError):
+    """The stage A registry functions are not in the database."""
+
+
+def sealing_on():
+    return os.environ.get(SEALING_VARIABLE) == 'on'
+
+
+def missing_function(error):
+    """PostgREST answers an unknown function with 404 / PGRST202."""
+    body = getattr(getattr(error, 'response', None), 'text', None) or str(error)
+    return 'PGRST202' in body or 'Could not find the function' in body
+
+
+def _c_order(values):
+    # PostgreSQL collate "C": byte order.
+    return sorted(values, key=lambda v: v.encode())
+
+
+def seal_digest(table, rows):
+    """ids, count and digest exactly as original_side_seal_members()."""
+    keyed = {}
+    for raw in rows:
+        key = row_key(table, raw)
+        if key in keyed:
+            raise ValueError('Sealed part row identity is duplicated')
+        keyed[key] = raw
+    lines = _c_order(f'{key}:{sha(raw.encode())}' for key, raw in keyed.items())
+    return dict(ids=_c_order(keyed), rows=len(keyed), digest=sha('\n'.join(lines).encode()))
+
+
+def iso_period(day):
+    year, week, _ = dt.date.fromisoformat(day).isocalendar()
+    return f'{year}-W{week:02d}'
+
+
+def check_part(part):
+    """The part contract the web reader enforces (originalSideEngine.cjs sealedPart)."""
+    calls = part.get('calls') if isinstance(part, dict) else None
+    if (not isinstance(part, dict) or part.get('schema') != 1
+            or not isinstance(part.get('period'), str) or not re.fullmatch(r'[0-9]{4}-W[0-9]{2}', part['period'])
+            or type(part.get('part')) is not int or part['part'] < 1
+            or not isinstance(calls, list) or not 1 <= len(calls) <= 500 or len(set(calls)) != len(calls)
+            or any(not isinstance(c, str) or not re.fullmatch(r'[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}', c) for c in calls)
+            or not isinstance(part.get('rows'), dict) or set(part['rows']) != set(SEALED)
+            or not isinstance(part.get('manifest'), dict) or set(part['manifest']) != set(SEALED)):
+        raise ValueError('Sealed part contract differs')
+    for table, pk in SEALED.items():
+        rows, claimed = part['rows'][table], part['manifest'][table]
+        if (not isinstance(rows, list) or len(rows) > 50000 or any(not isinstance(r, str) for r in rows)
+                or not isinstance(claimed, dict) or claimed.get('pk', pk) != pk
+                or dict(claimed, pk=pk) != dict(seal_digest(table, rows), pk=pk)):
+            raise ValueError('Sealed part digest differs')
+        if table in SEALED_CALL_TABLES and any(json.loads(r).get('call_id') not in calls for r in rows):
+            raise ValueError('Sealed part row belongs to another call')
+    days = [json.loads(r).get('target_date') for r in part['rows']['original_side_calls']]
+    if len(days) != len(calls) or any(not isinstance(d, str) or iso_period(d) != part['period'] for d in days):
+        raise ValueError('Sealed part calls differ from its period')
+    return part
+
+
+def part_entry(part, relative, blob, raw):
+    """The archive manifest's state.sealed[] entry for one part."""
+    return dict(period=part['period'], part=part['part'], file=relative, sha256=sha(blob), bytes=len(blob),
+                uncompressed_bytes=len(raw), calls=list(part['calls']),
+                rows={t: m['rows'] for t, m in sorted(part['manifest'].items())},
+                digests={t: m['digest'] for t, m in sorted(part['manifest'].items())})
+
+
+def read_parts(root, commit, state):
+    """Every sealed part the manifest lists, verified at the pinned commit."""
+    root = Path(root).resolve()
+    entries = (state or {}).get('sealed', [])
+    if not isinstance(entries, list) or len(entries) > SEALED_ENTRY_LIMIT:
+        raise ValueError('Bounded sealed part list required')
+    shas, labels, calls, parts = set(), set(), set(), []
+    for entry in entries:
+        if (not isinstance(entry, dict) or not isinstance(entry.get('sha256'), str)
+                or not re.fullmatch('[a-f0-9]{64}', entry['sha256'])
+                or entry.get('file') != f"{SEALED_DIR}/{entry['sha256']}.json.gz"
+                or type(entry.get('bytes')) is not int or not 0 < entry['bytes'] <= PART_COMPRESSED_LIMIT
+                or type(entry.get('uncompressed_bytes')) is not int
+                or not 0 < entry['uncompressed_bytes'] <= PART_RAW_LIMIT):
+            raise ValueError('Sealed part has no bounded receipt')
+        label = (entry.get('period'), entry.get('part'))
+        if entry['sha256'] in shas or label in labels or calls & set(entry.get('calls') or []):
+            raise ValueError('Sealed part or call is listed twice')
+        shas.add(entry['sha256'])
+        labels.add(label)
+        calls |= set(entry.get('calls') or [])
+        target = archive.checked_path(root, entry['file'])
+        reader.verify_file(target, root=root, commit=commit)
+        blob = target.read_bytes()
+        if len(blob) != entry['bytes'] or sha(blob) != entry['sha256']:
+            raise ValueError('Sealed part differs from its receipt')
+        decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        raw = decoder.decompress(blob, PART_RAW_LIMIT + 1)
+        if (not decoder.eof or decoder.unused_data or decoder.unconsumed_tail
+                or len(raw) != entry['uncompressed_bytes']):
+            raise ValueError('Sealed part decoded identity differs')
+        part = check_part(json.loads(raw))
+        if part_entry(part, entry['file'], blob, raw) != entry:
+            raise ValueError('Sealed part differs from its manifest entry')
+        parts.append((entry, part))
+    return parts
+
+
+def _registered_rows(parts, sealed):
+    """Rows the registry lets leave the rolling membership, by table and key."""
+    committed = {entry['sha256']: (entry, part) for entry, part in parts}
+    rows = {}
+    for item in (sealed or {}).get('applied', []):
+        if item.get('part_sha256') not in committed:
+            raise ValueError('Registered sealed part is not committed in the archive')
+        entry, part = committed[item['part_sha256']]
+        tables = {t: dict(rows=entry['rows'][t], digest=entry['digests'][t]) for t in SEALED}
+        if item.get('period') != entry['period'] or item.get('part_number') != entry['part'] or item.get('tables') != tables:
+            raise ValueError('Committed sealed part differs from its registration')
+        for table, group in part['rows'].items():
+            for raw in group:
+                rows.setdefault(table, {})[row_key(table, raw)] = raw
+    return rows
 
 
 def publish_history_bundle(root, document, stamp):
@@ -94,7 +243,7 @@ def read_history(root, commit):
     return document
 
 
-def publish_ledger(root, projection, data):
+def publish_ledger(root, projection, data, sealed=()):
     """Publish only the original SQL's immutable entries, separately by account.
 
     The offline database has already proved exact rows and financial reads.
@@ -108,7 +257,12 @@ def publish_ledger(root, projection, data):
     packets = {p['table']: p['rows'] for p in data['packets']}
     accounts = {r['account_id']: r['owner_id'] for r in map(json.loads, packets['original_side_accounts'])}
     expected = {account: set() for account in accounts}
-    for row in map(json.loads, packets['original_side_ledger']):
+    ledger = {row_key('original_side_ledger', raw): raw for raw in packets['original_side_ledger']}
+    # Entries that live only in sealed parts were restored with the rolling rows.
+    for _, part in sealed:
+        for raw in part['rows']['original_side_ledger']:
+            ledger.setdefault(row_key('original_side_ledger', raw), raw)
+    for row in map(json.loads, ledger.values()):
         expected[row['account_id']].add(str(row['entry_id']))
     selections, paths, seen = [], [], set()
     for account in projection['accounts']:
@@ -292,18 +446,25 @@ def read(root, commit):
     return _document(root, state, commit=commit)[0]
 
 
-def verify_restore(document, path):
-    """Keep the independent database restore gate on cold reads too."""
+def verify_restore(document, path, sealed=()):
+    """Keep the independent database restore gate on cold reads too.
+
+    `sealed` are committed part files (read_parts verified them); the rolling
+    rows and the parts restore as one database.
+    """
     path = Path(path)
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as stream:
         stream.write(json.dumps(document, separators=(',', ':')))
     import subprocess
-    result = subprocess.run(['node', str(original.ROOT / 'tools/restore_original_sides.cjs'), str(path)],
-                            capture_output=True, timeout=300, env=original.verification_environment())
+    command = ['node', str(original.ROOT / 'tools/restore_original_sides.cjs'), str(path)]
+    for part in sealed:
+        command += ['--sealed', str(part)]
+    result = subprocess.run(command, capture_output=True, timeout=300, env=original.verification_environment())
     if result.returncode:
         raise ValueError('Private original-side independent restore refused')
     result = json.loads(result.stdout)
-    if result.get('verified') is not True or result.get('tables') != len(ENTITIES):
+    if (result.get('verified') is not True or result.get('tables') != len(ENTITIES)
+            or result.get('sealed_parts', 0) != len(sealed)):
         raise ValueError('Private original-side restore did not verify every entity')
     return result
 
@@ -315,31 +476,54 @@ def export(root, manifest, today):
         raise ValueError('Original-side evidence must stay outside public source')
     old = manifest['tables'].get(DATASET)
     commit = archive.git(root, 'rev-parse', 'HEAD')
-    previous, selections = {}, {name: [] for name in ENTITIES}
+    previous, selections, prior_rows = {}, {name: [] for name in ENTITIES}, {}
     files = [] if old is None else list(old['files'])
+    # Committed sealed parts stay listed and restore with the rolling rows.
+    parts = read_parts(root, commit, old) if old is not None and 'sealed' in old else []
     if old is not None:
         prior, doc = _document(root, old, commit=commit)
         for packet in json.loads(prior['payload'])['packets']:
+            prior_rows[packet['table']] = {row_key(packet['table'], raw): raw for raw in packet['rows']}
             if packet['table'] not in MUTABLE:
-                previous[packet['table']] = {row_key(packet['table'], raw): raw for raw in packet['rows']}
+                previous[packet['table']] = prior_rows[packet['table']]
                 selections[packet['table']] = doc['entities'][packet['table']]
-    frozen, downloaded = None, 0
+    frozen, downloaded, gone = None, 0, {}
 
     def cached_call(name, args=None):
         nonlocal frozen, downloaded
         if name == 'begin_original_side_archive':
-            snapshot = rpc('begin_original_side_continuity_archive_v1')
+            snapshot = None
+            if sealing_on():
+                try:
+                    snapshot = rpc('begin_original_side_continuity_archive_v2')
+                except Exception as error:
+                    if not missing_function(error):
+                        raise
+            if snapshot is None:
+                snapshot = rpc('begin_original_side_continuity_archive_v1')
             envelope = dict(snapshot['original'], history=snapshot['history'])
             frozen = membership(envelope)
+            # Only v2 lets a row leave the rolling membership, and only into a
+            # committed part whose registration matches, with the same bytes.
+            sealed = _registered_rows(parts, snapshot['sealed']) if 'sealed' in snapshot else None
             for entity in frozen['entities']:
-                if entity['table'] not in MUTABLE:
+                table = entity['table']
+                if table in MUTABLE:
+                    members = {row_key(table, raw) for raw in entity['mutable_snapshot']}
+                else:
                     hashes = entity.get('immutable_sha256')
                     if hashes is None:
                         raise ValueError('Current immutable source fingerprints required')
-                    if not set(previous.get(entity['table'], {})).issubset(entity['immutable_ids']):
-                        raise ValueError('Previously preserved original-side source membership disappeared')
-                    for key, raw in previous.get(entity['table'], {}).items():
-                        if sha(raw.encode()) != hashes[key]:
+                    members = set(entity['immutable_ids'])
+                if table in MUTABLE and sealed is None:
+                    continue
+                left = set(prior_rows.get(table, {})) - members
+                if any(sealed is None or (sealed.get(table) or {}).get(key) != prior_rows[table][key] for key in left):
+                    raise ValueError('Previously preserved original-side source membership disappeared')
+                if table not in MUTABLE:
+                    gone[table] = left
+                    for key, raw in previous.get(table, {}).items():
+                        if key not in left and sha(raw.encode()) != hashes[key]:
                             raise ValueError('Preserved immutable source bytes changed')
             return envelope
         if name != 'read_original_side_archive_rows' or frozen is None:
@@ -360,7 +544,8 @@ def export(root, manifest, today):
     with tempfile.TemporaryDirectory(prefix='ad4-private-original-side-') as scratch:
         bundle = Path(scratch) / 'verified.json'
         ledger_output = Path(scratch) / 'ledger.json'
-        original.export(bundle, call=cached_call, ledger_output=ledger_output)
+        original.export(bundle, call=cached_call, ledger_output=ledger_output,
+                        sealed=[archive.checked_path(root, entry['file']) for entry, _ in parts])
         document = json.loads(bundle.read_text())
         data = json.loads(document['payload'])
         ledger_projection = json.loads(ledger_output.read_text())
@@ -370,6 +555,18 @@ def export(root, manifest, today):
     if not isinstance(stamp, str) or dt.datetime.fromisoformat(stamp).tzinfo is None:
         raise ValueError('Original-side frozen timestamp required')
     registered = {x['file']: x for x in files}
+    # A chunk holding a row that moved into a sealed part is not selected
+    # again; its other rows are written into new chunks. The old chunk stays.
+    for name, left in gone.items():
+        if left:
+            kept, covered = [], set()
+            for filename in selections[name]:
+                keys = {row['record_id'] for row in _chunk(root, registered[filename])}
+                if not keys & left:
+                    kept.append(filename)
+                    covered |= keys
+            selections[name] = kept
+            previous[name] = {k: v for k, v in previous[name].items() if k in covered}
     for packet in data['packets']:
         name = packet['table']
         rows = [raw for raw in packet['rows'] if name in MUTABLE or row_key(name, raw) not in previous.get(name, {})]
@@ -409,12 +606,14 @@ def export(root, manifest, today):
                  latest=dict(file=relative, sha256=sha(raw)),
                  coverage='incremental immutable evidence plus versioned frozen account/order projections; sessions excluded',
                  live_retirement_allowed=False)
+    if old is not None and 'sealed' in old:
+        state['sealed'] = old['sealed']
     restored, _ = _document(root, state)
     # Exact raw JSON row strings and original frozen membership must match
     # before the shared manifest selects this snapshot.
     if json.loads(restored['payload']) != data:
         raise ValueError('Private original-side reconstruction differs from its verified bundle')
-    state['ledger'], ledger_paths = publish_ledger(root, ledger_projection, data)
+    state['ledger'], ledger_paths = publish_ledger(root, ledger_projection, data, parts)
     state['history_bundle'], history_path = publish_history_bundle(root, document, stamp)
     manifest['tables'][DATASET] = state
     return downloaded, 'independently restored private original-side snapshot', [relative, *ledger_paths, history_path]
@@ -429,9 +628,11 @@ def register_preserved(root, commit):
     """
     root = Path(root).resolve()
     document = read(root, commit)
-    with tempfile.TemporaryDirectory(prefix='ad4-preservation-proof-') as scratch:
-        verify_restore(document, Path(scratch) / 'verified.json')
     state = json.loads((root / archive.MIRROR).read_text())['tables'][DATASET]
+    parts = read_parts(root, commit, state)
+    with tempfile.TemporaryDirectory(prefix='ad4-preservation-proof-') as scratch:
+        verify_restore(document, Path(scratch) / 'verified.json',
+                       sealed=[archive.checked_path(root, entry['file']) for entry, _ in parts])
     data = json.loads(document['payload'])
     entity = next(e for e in membership(data['manifest'])['entities'] if e['table'] == CONTINUITY_ENTITY)
     preserved = set(entity.get('preserved_ids', []))
@@ -449,3 +650,140 @@ def register_preserved(root, commit):
             raise ValueError('Private source registration did not verify bounded membership')
         total += len(group)
     return dict(ok=True, verified_rows=total, live_retirement_allowed=False)
+
+
+def build_part(plan, data):
+    """One week's part from rows the rolling export already verified.
+
+    Every row comes from the restored rolling bundle and must reproduce the
+    live registry's ids, count and digest for its table (both directions:
+    no planned row missing, no other row added, identical bytes).
+    """
+    if (not isinstance(plan, dict) or plan.get('live_retirement_allowed') is not False
+            or not isinstance(plan.get('tables'), dict) or set(plan['tables']) != set(SEALED)):
+        raise ValueError('Bounded sealed part plan required')
+    source = {p['table']: {row_key(p['table'], raw): raw for raw in p['rows']} for p in data['packets']}
+    rows, manifest = {}, {}
+    for table, pk in SEALED.items():
+        claimed = plan['tables'][table]
+        if not isinstance(claimed, dict) or claimed.get('pk') != pk or not isinstance(claimed.get('ids'), list):
+            raise ValueError('Bounded sealed part plan required')
+        if any(key not in source.get(table, {}) for key in claimed['ids']):
+            raise ValueError('Sealed part rows are not in the verified rolling export')
+        group = [source[table][key] for key in claimed['ids']]
+        actual = seal_digest(table, group)
+        if actual != {k: claimed.get(k) for k in ('ids', 'rows', 'digest')}:
+            raise ValueError('Rolling rows differ from the live digest of the sealed calls')
+        rows[table], manifest[table] = group, dict(pk=pk, **actual)
+    part = check_part(dict(schema=1, period=plan.get('period'), part=plan.get('part_number'),
+                           calls=plan.get('calls'), rows=rows, manifest=manifest))
+    raw = json.dumps(part, sort_keys=True, separators=(',', ':')).encode()
+    return part, raw, gzip.compress(raw, mtime=0)
+
+
+def _register(entry):
+    """Registration verifies the part against live rows; an identical retry
+    returns the existing registration and writes nothing."""
+    part = dict(part_sha256=entry['sha256'], period=entry['period'], part_number=entry['part'],
+                file=entry['file'], bytes=entry['bytes'], calls=entry['calls'],
+                tables={t: dict(rows=entry['rows'][t], digest=entry['digests'][t]) for t in SEALED})
+    for attempt in (1, 2):
+        try:
+            response = rpc('register_original_side_sealed_v1', dict(p_part=part))
+            break
+        except Exception as error:
+            if missing_function(error):
+                raise SealingUnavailable() from None
+            if attempt == 2:
+                raise
+    if (not isinstance(response, dict) or response.get('part_sha256') != entry['sha256']
+            or response.get('calls') != len(entry['calls']) or response.get('live_retirement_allowed') is not False):
+        raise ValueError('Sealed part registration did not verify the part')
+    return response
+
+
+def _plan(before, data):
+    """The oldest sealable week's next part, halved until it fits the reader."""
+    limit = SEAL_CALL_LIMIT
+    while True:
+        try:
+            plan = rpc('plan_original_side_seal_v1', dict(p_before=before.isoformat(), p_limit=limit))
+        except Exception as error:
+            if missing_function(error):
+                raise SealingUnavailable() from None
+            raise
+        if not isinstance(plan, dict) or plan.get('live_retirement_allowed') is not False:
+            raise ValueError('Bounded sealed part plan required')
+        if plan.get('period') is None:
+            return None
+        part, raw, blob = build_part(plan, data)
+        if len(raw) <= PART_RAW_LIMIT and len(blob) <= PART_COMPRESSED_LIMIT:
+            return part, raw, blob
+        if limit == 1:
+            raise ValueError('One sealed call exceeds the part read bound')
+        limit //= 2
+
+
+def seal(root, commit, today, publish):
+    """Seal old settled calls into immutable weekly parts; never retire a row.
+
+    Off unless AD4_ORIGINAL_SIDE_SEALING is `on`. Without the stage A
+    functions this reports sealing_unavailable and changes nothing. Each part
+    is built from the verified rolling rows, restored together with the rolling
+    bundle and every committed part, committed and pushed by `publish(manifest,
+    paths) -> remote commit`, read back at that commit, and only then
+    registered. A part committed by a run whose registration failed is
+    registered again (idempotently) by the next run.
+    """
+    if not sealing_on():
+        return dict(ok=True, state='off', live_retirement_allowed=False)
+    root = Path(root).resolve()
+    document = read(root, commit)
+    data = json.loads(document['payload'])
+    manifest = json.loads((root / archive.MIRROR).read_text())
+    state = manifest['tables'][DATASET]
+    parts = read_parts(root, commit, state)
+    sealed, registered = [], 0
+    try:
+        for entry, _ in parts:
+            registered += not _register(entry)['duplicate']
+        for _ in range(SEAL_PARTS_PER_RUN):
+            planned = _plan(today - dt.timedelta(days=SEAL_WAIT_DAYS), data)
+            if planned is None:
+                break
+            part, raw, blob = planned
+            relative = f'{SEALED_DIR}/{sha(blob)}.json.gz'
+            if any(e['sha256'] == sha(blob) or (e['period'], e['part']) == (part['period'], part['part'])
+                   or set(e['calls']) & set(part['calls']) for e, _ in parts):
+                raise ValueError('A committed sealed part overlaps the next planned part')
+            publish_immutable(archive.checked_path(root, relative), blob)
+            entry = part_entry(part, relative, blob, raw)
+            files = [archive.checked_path(root, e['file']) for e, _ in parts] + [archive.checked_path(root, relative)]
+            # The rolling rows and every part restore as one database that
+            # holds exactly the union of their rows (EXCEPT ALL both ways in
+            # the restore); the new part adds no row the rolling bundle lacks.
+            expected = {p['table']: {row_key(p['table'], r) for r in p['rows']} for p in data['packets']}
+            for _, held in [*parts, (entry, part)]:
+                for table, group in held['rows'].items():
+                    expected[table] |= {row_key(table, r) for r in group}
+            with tempfile.TemporaryDirectory(prefix='ad4-original-side-seal-') as scratch:
+                result = verify_restore(document, Path(scratch) / 'sealed.json', sealed=files)
+            if result['rows'] != sum(map(len, expected.values())) or result['sealed_parts'] != len(files):
+                raise ValueError('Rolling rows and sealed parts do not restore to the source rows')
+            state['sealed'] = [*state.get('sealed', []), entry]
+            manifest['tables'][DATASET] = state
+            commit = publish(manifest, [relative])
+            # Read back from the pushed commit before the database may count it.
+            if [e for e, _ in read_parts(root, commit, state)] != state['sealed']:
+                raise ValueError('Pushed sealed parts differ from the manifest')
+            _register(entry)
+            parts.append((entry, part))
+            sealed.append(dict(period=part['period'], part=part['part'], calls=len(part['calls']),
+                               sha256=entry['sha256'], bytes=entry['bytes']))
+    except SealingUnavailable:
+        if sealed:
+            raise
+        return dict(ok=True, state='sealing_unavailable', live_retirement_allowed=False,
+                    reason='Stage A sealing functions are not in the database; nothing changed')
+    return dict(ok=True, state='sealed' if sealed else 'nothing_sealable', parts=sealed,
+                registered_again=registered, remote_commit=commit, live_retirement_allowed=False)

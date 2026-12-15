@@ -23,7 +23,7 @@ def verification_environment():
     return {key:os.environ[key] for key in allowed if key in os.environ}
 
 
-def export(path, *, call=rpc, ledger_output=None):
+def export(path, *, call=rpc, ledger_output=None, sealed=()):
     snapshot=call('begin_original_side_archive')
     raw=snapshot['payload']
     if hashlib.sha256(raw.encode()).hexdigest()!=snapshot['sha256']:
@@ -63,6 +63,9 @@ def export(path, *, call=rpc, ledger_output=None):
             if ledger_output.is_relative_to(ROOT) and not ledger_output.is_relative_to(ROOT/'.private'):
                 raise ValueError('private ledger assets cannot enter public source')
             command+=['--ledger-output',str(ledger_output)]
+        # Committed sealed parts restore together with the rolling rows.
+        for part in sealed:
+            command+=['--sealed',str(part)]
         subprocess.run(command,cwd=ROOT,
                        check=True,capture_output=True,timeout=300,env=verification_environment())
         # Hard-link publication is atomic and refuses a concurrently created
