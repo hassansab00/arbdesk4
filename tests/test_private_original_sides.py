@@ -385,3 +385,17 @@ def test_compact_history_bounds_cannot_publish_partial_read_input(repos, monkeyp
     with pytest.raises(ValueError, match='bound'):
         sides.publish_history_bundle(root, document, STAMP)
     assert {p:p.read_bytes() for p in (root / sides.HISTORY).iterdir()} == before
+
+
+def test_the_nightly_preservation_job_receives_the_sealing_switch():
+    """Sealing runs inside the nightly clock's private_preservation job, so the
+    repository variable has to reach that job's environment, as it reaches the
+    standalone incremental workflow; off (unset) it seals nothing."""
+    root = Path(__file__).resolve().parents[1]
+    for filename, job in [('archive_observations.yml', 'private_preservation'),
+                          ('private_archive_incremental.yml', 'preserve')]:
+        workflow = yaml.safe_load((root / '.github/workflows' / filename).read_text())
+        env = workflow['jobs'][job]['env']
+        assert env['AD4_ORIGINAL_SIDE_SEALING'] == '${{ vars.AD4_ORIGINAL_SIDE_SEALING }}'
+    incremental = (root / 'scripts/private_archive_incremental.py').read_text()
+    assert "os.environ.get('AD4_ORIGINAL_SIDE_SEALING') == 'on'" in incremental
