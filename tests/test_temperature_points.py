@@ -46,3 +46,36 @@ def test_bucket_only_outcome_produces_no_mae_or_crps():
     r=record();item=dict(call=dict(city_key=r['city'],target_date=r['date'],record=r),score={'winner_band_id':'b'})
     result=points.evaluate_points([item],[],'2026-08-03T00:00:00Z')
     assert result['by_horizon']=={} and result['exclusions']=={'missing_complete_verified_point':1}
+
+
+def test_cadence_audit_pairs_frozen_peaks_with_verified_station_maximum():
+    from wxpredict import pre_day_pairs as pp, temperature_cadence as cadence, temperature_model as model
+
+    r = record()
+    # Force a single sharp peak far enough from its neighbours to change the
+    # most probable bucket when that hour is skipped.
+    for index, hour in enumerate(r['hourly']['hours']):
+        hour['values'][0] = 23.1 if index == 11 else 20.0
+    hourly = r['hourly']
+    hourly['sha256'] = pp.digest({k: v for k, v in hourly.items() if k != 'sha256'})
+    r = model.seal(r)
+    item = dict(call=dict(checkpoint='d1_eve', record=r), score={'winner_band_id': 'b'})
+    original = copy.deepcopy(item)
+    ev = evidence()
+    as_of = '2026-08-03T00:00:00Z'
+    result = cadence.evaluate([item], [ev], as_of)['by_horizon']['d1_eve']['comparisons']
+    for hours in (3, 6):
+        row = result[str(hours)]
+        assert row['calls'] == row['point_calls'] == 1
+        assert row['mean_peak_deficit_c'] == pytest.approx(3.1 * (hours - 1)/hours)
+        assert row['metrics']['bucket_hit']['coarse_phase_mean'] == pytest.approx(1/hours)
+        assert row['metrics']['absolute_error_c']['hourly'] == pytest.approx(0)
+        assert row['metrics']['absolute_error_c']['coarse_phase_mean'] == pytest.approx(row['mean_peak_deficit_c'])
+    assert item == original
+
+    ev['station_id'] = 'KJFK'
+    result = cadence.evaluate([item], [ev], as_of)['by_horizon']['d1_eve']
+    row = result['comparisons']['6']
+    assert row['calls'] == 1 and row['point_calls'] == 0
+    assert row['metrics'].keys() == {'bucket_hit', 'rounded_peak_hit', 'brier'}
+    assert result['exclusions'] == {'invalid_verified_point': 1}
