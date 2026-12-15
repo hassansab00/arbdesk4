@@ -96,12 +96,15 @@ jobs:
 
       # Complete private historical inputs and active capture/model receipts.
       # A failed preparation refuses history without a stale source fallback.
+      # --with-checkpoints: the scoring step reads 30 days of checkpoint calls
+      # and the database keeps 7; the rest come from these mirror files
+      # (scripts/checkpoint_history.py).
       - name: Prepare verified private weather captures
         if: ${{ !cancelled() }}
         timeout-minutes: 2
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models --with-history forecasts,forecast_models,observations,probabilities
+        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models --with-history forecasts,forecast_models,observations,probabilities --with-checkpoints prediction_checkpoints
 
       - name: Mark pricing cycle
         if: ${{ !cancelled() }}

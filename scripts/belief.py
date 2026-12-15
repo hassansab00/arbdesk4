@@ -271,7 +271,9 @@ def _report():
     """Fit on everything settled before today and print the pooled bins."""
     from common import rest_all
     today = dt.datetime.now(dt.timezone.utc).date()
-    cps = rest_all("prediction_checkpoints",
+    # Every call, not the database's last 7 days of full rows: the call
+    # record keeps each call's keys and ladder for good (13 Dec).
+    cps = rest_all("checkpoint_call_record",
                    {"select": "checkpoint_id,city_key,target_date,checkpoint,probs",
                     "target_date": f"lt.{today}"}, order="checkpoint_id.asc")
     outs = rest_all("fact_checkpoint_outcome",

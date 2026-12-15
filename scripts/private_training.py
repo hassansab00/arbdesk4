@@ -163,6 +163,10 @@ def run_stage(name, root):
         market_update.main([])
         return 0
     if name == 'audit':
+        # forward_audit reads 35 days; the database keeps 7. The older days
+        # come from this clone's verified mirror (scripts/checkpoint_history.py).
+        os.environ['AD4_PRIVATE_CHECKPOINT_ROOT'] = str(root)
+        os.environ['AD4_PRIVATE_CHECKPOINT_COMMIT'] = archive.git(root, 'rev-parse', 'HEAD')
         from wxpredict import forward_audit
         return forward_audit.main(['--out', str(root / 'data/eval/wxpredict/forward' /
                                     (dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d') + '.json'))])

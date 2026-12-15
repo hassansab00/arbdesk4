@@ -87,6 +87,26 @@ def research_paths(root, commit, first, last):
     return selected
 
 
+def checkpoint_paths(root, commit, tables, first):
+    """The private mirror's files of `tables` decided from `first` on: what
+    checkpoint_history reads for the days the database no longer holds."""
+    from checkpoint_history import SOURCES
+    if not tables or len(set(tables)) != len(tables) or any(t not in SOURCES for t in tables):
+        raise ValueError('Select distinct checkpoint tables')
+    reader.verify_file(root / METADATA[2], root=root, commit=commit)
+    state = json.loads((root / METADATA[2]).read_text())['tables']
+    selected = []
+    for table in tables:
+        for item in state[table]['files']:
+            if unix(item['to']) <= first:
+                continue
+            name = item['file']
+            if not re.fullmatch(r'[A-Za-z0-9_.-]+\.csv\.gz', name):
+                raise ValueError('Invalid private checkpoint mirror filename')
+            selected.append('data/mirror/' + table + '/' + name)
+    return selected
+
+
 def history_paths(root, commit, datasets):
     """Complete selected legacy datasets; never truncate a reader's history."""
     if not datasets or len(set(datasets)) != len(datasets) or any(x not in HISTORY for x in datasets):
@@ -117,7 +137,7 @@ def history_paths(root, commit, datasets):
 
 
 def prepare(root, token, now=None, include_training=False, include_models=False, include_research=False, history=(),
-            history_only=False):
+            history_only=False, checkpoints=()):
     """Check out and verify a sparse private mount.
 
     `history_only` mounts the listed archive datasets and nothing else: no
@@ -125,7 +145,7 @@ def prepare(root, token, now=None, include_training=False, include_models=False,
     depend on the capture mirror being current, and its readers of live
     capture are not switched to the mirror.
     """
-    if history_only and (not history or include_training or include_models or include_research):
+    if history_only and (not history or include_training or include_models or include_research or checkpoints):
         raise ValueError('A history-only mount lists its datasets and nothing else')
     root = Path(root).resolve()
     source = SOURCE_ROOT.resolve()
@@ -182,6 +202,10 @@ def prepare(root, token, now=None, include_training=False, include_models=False,
                                     now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()))
     if history:
         paths.extend(history_paths(root, commit, history))
+    if checkpoints:
+        from checkpoint_history import MIRROR_DAYS
+        paths.extend(checkpoint_paths(root, commit, list(checkpoints),
+                                      (now - dt.timedelta(days=MIRROR_DAYS)).timestamp()))
     paths = sorted(set(paths))
     git(root, 'sparse-checkout', 'set', '--no-cone', *['/' + p for p in [*METADATA, *paths]], env=env)
     for path in paths:
@@ -207,7 +231,7 @@ def prepare(root, token, now=None, include_training=False, include_models=False,
                 os.environ[k] = v
     return {'root': str(root), 'commit': commit, 'files': len(paths), 'rows': len(rows),
             'training': include_training, 'models': include_models, 'research': include_research,
-            'history': list(history)}
+            'history': list(history), 'checkpoints': list(checkpoints)}
 
 
 def main():
@@ -218,6 +242,8 @@ def main():
     parser.add_argument('--with-models', action='store_true')
     parser.add_argument('--with-research', action='store_true')
     parser.add_argument('--with-history', default='', help='Complete comma-separated historical datasets, not a shortened window')
+    parser.add_argument('--with-checkpoints', default='',
+                        help='Comma-separated checkpoint tables whose recent private mirror files to mount')
     parser.add_argument('--history-only', action='store_true',
                         help='Mount only the --with-history datasets; set only the archive reader')
     args = parser.parse_args()
@@ -226,7 +252,8 @@ def main():
                          include_training=args.with_training, include_models=args.with_models,
                          include_research=args.with_research,
                          history=args.with_history.split(',') if args.with_history else (),
-                         history_only=args.history_only)
+                         history_only=args.history_only,
+                         checkpoints=args.with_checkpoints.split(',') if args.with_checkpoints else ())
         if args.github_env:
             if any('\n' in result[k] or '\r' in result[k] for k in ('root', 'commit')):
                 raise ValueError('Invalid environment path')
@@ -237,6 +264,8 @@ def main():
                     fh.write('AD4_PRIVATE_TRAINING_ROOT=' + result['root'] + '\nAD4_PRIVATE_TRAINING_COMMIT=' + result['commit'] + '\n')
                 if result['history']:
                     fh.write('AD4_PRIVATE_ARCHIVE_READ_ROOT=' + result['root'] + '\nAD4_PRIVATE_ARCHIVE_READ_COMMIT=' + result['commit'] + '\n')
+                if result.get('checkpoints'):
+                    fh.write('AD4_PRIVATE_CHECKPOINT_ROOT=' + result['root'] + '\nAD4_PRIVATE_CHECKPOINT_COMMIT=' + result['commit'] + '\n')
                 for kind in ('models', 'research'):
                     if result[kind]:
                         name = 'MODEL' if kind == 'models' else 'RESEARCH'
