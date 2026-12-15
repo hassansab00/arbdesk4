@@ -490,6 +490,35 @@ def _publish(root, token, destination, paths, message):
     return remote
 
 
+# PRUNE ORDER. Every dataset exports first, from one state of the database;
+# then the prunes run. A prune that changes another dataset's set must run
+# after that dataset's own prune, or the other prune finds a different count
+# from the file it exported and refuses - which is what happened on 14 Dec:
+#   books deletes book_snapshots rows that ladders exported   -> ladders first
+#   edges frees the band_probabilities and book_snapshots
+#   rows its prices held                                       -> probabilities
+#                                                                 and books first
+PRUNE_BEFORE = {"ladders": ("books",), "books": ("edges",), "probabilities": ("edges",)}
+
+
+def prune_order(names):
+    """`names` in name order, except that each dataset in PRUNE_BEFORE comes
+    before the datasets whose prunes would move its set."""
+    order = sorted(names)
+    moved = True
+    while moved:
+        moved = False
+        for first, laters in PRUNE_BEFORE.items():
+            if first not in order:
+                continue
+            for later in laters:
+                if later in order and order.index(later) < order.index(first):
+                    order.remove(first)
+                    order.insert(order.index(later), first)
+                    moved = True
+    return order
+
+
 def retire(root, token, names, *, now=None):
     """Export, publish, then prune each dataset. Returns a per-dataset report."""
     import archive_observations as ao
@@ -546,14 +575,15 @@ def retire(root, token, names, *, now=None):
     import private_archive_read as reader
     reader._inventory.cache_clear()
     pending = ao.load_pending()
-    for name in names:
+    for name in prune_order(names):
         if report[name]["export_rc"] != 0 or name not in pending:
             continue
         # Every queued file, new or re-queued, passes the readers' own check
         # at the pushed commit before a row leaves the database. A file the
         # private receipt does not list is not pruned.
         try:
-            reader.verify_file(root / pending[name]["file"], root=root, commit=remote)
+            for queued in [pending[name]["file"], *(o["file"] for o in pending[name].get("also", []))]:
+                reader.verify_file(root / queued, root=root, commit=remote)
         except Exception as exc:                       # noqa: BLE001 - one dataset each
             report[name].update(prune_rc=1, error=f"unverified: {type(exc).__name__}")
             continue

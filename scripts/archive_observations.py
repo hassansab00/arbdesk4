@@ -896,6 +896,11 @@ def effective_keep_days(spec, override=None):
                   "pct_of_tier": p.get("pct_of_tier"), "db_mb": p.get("db_mb")}
 
 
+def rest_asset_name(name, spec, lo, hi, blob):
+    """The name of a stranded file's remainder (resume_stranded_by_key)."""
+    return archive_asset_name(f"{name}-rest", spec, lo, hi, blob)
+
+
 def archive_asset_name(name, spec, lo, hi, blob):
     # Later supersession can put new rows in an already archived date range.
     stem = f"{name}-{str(lo)[:10]}-to-{str(hi)[:10]}"
@@ -1407,7 +1412,10 @@ def newest_archive(name):
         return None
     assets = [a for a in ((index.get("datasets") or {}).get(name) or {}).get("assets", [])
               if a.get("asset") and a.get("archived_through")]
-    return max(assets, key=lambda a: str(a["archived_through"])) if assets else None
+    # On equal cutoffs the original file wins over a remainder written for it
+    # by resume_stranded_by_key, so a retry settles the same original again.
+    return max(assets, key=lambda a: (str(a["archived_through"]),
+                                      f"{name}-rest-" not in a["asset"])) if assets else None
 
 
 def prune_was_recorded(name, asset):
@@ -1487,6 +1495,11 @@ def finish_stranded_export(spec, name, keep_days):
               f"prune; nothing new is exported for {name} until it has.")
         return 0
 
+    if ok and committed and spec.get("pk_is_exported_because"):
+        resumed = resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days)
+        if resumed is not None:
+            return resumed
+
     print(f"STRANDED EXPORT DOES NOT MATCH: {rel} holds {got:,} rows "
           f"({'committed' if committed else why}) and the database has {left:,} older "
           f"than {through}. Not exporting {name} - it would repeat those rows.",
@@ -1495,6 +1508,117 @@ def finish_stranded_export(spec, name, keep_days):
                                      "still_in_database": left, "file_rows": got,
                                      "committed": committed})
     return 1
+
+
+def _keys_in(blob, pk):
+    """The primary keys a gzipped CSV export holds, as the strings it stores."""
+    reader = csv.DictReader(io.StringIO(gzip.decompress(blob).decode()))
+    return {row[pk] for row in reader}
+
+
+def _parse_cutoff(spec, through):
+    if spec.get("cutoff_is_date"):
+        return dt.date.fromisoformat(str(through)[:10])
+    return dt.datetime.fromisoformat(str(through))
+
+
+def resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days):
+    """A stranded file whose prune set moved, settled by primary key.
+
+    WHAT HAPPENED ON 14 DEC. The first retirement night exported every
+    dataset, pushed the files, then pruned them in name order. Two prunes
+    moved another dataset's set in between: the books prune deleted
+    book_snapshots rows the ladders file already held (61,635 exported, 33,121
+    left to stamp), and the edges prune freed band_probabilities rows that
+    edges had held (2,948 exported, 27,412 prunable). Both prunes refused, as
+    they should, and every night since the stranded check refused again.
+
+    The counts cannot settle it, but the keys can. Only for a dataset that
+    exports its primary key, and only when one set holds the other:
+
+      every live row is in the committed file - the prune takes exactly the
+        live rows, each already archived; the rest left with another
+        dataset's prune, and their copy is this file.
+      every file row is still live - the rows the file lacks are exported
+        into a new file, and the prune takes both files' rows together.
+
+    Anything else returns None and the caller refuses, as before. So does a
+    stranded remainder: newest_archive prefers the original on equal cutoffs,
+    and settling a remainder alone would copy the original's rows again.
+    """
+    if f"{name}-rest-" in str(last.get("asset", "")):
+        print(f"{name}: the newest archive is a remainder ({last.get('asset')}); "
+              f"not resuming by key.", file=sys.stderr)
+        return None
+    pk = spec["pk"]
+    with open(os.path.join(_root(), rel), "rb") as fh:
+        file_keys = _keys_in(fh.read(), pk)
+    cutoff = _parse_cutoff(spec, through)
+    blob, n_rows, _lo, _hi = export_cold(spec, cutoff)
+    if n_rows != left:
+        print(f"{name}: the live set older than {through} moved while it was read "
+              f"({left:,} then {n_rows:,}); not resuming by key.", file=sys.stderr)
+        return None
+    live_keys = _keys_in(blob, pk)
+    base = {"asset": last["asset"], "cutoff": through, "keep_days": keep_days,
+            "resumed": True, "prune_rows": left,
+            "exported_at": last.get("archived_at")}
+
+    if live_keys <= file_keys:
+        pending = load_pending()
+        pending[name] = {**base, "file": rel, "rows": got, "resumed_by_key": "live rows in file"}
+        save_pending(pending)
+        print(f"{name}: all {left:,} rows still live older than {through} are in {rel} "
+              f"({got:,} rows; the rest left with another dataset's prune). Queued for "
+              f"this run's prune; nothing new is exported for {name} until it has.")
+        return 0
+
+    if file_keys <= live_keys:
+        text = gzip.decompress(blob).decode()
+        reader = csv.DictReader(io.StringIO(text))
+        out = io.StringIO()
+        w = csv.DictWriter(out, fieldnames=reader.fieldnames)
+        w.writeheader()
+        n_rest, lo, hi = 0, None, None
+        cut_col = spec["cutoff_col"]
+        for row in reader:
+            if row[pk] in file_keys:
+                continue
+            w.writerow(row)
+            n_rest += 1
+            v = row.get(cut_col)
+            if v:
+                lo = v if lo is None or v < lo else lo
+                hi = v if hi is None or v > hi else hi
+        # Same bytes on every retry (rows in key order, no gzip timestamp), so a
+        # run that stopped after publishing this file can publish it again:
+        # publish_immutable refuses only different bytes.
+        rest_blob = gzip.compress(out.getvalue().encode(), 9, mtime=0)
+        # "-rest-" goes before the dates so every reader that finds archive
+        # files by their -<from>-to-<to>.csv.gz ending still finds this one.
+        asset_name = rest_asset_name(name, spec, lo, hi, rest_blob)
+        path = write_repo_archive(name, asset_name, rest_blob)
+        n_back, ok = verify_repo_archive(path, n_rest)
+        rest_rel = os.path.relpath(path, _root())
+        if not ok or n_rest + got != left:
+            print(f"{name}: the rest file {rest_rel} read back {n_back:,} of {n_rest:,} rows "
+                  f"(file {got:,} + rest must be {left:,}). Nothing will be pruned.",
+                  file=sys.stderr)
+            return 1
+        print(f"{n_rest:,} rows -> {rest_rel}  ({len(rest_blob)/1e6:.1f} MB gzipped), verified on disk; "
+              f"with {rel} ({got:,}) it holds all {left:,} live rows older than {through}")
+        record_manifest(name, spec, asset_name, n_rest, len(rest_blob), lo, hi, cutoff)
+        pending = load_pending()
+        pending[name] = {**base, "asset": asset_name, "file": rest_rel, "rows": n_rest,
+                         "also": [{"file": rel, "rows": got}],
+                         "resumed_by_key": "file rows still live"}
+        save_pending(pending)
+        return 0
+
+    print(f"{name}: neither {rel} nor the live set older than {through} holds the other "
+          f"({len(file_keys - live_keys):,} only in the file, {len(live_keys - file_keys):,} "
+          f"only live).", file=sys.stderr)
+    return None
 
 
 def cutoff_for(spec, keep_days, now=None):
@@ -1668,20 +1792,47 @@ def prune_one(spec, name, args):
         log_run(job, "attention", 0, {"file": entry["file"], "not_committed": why})
         return 1
 
+    # A stranded file resumed by key (resume_stranded_by_key) prunes a set
+    # that is not this file's row count: the live rows it holds, or its rows
+    # plus a rest file's. Every file it rests on is checked the same way.
+    expected = got
+    if "prune_rows" in entry:
+        held = got
+        for other in entry.get("also", []):
+            n_other, ok_other = verify_repo_archive(os.path.join(_root(), other["file"]), other["rows"])
+            committed_other, why_other = is_committed(other["file"])
+            if not (ok_other and committed_other):
+                print(f"REFUSING TO PRUNE {name}: {other['file']} holds {n_other:,} rows of "
+                      f"{other['rows']:,} ({'committed' if committed_other else why_other}).",
+                      file=sys.stderr)
+                log_run(job, "attention", 0, {"file": other["file"], "expected": other["rows"],
+                                              "found": n_other})
+                return 1
+            held += n_other
+        expected = int(entry["prune_rows"])
+        if (held != expected) if entry.get("also") else (expected > held):
+            print(f"REFUSING TO PRUNE {name}: the files hold {held:,} rows and the prune "
+                  f"would take {expected:,}.", file=sys.stderr)
+            log_run(job, "attention", 0, {"file": entry["file"], "held": held, "prune_rows": expected})
+            return 1
+
     cutoff = entry["cutoff"]
     prune_args = {"p_keep_days": entry["keep_days"], "p_before": cutoff,
                   "p_expected_rows": got}
+    if "prune_rows" in entry:
+        prune_args["p_expected_rows"] = expected
     prune = _rpc(spec["prune_rpc"], {**prune_args, "p_dry_run": False})
     print(f"prune: {prune}")
-    if not (prune or {}).get("ok") or prune.get("deleted") != got:
+    if not (prune or {}).get("ok") or prune.get("deleted") != expected:
         print(f"PRUNE REFUSED OR COUNT CHANGED: {prune}", file=sys.stderr)
-        log_run(job, "attention", got,
+        log_run(job, "attention", expected,
                 {"file": entry["file"], "rows": got, "prune": prune})
         return 1
 
     reclaim = request_reclaim(spec["table"]) if spec.get("reclaim", True) else {"skipped": "nothing deleted"}
-    log_run(job, "ok", got, {
+    log_run(job, "ok", expected, {
         "file": entry["file"], "asset": entry["asset"], "rows": got,
+        "also": entry.get("also"), "pruned": expected,
         "keep_days": entry["keep_days"], "archived_through": cutoff, "prune": prune,
         "reclaim": reclaim, "resumed": bool(entry.get("resumed")),
     })

@@ -31,6 +31,7 @@ import gzip
 import hashlib
 import io
 import json
+import re
 import os
 import sys
 import urllib.request
@@ -97,12 +98,9 @@ def main():
             rows, digest = rows_and_digest(blob)
             # The range is in the filename, which is how the archive names them:
             # <dataset>-<from>-to-<to>.csv.gz
-            stem = a["name"][:-len(".csv.gz")]
-            try:
-                lo, hi = stem.split("-to-")
-                lo = lo[len(name) + 1:]
-            except ValueError:
-                lo = hi = ""
+            # A remainder (<dataset>-rest-<from>-to-<to>) keeps the same ending.
+            m = re.search(r"(\d{4}-\d{2}-\d{2})-to-(\d{4}-\d{2}-\d{2})\.csv\.gz$", a["name"])
+            lo, hi = (m.group(1), m.group(2)) if m else ("", "")
             assets.append({
                 "asset": a["name"], "rows": rows, "gzip_bytes": a["size"],
                 "from": lo, "to": hi,
