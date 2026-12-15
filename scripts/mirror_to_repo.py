@@ -249,6 +249,8 @@ TABLES = {
 NOT_MIRRORED = {
     "checkpoint_call_record": "A narrowed copy of every prediction_checkpoints call, written only by its insert trigger; prediction_checkpoints is mirrored whole, so every row here is rebuildable from the mirror. Append-only, no pruning.",
     "arbdesk_private.private_evaluation_preservation": "Private control receipts derived from verified committed evaluation snapshots; retained without pruning and never in public mirrors. Rebuild by registering a fully restored private bundle; not a retirement authorization.",
+    "arbdesk_private.private_original_side_sealed_parts": "Private registry of sealed original-side archive parts (hash, week, per-table row counts and digests), verified against live rows at registration. Append-only, service-only, no pruning; never in public mirrors and not a retirement authorization.",
+    "arbdesk_private.private_original_side_sealed_calls": "Private membership of each original-side call in exactly one sealed part. Append-only, service-only, no pruning; never in public mirrors and not a retirement authorization.",
     "arbdesk_private.page_cache_refresh_state": "Rebuildable cache invalidation state; no original research or financial facts.",
     "arbdesk_private.clock_startup_checks": "Bounded private operational receipts; no credentials or API bodies; retained without pruning.",
     "arbdesk_private.original_side_resolution_receipts": "Private authoritative side payout packets, shared by exact call links. Included in the service-only private archive; never public mirrors or assets; no pruning.",
