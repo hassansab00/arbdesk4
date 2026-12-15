@@ -20,6 +20,42 @@ module.exports=async function(db,data,checks){
  }
  assert.equal(starts,1,'one initialized engine serves different owners/stakes without retaining their input rows');
  assert.equal(engine.diagnostics().index_builds,1,'unchanged snapshot identities/hashes are indexed once, without reparsing full books on each read');
+ let splitReads=0,sealedCalls=[];
+ {
+  // Stage B: the same evidence split into a rolling bundle and one sealed weekly
+  // part (docs/private_original_side_sealed_parts.md) reads exactly as before.
+  const KEY=engine.SEALED,keyOf=(table,raw)=>String(JSON.parse(raw)[KEY[table]]);
+  const callChecks=checks.filter(c=>c.kind!=='history'),firstWeek=(await q(`select to_char(target_date,'IYYY-"W"IW') period from arbdesk_private.original_side_calls where call_id=$1`,[callChecks[0].call]))[0].period;
+  sealedCalls=(await q(`select call_id::text id from arbdesk_private.original_side_calls where call_id=any($1::uuid[]) and to_char(target_date,'IYYY-"W"IW')=$2 order by call_id`,
+   [[...new Set(callChecks.map(c=>c.call))],firstWeek])).map(r=>r.id);
+  const members=(await q('select arbdesk_private.original_side_seal_members($1::uuid[]) m',[sealedCalls]))[0].m,packetsOf=d=>Object.fromEntries(d.packets.map(x=>[x.table,x.rows]));
+  const part={schema:1,period:firstWeek,part:1,calls:sealedCalls,rows:{},manifest:{}},rolling=structuredClone(data),all=packetsOf(data);
+  for(const table of Object.keys(KEY)){
+   const ids=new Set(members[table].ids);part.rows[table]=all[table].filter(raw=>ids.has(keyOf(table,raw)));
+   assert.equal(part.rows[table].length,members[table].rows,table+': every sealed member is in the frozen bundle');
+   part.manifest[table]={ids:members[table].ids,rows:members[table].rows,digest:members[table].digest};
+   assert.deepEqual(engine.sealDigest(table,part.rows[table]),part.manifest[table],table+': the reader digest is original_side_seal_members() digest');
+   const packet=rolling.packets.find(x=>x.table===table);packet.rows=packet.rows.filter(raw=>!ids.has(keyOf(table,raw)));
+  }
+  assert.ok(part.rows.original_side_quotes.length&&part.rows.original_side_orders.length&&part.rows.original_side_settlements.length,'the sealed part carries priced, ordered and settled evidence');
+  assert.equal(engine.sealedPart(part).digests.original_side_calls,members.original_side_calls.digest);
+  for(const check of checks){
+   const scope=check.kind==='history'?{op:'history',from:check.from,to:check.to,stake:check.stake,account:null,offset:0}:{op:'call',call:check.call,stake:check.stake,account:null};
+   const whole=engine.prepare(data,scope),p=engine.prepare(rolling,scope,[part]),byCall=a=>[...a].sort((x,y)=>x.call_id.localeCompare(y.call_id));
+   assert.deepEqual(byCall(p.metadata),byCall(whole.metadata));assert.deepEqual(p.knownRows,whole.knownRows);
+   assert.deepEqual(await engine.execute(p,await current(check.owner,scope,p),check.owner,scope,PGlite),check.expected,'rolling bundle plus sealed part reads exactly as the unsplit bundle');splitReads++;
+  }
+  const owner=checks[0].owner,sealedCheck=callChecks.find(c=>sealedCalls.includes(c.call)&&c.owner===owner),ss={op:'call',call:sealedCheck.call,stake:sealedCheck.stake,account:null};
+  const sp=engine.prepare(rolling,ss,[part]),sh=structuredClone(await current(owner,ss,sp));
+  for(const name of ['original_side_calls','original_side_quotes','original_side_books','original_side_settlements'])sh.packets[name]=[];
+  assert.deepEqual(await engine.execute(sp,sh,owner,ss,PGlite),sealedCheck.expected,'the sealed part alone supplies absent live immutable rows');
+  assert.equal(engine.prepare(rolling,ss).metadata.length,0,'without its part the rolling bundle no longer holds the sealed call');
+  const changed=structuredClone(part),quote=JSON.parse(changed.rows.original_side_quotes[0]);quote.status=quote.status+'_changed';
+  changed.rows.original_side_quotes[0]=JSON.stringify(quote);changed.manifest.original_side_quotes=engine.sealDigest('original_side_quotes',changed.rows.original_side_quotes);
+  assert.throws(()=>engine.prepare(data,ss,[changed]),/Sealed and retained evidence disagree/,'one key with two different rows is refused');
+  const forged=structuredClone(part);forged.rows.original_side_quotes[0]=JSON.stringify(quote);
+  assert.throws(()=>engine.prepare(rolling,ss,[forged]),/digest differs/,'a row that differs from its sealed digest is refused');
+ }
  const owner=checks[0].owner,check=checks.find(c=>c.kind!=='history'&&c.owner===owner&&c.stake==='10'),scope={op:'call',call:check.call,stake:'10',account:null};
  const p=engine.prepare(data,scope),hot=await current(owner,scope,p),coldOnly=structuredClone(hot);
  for(const name of ['original_side_calls','original_side_quotes','original_side_books','original_side_settlements'])coldOnly.packets[name]=[];
@@ -64,6 +100,6 @@ module.exports=async function(db,data,checks){
  const canonicalStake={...s,stake:'0000010.000000'},cp=engine.prepare(data,canonicalStake),ch=await current(owner,canonicalStake,cp);
  const canonicalExpected=(await q('select public.resolve_original_side_history_rows($1,$2,null,$3::numeric) value',[owner,rows,canonicalStake.stake]))[0].value;
  assert.deepEqual(await engine.execute(cp,ch,owner,canonicalStake,PGlite),canonicalExpected,'PostgreSQL canonicalizes a valid decimal stake, including leading zeros');
- console.log(`original-side runtime: ${reads} complete golden responses, late correction, cold-only subset, first/later/empty pages and exact identity passed`);
+ console.log(`original-side runtime: ${reads} complete golden responses, late correction, cold-only subset, first/later/empty pages and exact identity passed; ${splitReads} identical reads from rolling bundle + sealed part (${sealedCalls.length} calls)`);
  await engine.dispose();
 };

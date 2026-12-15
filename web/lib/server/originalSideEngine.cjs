@@ -52,8 +52,97 @@ function indexDocument(data){
  index.books=new Map(index.original_side_books.map(r=>[r.id,r]));
  const value={index,packets};documents.set(data,value);return value;
 }
-function prepare(data,scope){
- const {index,packets}=indexDocument(data),calls=index.original_side_calls.filter(r=>{const c=r.meta;return scope.op==='call'?c.call_id===scope.call:
+// Sealed weekly parts (docs/private_original_side_sealed_parts.md). Member
+// tables and keys are original_side_seal_members() in
+// 20261213230000_original_side_sealed_registry.sql.
+const SEALED={original_side_calls:'call_id',original_side_quotes:'attempt_id',original_side_evaluations:'evaluation_id',original_side_books:'snapshot_id',
+ original_side_decisions:'decision_id',original_side_orders:'order_id',original_side_execution_events:'order_id',original_side_settlements:'settlement_id',
+ original_side_resolution_receipts:'proof_hash',original_side_ledger:'entry_id',original_side_stage_events:'event_id'};
+const CALL_TABLES=['original_side_calls','original_side_quotes','original_side_decisions','original_side_orders','original_side_settlements','original_side_stage_events'];
+const byBytes=(a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b));// PostgreSQL collate "C"
+const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+/** First and last date of an ISO week 'IYYY-"W"IW', or null if no such week. */
+function periodRange(period){
+ const m=typeof period==='string'&&/^([0-9]{4})-W([0-9]{2})$/.exec(period);if(!m)return null;
+ const jan4=Date.UTC(+m[1],0,4),monday=jan4-((new Date(jan4).getUTCDay()+6)%7)*86400000+(+m[2]-1)*7*86400000;
+ const day=t=>new Date(t).toISOString().slice(0,10),thursday=new Date(monday+3*86400000);
+ if(+m[2]<1||thursday.getUTCFullYear()!==+m[1])return null;
+ return {from:day(monday),to:day(monday+6*86400000)};
+}
+/** sha256 over sorted `id:sha256(row text)` lines, as original_side_seal_members(). */
+function sealDigest(table,rows){
+ const lines=[],ids=[];
+ for(const raw of rows){
+  const value=JSON.parse(raw)?.[SEALED[table]],id=typeof value==='string'&&value?value:Number.isSafeInteger(value)?String(value):null;
+  if(id===null)throw Error('Sealed part row identity required.');ids.push(id);lines.push(id+':'+hash(raw));
+ }
+ if(new Set(ids).size!==ids.length)throw Error('Sealed part row identity is duplicated.');
+ return {ids:ids.sort(byBytes),rows:ids.length,digest:hash(lines.sort(byBytes).join('\n'))};
+}
+/** Verify one decoded sealed part against its own per-table digests and index
+ * it once. Returns what the archive manifest entry must also state. */
+function sealedPart(part){
+ if(documents.has(part))return documents.get(part).summary;
+ const range=periodRange(part?.period),tables=Object.keys(SEALED).sort().join();
+ if(part?.schema!==1||!range||!Number.isSafeInteger(part.part)||part.part<1||!Array.isArray(part.calls)||part.calls.length<1||part.calls.length>500
+  ||!part.calls.every(c=>typeof c==='string'&&UUID.test(c))||new Set(part.calls).size!==part.calls.length
+  ||!part.rows||Object.keys(part.rows).sort().join()!==tables||!part.manifest||Object.keys(part.manifest).sort().join()!==tables)throw Error('Sealed part contract differs.');
+ const calls=new Set(part.calls),rows={},digests={};
+ for(const table of Object.keys(SEALED)){
+  const packet=part.rows[table],claimed=part.manifest[table];
+  if(!Array.isArray(packet)||packet.length>50000||!packet.every(x=>typeof x==='string'))throw Error('Bounded sealed part rows required.');
+  const actual=sealDigest(table,packet);
+  if(!claimed||Object.keys(claimed).some(k=>!['pk','ids','rows','digest'].includes(k))||('pk' in claimed&&claimed.pk!==SEALED[table])
+   ||claimed.rows!==actual.rows||claimed.digest!==actual.digest||!isDeepStrictEqual(claimed.ids,actual.ids))throw Error('Sealed part digest differs.');
+  if(CALL_TABLES.includes(table)&&!packet.every(raw=>calls.has(JSON.parse(raw).call_id)))throw Error('Sealed part row belongs to another call.');
+  rows[table]=actual.rows;digests[table]=actual.digest;
+ }
+ const sealedCalls=part.rows.original_side_calls.map(raw=>JSON.parse(raw));
+ if(sealedCalls.length!==calls.size||sealedCalls.some(c=>!(c.target_date>=range.from&&c.target_date<=range.to)))throw Error('Sealed part calls differ from its period.');
+ indexBuilds++;
+ const index={};
+ for(const table of Object.keys(PK))index[table]=(part.rows[table]||[]).map(raw=>record(table,raw));
+ index.books=new Map(index.original_side_books.map(r=>[r.id,r]));
+ const summary={period:part.period,part:part.part,calls:[...part.calls],rows,digests};
+ documents.set(part,{index,packets:part.rows,summary});return summary;
+}
+/** The rolling bundle plus sealed parts, as one document. A key held by two
+ * documents must carry identical row text, in every table; otherwise nothing
+ * is read. Without parts this is the rolling bundle alone, unchanged. */
+const KEYS={...SEALED,original_side_owners:'owner_id',original_side_rule_receipts:'rules_sha256',original_side_ladder_receipts:'ladder_sha256',
+ original_side_policies:'policy_id',original_side_policy_events:'event_id',original_side_accounts:'account_id',original_side_allocation_plans:'plan_id',original_side_allocations:'allocation_id'};
+function keyed(entry){
+ if(entry.keys)return entry.keys;
+ const keys={};
+ for(const [table,rows]of Object.entries(entry.packets)){
+  if(!KEYS[table]||!Array.isArray(rows))throw Error('Unexpected retained packet table.');
+  const map=new Map();
+  for(const raw of rows){const value=JSON.parse(raw)?.[KEYS[table]],id=typeof value==='string'&&value?value:Number.isSafeInteger(value)?String(value):null;
+   if(id===null||map.has(id))throw Error('Retained packet identity is duplicated or missing.');map.set(id,raw);}
+  keys[table]=map;
+ }
+ entry.keys=keys;return keys;
+}
+const merges=new WeakMap();
+function combine(data,parts){
+ const base=indexDocument(data);if(!parts||!parts.length)return base;
+ const prior=merges.get(data);if(prior&&prior.parts.length===parts.length&&prior.parts.every((p,i)=>p===parts[i]))return prior.value;
+ for(const part of parts)sealedPart(part);
+ const entries=[base,...parts.map(p=>documents.get(p))],packets={},index={};
+ for(const table of new Set(entries.flatMap(e=>Object.keys(e.packets)))){
+  const rows=new Map();
+  for(const e of entries)for(const [id,raw]of keyed(e)[table]||[]){const seen=rows.get(id);if(seen!==undefined&&seen!==raw)throw Error('Sealed and retained evidence disagree.');if(seen===undefined)rows.set(id,raw);}
+  packets[table]=[...rows.values()];
+ }
+ for(const table of Object.keys(PK)){
+  const rows=new Map();for(const e of entries)for(const r of e.index[table])if(!rows.has(r.id))rows.set(r.id,r);
+  index[table]=[...rows.values()];
+ }
+ index.books=new Map(index.original_side_books.map(r=>[r.id,r]));
+ const value={index,packets};merges.set(data,{parts:[...parts],value});return value;
+}
+function prepare(data,scope,parts=[]){
+ const {index,packets}=combine(data,parts),calls=index.original_side_calls.filter(r=>{const c=r.meta;return scope.op==='call'?c.call_id===scope.call:
   scope.op==='history'?c.target_date>=scope.from&&c.target_date<=scope.to&&(!scope.cities||scope.cities.includes(c.city_key))&&(!scope.checkpoints||scope.checkpoints.includes(c.checkpoint)):
   scope.rows.some(r=>r.city_key===c.city_key&&r.target_date===c.target_date&&r.checkpoint===c.checkpoint);});
  const ids=new Set(calls.map(c=>c.id)),known={};
@@ -147,4 +236,4 @@ async function execute(prepared,hot,owner,scope,PGliteClass=null){
   finally{busy=false;}
  }
 }
-module.exports={prepare,execute,SCHEMAS,dispose,diagnostics:()=>({engine_starts:engineStarts,index_builds:indexBuilds})};
+module.exports={prepare,execute,sealedPart,sealDigest,periodRange,SEALED,SCHEMAS,dispose,diagnostics:()=>({engine_starts:engineStarts,index_builds:indexBuilds})};

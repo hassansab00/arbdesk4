@@ -7,18 +7,34 @@ const original={call_id:call,city_key:'fixture',target_date:'2026-12-02',checkpo
  source:{decided_at:stamp,engine_version:'synthetic-fixture'},identity:{predicted_band_label:'20°C',market_id:'44444444-4444-4444-8444-444444444444'},eligibility:'eligible',cutoff_at:null,registered_at:stamp};
 const names=['owners','rule_receipts','ladder_receipts','calls','books','quotes','evaluations','policies','policy_events','accounts','allocation_plans','allocations','decisions','orders','execution_events','resolution_receipts','settlements','ledger','stage_events'].map(x=>'original_side_'+x);
 let fixtureNumber=0;
-function fixture(){
- const packets=names.map(table=>({table,rows:table==='original_side_calls'?[JSON.stringify(original)]:[]})),envelope=p=>({payload:JSON.stringify(p),sha256:hash(JSON.stringify(p))});
+// Parts are cached by content hash across reads; empty the cache to see a read.
+const forget=()=>{const {budget}=lib.privateHistoryCache();lib.privateHistoryCache(0);lib.privateHistoryCache(budget);};
+// A sealed weekly part as stage C will write it; its manifest digests are
+// computed exactly as original_side_seal_members() computes them.
+function sealedDoc(rows,{period='2026-W49',calls=[call]}={}){
+ const all=Object.fromEntries(Object.keys(engine.SEALED).map(t=>[t,rows[t]||[]]));
+ return {schema:1,period,part:1,calls,rows:all,manifest:Object.fromEntries(Object.keys(all).map(t=>[t,engine.sealDigest(t,all[t])]))};
+}
+function fixture({rolling=[JSON.stringify(original)],parts=[],emptyList=false}={}){
+ const packets=names.map(table=>({table,rows:table==='original_side_calls'?rolling:[]})),envelope=p=>({payload:JSON.stringify(p),sha256:hash(JSON.stringify(p))});
  const capacity={bytes:0,limit_bytes:67108864,capture_allowed:true,cold_tier_ready:false,temporary_bridge:true};
  const dependencies=Object.fromEntries(Object.keys(engine.SCHEMAS).map(k=>[k,{count:0,rows:[]}]));
  const manifest=envelope({schema_version:'20261111214539',snapshot_at:stamp,entities:packets.map(p=>({table:p.table,rows:p.rows.length}))});
  const history=envelope({schema:2,snapshot_at:stamp,live_retirement_allowed:false,source_functions:contracts.fingerprints,coverage:'synthetic-fixture-'+fixtureNumber++});
  const payload=Buffer.from(JSON.stringify({manifest,history,packets})),blob=gzipSync(payload),file='data/original_sides/history/'+hash(blob)+'.json.gz';
  const pointer={file,sha256:hash(blob),bytes:blob.length,uncompressed_bytes:payload.length,payload_sha256:hash(payload),snapshot_at:stamp,live_retirement_allowed:false};
- const mirror=Buffer.from(JSON.stringify({tables:{original_side_evidence:{through:stamp,history_bundle:pointer}}}));
+ // Each part's manifest entry states what the part's own manifest claims.
+ const assets={},sealed=parts.map(({doc,raw,entry=x=>x,served,receipt=true,missing=false})=>{
+  const body=raw??Buffer.from(JSON.stringify(doc)),gz=gzipSync(body),path='data/original_sides/sealed/'+hash(gz)+'.json.gz',claims=doc?.manifest??{};
+  assets[path]={blob:served?served(gz):gz,receipt,missing};
+  return entry({period:doc?.period??'2026-W49',part:doc?.part??1,file:path,sha256:hash(gz),bytes:gz.length,uncompressed_bytes:body.length,calls:doc?.calls??[call],
+   rows:Object.fromEntries(Object.entries(claims).map(([t,m])=>[t,m.rows])),digests:Object.fromEntries(Object.entries(claims).map(([t,m])=>[t,m.digest]))});
+ });
+ const mirror=Buffer.from(JSON.stringify({tables:{original_side_evidence:{through:stamp,history_bundle:pointer,...(parts.length||emptyList?{sealed}:{})}}}));
  const receipt={destination:{repo,private:true},files:{'data/mirror/manifest.json':{sha256:hash(mirror),bytes:mirror.length},[file]:{sha256:hash(blob),bytes:blob.length}}};
+ for(const e of sealed)if(assets[e.file].receipt)receipt.files[e.file]={sha256:e.sha256,bytes:e.bytes};
  const flags={deny:false,session:true,badRepo:false,badBytes:false,badContract:false,upstreamFailure:false,fallback:false};let pause=null;
- const calls=[],rpcs=[];
+ const calls=[],rpcs=[],served=[];
  const fetcher=async(url,options)=>{
   calls.push(url);assert.equal(options.redirect,'error');assert.equal(options.cache,'no-store');assert.equal(options.headers.Authorization,'Bearer fixture-private-read');const path=new URL(url).pathname;
   if(path.endsWith('/'+repo))return Response.json({full_name:repo,private:!flags.badRepo,visibility:flags.badRepo?'public':'private'});
@@ -27,6 +43,8 @@ function fixture(){
   if(path.endsWith('/data/private_archive_snapshot.json'))return Response.json(receipt);
   if(path.endsWith('/data/mirror/manifest.json'))return new Response(mirror);
   if(path.endsWith('/'+file))return new Response(flags.badBytes?Buffer.concat([blob,Buffer.from('tampered')]):blob);
+  const asset=Object.keys(assets).find(a=>path.endsWith('/'+a));if(asset&&!assets[asset].missing){served.push(asset);return new Response(assets[asset].blob);}
+  if(path.includes('/data/original_sides/sealed/'))return new Response('missing',{status:404});
   throw Error('Unexpected private request');
  };
  const client={rpc:async(name,args)=>{
@@ -42,7 +60,7 @@ function fixture(){
    packets:Object.fromEntries(['calls','quotes','books','settlements','accounts','orders','allocations'].map(k=>['original_side_'+k,[]])),book_refs:[],
    row_refs:Object.fromEntries(['calls','quotes','settlements','allocations'].map(k=>['original_side_'+k,[]])),dependencies},error:null};
  }};
- return {client,fetcher,calls,rpcs,flags:o=>Object.assign(flags,o),pause:fn=>{pause=fn;}};
+ return {client,fetcher,calls,rpcs,served,flags:o=>Object.assign(flags,o),pause:fn=>{pause=fn;}};
 }
 const scope={op:'call',call,account:null,stake:'12.5'};
 test('one committed input asset produces a stake-specific result and every read rechecks visibility and live access',async()=>{
@@ -83,4 +101,65 @@ test('route checks session and current account before GitHub and preserves priva
   f.flags({deny:true});f.calls.length=0;r=await route.GET(request(true));assert.equal(r.status,403);assert.equal(f.calls.length,0);
   f.flags({deny:false,upstreamFailure:true});r=await route.GET(request(true));assert.equal(r.status,503);assert.equal((await r.json()).data,null);
  }finally{auth.serviceClient=previous;global.fetch=previousFetch;if(previousToken===undefined)delete process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN;else process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN=previousToken;}
+});
+
+test('an empty sealed list reads exactly as a manifest that lists none',async()=>{
+ const none=fixture(),empty=fixture({emptyList:true});
+ assert.deepEqual(await lib.readPrivateHistory(empty.client,owner,scope,'fixture-private-read',empty.fetcher),await lib.readPrivateHistory(none.client,owner,scope,'fixture-private-read',none.fetcher));
+ assert.equal(empty.calls.length,5);assert.deepEqual(empty.served,[]);
+});
+test('a call moved from the rolling bundle into a sealed part reads exactly as before, and other calls never fetch it',async()=>{
+ const whole=fixture(),expected=await lib.readPrivateHistory(whole.client,owner,scope,'fixture-private-read',whole.fetcher);
+ forget();const doc=sealedDoc({original_side_calls:[JSON.stringify(original)]}),split=fixture({rolling:[],parts:[{doc}]});
+ const r=await lib.readPrivateHistory(split.client,owner,scope,'fixture-private-read',split.fetcher);
+ assert.deepEqual(r,expected);assert.equal(split.served.length,1);
+ for(const s of [{...scope,call:'abcdefab-3333-4333-8333-333333333333'},{op:'history',account:null,stake:'12.5',from:'2026-12-14',to:'2026-12-20',offset:0}]){
+  forget();const other=fixture({rolling:[],parts:[{doc}]});await lib.readPrivateHistory(other.client,owner,s,'fixture-private-read',other.fetcher).catch(()=>null);assert.deepEqual(other.served,[],'a part outside the scope is not read');
+ }
+ forget();const history=fixture({rolling:[],parts:[{doc}]}),hs={op:'history',account:null,stake:'12.5',from:'2026-12-01',to:'2026-12-03',offset:0};
+ const page=await lib.readPrivateHistory(history.client,owner,hs,'fixture-private-read',history.fetcher),wholePage=fixture();
+ assert.deepEqual(page,await lib.readPrivateHistory(wholePage.client,owner,hs,'fixture-private-read',wholePage.fetcher));assert.equal(history.served.length,1);
+ const same=fixture({parts:[{doc}]});assert.deepEqual(await lib.readPrivateHistory(same.client,owner,scope,'fixture-private-read',same.fetcher),expected,'identical rows in both documents are one row');
+});
+test('a missing, tampered, conflicting, misdescribed or oversized sealed part is refused, never read in part',async()=>{
+ const doc=sealedDoc({original_side_calls:[JSON.stringify(original)]}),changed=sealedDoc({original_side_calls:[JSON.stringify({...original,city_key:'changed'})]});
+ const wrongDigest=structuredClone(doc);wrongDigest.manifest.original_side_calls.digest='0'.repeat(64);
+ const otherWeek=sealedDoc({original_side_calls:[JSON.stringify(original)]},{period:'2026-W50'});
+ const cases=[
+  [{rolling:[],parts:[{doc,missing:true}]},/Sealed history part 2026-W49\/1 is unavailable.*404/],
+  [{rolling:[],parts:[{doc,receipt:false}]},/no bounded committed receipt/],
+  [{rolling:[],parts:[{doc,served:gz=>Buffer.concat([gz,Buffer.from('tampered')])}]},/bytes differ from committed receipt/],
+  [{parts:[{doc:changed}]},/Sealed and retained evidence disagree/],
+  [{rolling:[],parts:[{doc},{doc:{...changed,part:2,calls:[call]}}]},/listed in two parts/],
+  [{rolling:[],parts:[{doc:wrongDigest}]},/Sealed part digest differs/],
+  [{rolling:[],parts:[{doc,entry:e=>({...e,digests:{...e.digests,original_side_calls:'0'.repeat(64)}})}]},/differs from its manifest entry/],
+  [{rolling:[],parts:[{doc:otherWeek}]},/differ from its period/],
+  [{rolling:[],parts:[{doc,entry:e=>({...e,uncompressed_bytes:32*1024*1024+1})}]},/no bounded committed receipt/],
+  [{rolling:[],parts:[{raw:Buffer.alloc(32*1024*1024+1,32),entry:e=>({...e,uncompressed_bytes:1000})}]},/over its bound/],
+ ];
+ for(const [options,error]of cases){
+  forget();const f=fixture(options);await assert.rejects(()=>lib.readPrivateHistory(f.client,owner,scope,'fixture-private-read',f.fetcher),error,String(error));
+  assert.ok(!f.rpcs.includes('read_original_side_inputs')&&!f.rpcs.includes('read_original_side_call'),'no current financial read and no fallback after a refused part');
+ }
+ // Two parts with the same key and different rows are refused by the engine itself.
+ const a=sealedDoc({original_side_calls:[JSON.stringify(original)]}),b=sealedDoc({original_side_books:[]},{calls:[call]});
+ b.rows.original_side_calls=[JSON.stringify({...original,city_key:'changed'})];b.manifest.original_side_calls=engine.sealDigest('original_side_calls',b.rows.original_side_calls);b.part=2;
+ const rolling={manifest:null,history:null,packets:names.map(table=>({table,rows:[]}))};
+ assert.throws(()=>engine.prepare(rolling,scope,[a,b]),/Sealed and retained evidence disagree/);
+ assert.throws(()=>engine.sealDigest('original_side_calls',[JSON.stringify(original),JSON.stringify(original)]),/duplicated/);
+});
+test('decoded bytes kept between reads stay within the cache budget, least recently used out first',async()=>{
+ const initial=lib.privateHistoryCache().budget;
+ try{forget();
+  const doc=sealedDoc({original_side_calls:[JSON.stringify(original)]}),f=fixture({rolling:[],parts:[{doc}]});
+  await lib.readPrivateHistory(f.client,owner,scope,'fixture-private-read',f.fetcher);
+  const full=lib.privateHistoryCache();assert.ok(full.bytes<=full.budget);
+  const partKey=full.entries.find(k=>k.startsWith('part:')),bundleKey=full.entries.at(-2);assert.ok(partKey&&bundleKey.startsWith('bundle:'));
+  const smaller=lib.privateHistoryCache(1);assert.equal(smaller.bytes,0);assert.deepEqual(smaller.entries,[]);
+  lib.privateHistoryCache(initial);await lib.readPrivateHistory(f.client,owner,scope,'fixture-private-read',f.fetcher);
+  assert.equal(f.served.length,2,'an evicted part is read and verified again');
+  const both=lib.privateHistoryCache(),partBytes=Buffer.byteLength(JSON.stringify(doc));
+  const kept=lib.privateHistoryCache(both.bytes-1);assert.ok(kept.bytes<=both.bytes-1);assert.deepEqual(kept.entries,[partKey],'the older bundle leaves first');assert.equal(kept.bytes,partBytes);
+  assert.throws(()=>lib.privateHistoryCache(initial+1),/Bounded/);
+ }finally{lib.privateHistoryCache(initial);}
 });
