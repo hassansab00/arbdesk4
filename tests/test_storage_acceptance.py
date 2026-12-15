@@ -134,3 +134,68 @@ def test_a_breakdown_that_may_be_cut_short_is_not_summed(monkeypatch, capsys):
     printed = json.loads(capsys.readouterr().out.splitlines()[0])
     assert printed['largest_tables'] is None and 'cut short' in printed['largest_tables_error']
     assert 'public_tables_mib' not in printed
+
+
+def test_dead_rows_are_shown_where_the_view_reports_them():
+    rows = [{'table_name': 'trades_observed', 'total_bytes': 454 * 1048576,
+             'approx_rows': 78656, 'dead_rows': 1200000},
+            {'table_name': 'old_view_row', 'total_bytes': 1048576, 'approx_rows': 3}]
+    top = storage.largest(rows)
+    assert top[0] == {'table': 'trades_observed', 'mib': 454.0, 'approx_rows': 78656,
+                      'dead_rows': 1200000}
+    assert 'dead_rows' not in top[1]          # not reported is not shown as zero
+
+
+def test_the_receipt_names_what_lies_outside_the_public_tables(monkeypatch, capsys):
+    import common
+    seen = []
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [{'schema_name': 'cron', 'relation_name': 'job_run_details',
+                     'kind': 'table', 'total_bytes': 90 * 1048576},
+                    {'schema_name': 'public', 'relation_name': 'mv_calibration',
+                     'kind': 'materialized view', 'total_bytes': 1048576}]
+    monkeypatch.setattr(common, '_cfg', lambda: {'url': 'https://db.example', 'key': 'k'})
+    monkeypatch.setattr(common, '_headers', lambda: {})
+    monkeypatch.setattr(common, '_get', lambda url, **kw: seen.append((url, kw)) or Response())
+    monkeypatch.setattr(common, 'rpc', lambda *a, **k: receipt(2000))
+    monkeypatch.setattr(storage, 'read_breakdown', lambda: [])
+    monkeypatch.setattr(common, 'log_run', lambda *args: None)
+    assert storage.main() == 0
+    printed = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert printed['largest_outside_public'] == [
+        {'relation': 'cron.job_run_details', 'kind': 'table', 'mib': 90.0},
+        {'relation': 'public.mv_calibration', 'kind': 'materialized view', 'mib': 1.0}]
+    (url, kw), = seen
+    assert url.endswith('/rest/v1/v_storage_outside_public')
+    assert kw['timeout'] <= 20
+
+
+def test_an_unreadable_outside_list_never_changes_the_verdict(monkeypatch, capsys):
+    import common
+    calls = []
+    def fail(*a, **k):
+        raise TimeoutError('unavailable')
+    monkeypatch.setattr(common, 'rpc', lambda *a, **k: receipt(400))
+    monkeypatch.setattr(storage, 'read_breakdown', lambda: [])
+    monkeypatch.setattr(storage, 'read_outside', fail)
+    monkeypatch.setattr(common, 'log_run', lambda *args: calls.append(args))
+    assert storage.main() == 0
+    assert calls[0][1] == 'ok'
+    printed = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert printed['largest_outside_public'] is None
+    assert 'TimeoutError' in printed['largest_outside_public_error']
+
+
+def test_the_outside_view_is_read_only_and_service_role_only():
+    from pathlib import Path
+    sql = (Path(__file__).resolve().parents[1]
+           / 'supabase/migrations/20261215100000_storage_receipt_says_what_a_rewrite_frees.sql').read_text().lower()
+    for word in ('delete from', 'truncate', 'drop table', 'drop view', 'vacuum (', 'update public'):
+        assert word not in sql
+    assert 'revoke all on public.v_storage_outside_public from public, anon, authenticated' in sql
+    assert 'grant select on public.v_storage_outside_public to service_role' in sql

@@ -224,7 +224,9 @@ select
   coalesce(s.n_live_tup, 0)                            as approx_rows,
   case when coalesce(s.n_live_tup, 0) > 0
        then round(pg_total_relation_size(c.oid)::numeric / s.n_live_tup)
-  end                                                  as bytes_per_row
+  end                                                  as bytes_per_row,
+  coalesce(s.n_dead_tup, 0)                            as dead_rows,
+  greatest(s.last_autovacuum, s.last_vacuum)           as last_vacuum
 from pg_class c
 join pg_namespace n on n.oid = c.relnamespace
 left join pg_stat_user_tables s on s.relid = c.oid

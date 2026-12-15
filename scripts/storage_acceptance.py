@@ -53,8 +53,14 @@ def largest(rows, limit=LARGEST):
         if (not isinstance(row.get('table_name'), str) or isinstance(size, bool)
                 or not isinstance(size, (int, float)) or not math.isfinite(size) or size < 0):
             raise ValueError('invalid table size row')
-        out.append({'table': row['table_name'], 'mib': round(size / 1048576, 1),
-                    'approx_rows': live if isinstance(live, int) and not isinstance(live, bool) else None})
+        entry = {'table': row['table_name'], 'mib': round(size / 1048576, 1),
+                 'approx_rows': live if isinstance(live, int) and not isinstance(live, bool) else None}
+        # dead_rows is what a rewrite of the table frees (20261215100000);
+        # shown only where the view reports it, never guessed as zero.
+        dead = row.get('dead_rows')
+        if isinstance(dead, int) and not isinstance(dead, bool) and dead >= 0:
+            entry['dead_rows'] = dead
+        out.append(entry)
     out.sort(key=lambda r: (-r['mib'], r['table']))
     return out if limit is None else out[:limit]
 
@@ -72,10 +78,39 @@ def read_breakdown():
     import common
     response = common._get(f"{common._cfg()['url']}/rest/v1/{BREAKDOWN_VIEW}",
                            headers=common._headers(), timeout=BREAKDOWN_TIMEOUT_S,
-                           params={'select': 'table_name,total_bytes,approx_rows',
+                           # '*': dead_rows is read where the view has it
+                           params={'select': '*',
                                    'order': 'total_bytes.desc', 'limit': str(BREAKDOWN_ROWS)})
     response.raise_for_status()
     return response.json()
+
+
+OUTSIDE_VIEW = 'v_storage_outside_public'  # read only
+OUTSIDE_LARGEST = 15
+
+
+def read_outside():
+    """The largest relations outside the public tables, in MiB, largest first.
+
+    One bounded GET, like the breakdown. It names what outside_public_tables_mib
+    is made of: materialized views, private schemas, pg_cron's and pg_net's
+    tables and the catalogs.
+    """
+    import common
+    response = common._get(f"{common._cfg()['url']}/rest/v1/{OUTSIDE_VIEW}",
+                           headers=common._headers(), timeout=BREAKDOWN_TIMEOUT_S,
+                           params={'select': 'schema_name,relation_name,kind,total_bytes',
+                                   'order': 'total_bytes.desc', 'limit': str(OUTSIDE_LARGEST)})
+    response.raise_for_status()
+    out = []
+    for row in response.json():
+        size = row.get('total_bytes')
+        if (isinstance(size, bool) or not isinstance(size, (int, float))
+                or not math.isfinite(size) or size < 0):
+            raise ValueError('invalid relation size row')
+        out.append({'relation': f"{row.get('schema_name')}.{row.get('relation_name')}",
+                    'kind': row.get('kind'), 'mib': round(size / 1048576, 1)})
+    return out
 
 
 def main():
@@ -100,6 +135,11 @@ def main():
     except Exception as exc:
         report['largest_tables'] = None
         report['largest_tables_error'] = f'{type(exc).__name__}: {exc}'[:200]
+    try:
+        report['largest_outside_public'] = read_outside()
+    except Exception as exc:
+        report['largest_outside_public'] = None
+        report['largest_outside_public_error'] = f'{type(exc).__name__}: {exc}'[:200]
     print(json.dumps(report, sort_keys=True))
     if not report['capacity_ok']:
         print(f"::warning::Database is {report['db_mb']} MiB; capacity target is below "
