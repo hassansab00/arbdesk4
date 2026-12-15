@@ -209,7 +209,9 @@ def main(argv=None, today=None):
 
     as_of = dt.date.fromisoformat(args.as_of) if args.as_of else (
         today or dt.datetime.now(dt.timezone.utc).date())
-    checkpoints = rest_all("prediction_checkpoints",
+    # The call record keeps every call's ladder and market for good; the full
+    # prediction_checkpoints rows can leave through the archive (13 Dec).
+    checkpoints = rest_all("checkpoint_call_record",
                            {"select": "checkpoint_id,city_key,target_date,checkpoint,probs,market",
                             "target_date": f"lt.{as_of}"}, order="checkpoint_id.asc")
     outcomes = rest_all("fact_checkpoint_outcome",
