@@ -860,6 +860,11 @@ def effective_keep_days(spec, override=None):
                   "pct_of_tier": p.get("pct_of_tier"), "db_mb": p.get("db_mb")}
 
 
+def rest_asset_name(name, spec, lo, hi, blob):
+    """The name of a stranded file's remainder (resume_stranded_by_key)."""
+    return archive_asset_name(f"{name}-rest", spec, lo, hi, blob)
+
+
 def archive_asset_name(name, spec, lo, hi, blob):
     # Later supersession can put new rows in an already archived date range.
     stem = f"{name}-{str(lo)[:10]}-to-{str(hi)[:10]}"
@@ -1371,7 +1376,10 @@ def newest_archive(name):
         return None
     assets = [a for a in ((index.get("datasets") or {}).get(name) or {}).get("assets", [])
               if a.get("asset") and a.get("archived_through")]
-    return max(assets, key=lambda a: str(a["archived_through"])) if assets else None
+    # On equal cutoffs the original file wins over a remainder written for it
+    # by resume_stranded_by_key, so a retry settles the same original again.
+    return max(assets, key=lambda a: (str(a["archived_through"]),
+                                      f"{name}-rest-" not in a["asset"])) if assets else None
 
 
 def prune_was_recorded(name, asset):
@@ -1498,8 +1506,14 @@ def resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days)
       every file row is still live - the rows the file lacks are exported
         into a new file, and the prune takes both files' rows together.
 
-    Anything else returns None and the caller refuses, as before.
+    Anything else returns None and the caller refuses, as before. So does a
+    stranded remainder: newest_archive prefers the original on equal cutoffs,
+    and settling a remainder alone would copy the original's rows again.
     """
+    if f"{name}-rest-" in str(last.get("asset", "")):
+        print(f"{name}: the newest archive is a remainder ({last.get('asset')}); "
+              f"not resuming by key.", file=sys.stderr)
+        return None
     pk = spec["pk"]
     with open(os.path.join(_root(), rel), "rb") as fh:
         file_keys = _keys_in(fh.read(), pk)
@@ -1540,8 +1554,13 @@ def resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days)
             if v:
                 lo = v if lo is None or v < lo else lo
                 hi = v if hi is None or v > hi else hi
-        rest_blob = gzip.compress(out.getvalue().encode(), 9)
-        asset_name = archive_asset_name(name, spec, lo, hi, rest_blob)[:-len(".csv.gz")] + "-rest.csv.gz"
+        # Same bytes on every retry (rows in key order, no gzip timestamp), so a
+        # run that stopped after publishing this file can publish it again:
+        # publish_immutable refuses only different bytes.
+        rest_blob = gzip.compress(out.getvalue().encode(), 9, mtime=0)
+        # "-rest-" goes before the dates so every reader that finds archive
+        # files by their -<from>-to-<to>.csv.gz ending still finds this one.
+        asset_name = rest_asset_name(name, spec, lo, hi, rest_blob)
         path = write_repo_archive(name, asset_name, rest_blob)
         n_back, ok = verify_repo_archive(path, n_rest)
         rest_rel = os.path.relpath(path, _root())

@@ -15,6 +15,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import archive_observations as ao  # noqa: E402
+import weather_history as wh  # noqa: E402
 import private_retirement as pr  # noqa: E402
 
 SPEC = {"table": "band_probabilities", "read_from": "v_prunable_band_probabilities",
@@ -72,7 +73,7 @@ def test_every_file_row_still_live_exports_only_the_rest(tmp_path, monkeypatch):
     assert ao.resume_stranded_by_key(SPEC, "probabilities", last, rel, 3, 10, "2026-12-11", 3) == 0
     entry = ao.load_pending()["probabilities"]
     assert entry["prune_rows"] == 10 and entry["rows"] == 7
-    assert entry["file"].endswith("-rest.csv.gz")
+    assert os.path.basename(entry["file"]).startswith("probabilities-rest-2026-11-16-to-")
     assert entry["also"] == [{"file": rel, "rows": 3}]
     with open(tmp_path / entry["file"], "rb") as fh:
         rest = ao._keys_in(fh.read(), "prob_id")
@@ -117,3 +118,42 @@ def test_a_missing_earlier_file_prunes_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(ao, "log_run", lambda *a: None)
     monkeypatch.setattr(ao, "_rpc", lambda fn, params=None: (_ for _ in ()).throw(AssertionError("pruned")))
     assert ao.prune_one(SPEC, "probabilities", None) == 1
+
+
+def test_the_price_reader_finds_the_remainder(tmp_path, monkeypatch):
+    """station_width_score and book_history find archives by the
+    -<from>-to-<to>.csv.gz ending; a remainder they miss would be rows lost."""
+    monkeypatch.setattr(ao, "MANIFEST", "index.json", raising=False)
+    rel, last = _setup(tmp_path, monkeypatch, range(3), range(10))
+    ao.resume_stranded_by_key(SPEC, "probabilities", last, rel, 3, 10, "2026-12-11", 3)
+    rest = ao.load_pending()["probabilities"]["file"]
+    found = [os.path.basename(p) for _f, _t, p in wh.archive_files("probabilities", root=str(tmp_path))]
+    assert os.path.basename(rest) in found and os.path.basename(rel) in found
+
+
+def test_a_retry_after_an_interrupted_prune_publishes_the_same_remainder(tmp_path, monkeypatch):
+    monkeypatch.setattr(ao, "MANIFEST", "index.json", raising=False)
+    rel, last = _setup(tmp_path, monkeypatch, range(3), range(10))
+    assert ao.resume_stranded_by_key(SPEC, "probabilities", last, rel, 3, 10, "2026-12-11", 3) == 0
+    first = ao.load_pending()["probabilities"]["file"]
+    first_bytes = (tmp_path / first).read_bytes()
+    ao.save_pending({})
+    assert ao.resume_stranded_by_key(SPEC, "probabilities", last, rel, 3, 10, "2026-12-11", 3) == 0
+    assert ao.load_pending()["probabilities"]["file"] == first
+    assert (tmp_path / first).read_bytes() == first_bytes
+
+
+def test_the_original_wins_a_tie_with_its_remainder(tmp_path, monkeypatch):
+    monkeypatch.setattr(ao, "MANIFEST", "index.json", raising=False)
+    monkeypatch.setenv("AD4_PRIVATE_ARCHIVE_ROOT", str(tmp_path))
+    for asset, lo in (("probabilities-rest-2026-11-01-to-2026-11-17.csv.gz", "2026-11-01"),
+                      ("probabilities-2026-11-16-to-2026-11-17.csv.gz", "2026-11-16")):
+        ao.record_manifest("probabilities", SPEC, asset, 1, 10, lo, "2026-11-17",
+                           __import__("datetime").date(2026, 12, 11))
+    assert ao.newest_archive("probabilities")["asset"] == "probabilities-2026-11-16-to-2026-11-17.csv.gz"
+
+
+def test_a_remainder_alone_is_not_settled_by_key(tmp_path, monkeypatch):
+    rel, last = _setup(tmp_path, monkeypatch, range(3), range(10))
+    last = {**last, "asset": "probabilities-rest-2026-11-16-to-2026-11-17.csv.gz"}
+    assert ao.resume_stranded_by_key(SPEC, "probabilities", last, rel, 3, 10, "2026-12-11", 3) is None
