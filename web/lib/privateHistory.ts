@@ -3,7 +3,7 @@ import {gunzipSync} from 'node:zlib';
 import {isDeepStrictEqual} from 'node:util';
 import {PRIVATE_ARCHIVE_REPO} from './privateArchive';
 import contracts from './server/originalSideSql.json';
-import {prepare,execute,sealedPart,periodRange} from './server/originalSideEngine.cjs';
+import {prepare,execute,sealedPart,periodRange,releaseMerges} from './server/originalSideEngine.cjs';
 
 type Scope={op:'call'|'history'|'resolve';account:string|null;stake:string;call?:string;from?:string;to?:string;cities?:string[]|null;checkpoints?:string[]|null;offset?:number;rows?:Record<string,unknown>[]};
 type Client={rpc:(name:string,args:Record<string,unknown>)=>PromiseLike<{data:any;error:any}>&{abortSignal?:(signal:AbortSignal)=>PromiseLike<{data:any;error:any}>}};
@@ -21,7 +21,8 @@ type Sealed={period:string;part:number;file:string;sha256:string;bytes:number;un
 // Least recently used first. Keys are content hashes, so an entry never goes stale.
 const cache=new Map<string,{bytes:number;identity:string;data:any}>();let budget=DEFAULT_CACHE_BUDGET,active=false;
 function cacheGet(key:string){const hit=cache.get(key);if(hit){cache.delete(key);cache.set(key,hit);}return hit;}
-function evict(){let total=0;for(const v of cache.values())total+=v.bytes;for(const [k,v]of cache){if(total<=budget)break;cache.delete(k);total-=v.bytes;}}
+function evict(){let total=0,dropped=false;for(const v of cache.values())total+=v.bytes;for(const [k,v]of cache){if(total<=budget)break;cache.delete(k);total-=v.bytes;dropped=true;}
+ if(dropped)releaseMerges();}
 function cachePut(key:string,value:{bytes:number;identity:string;data:any}){cache.delete(key);cache.set(key,value);evict();}
 /** Decoded bytes kept between reads; a lower budget evicts at once. */
 export function privateHistoryCache(limit?:number){

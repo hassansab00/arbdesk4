@@ -123,9 +123,12 @@ function keyed(entry){
  }
  entry.keys=keys;return keys;
 }
-const merges=new WeakMap();
+/* The last merge per rolling bundle. It holds its parts' rows, so a read with
+ * no parts drops it, and the reader drops every merge whenever its cache evicts. */
+let merges=new WeakMap(),mergesBuilt=0;
+function releaseMerges(){merges=new WeakMap();}
 function combine(data,parts){
- const base=indexDocument(data);if(!parts||!parts.length)return base;
+ const base=indexDocument(data);if(!parts||!parts.length){merges.delete(data);return base;}
  const prior=merges.get(data);if(prior&&prior.parts.length===parts.length&&prior.parts.every((p,i)=>p===parts[i]))return prior.value;
  for(const part of parts)sealedPart(part);
  const entries=[base,...parts.map(p=>documents.get(p))],packets={},index={};
@@ -139,7 +142,7 @@ function combine(data,parts){
   index[table]=[...rows.values()];
  }
  index.books=new Map(index.original_side_books.map(r=>[r.id,r]));
- const value={index,packets};merges.set(data,{parts:[...parts],value});return value;
+ const value={index,packets};mergesBuilt++;merges.set(data,{parts:[...parts],value});return value;
 }
 function prepare(data,scope,parts=[]){
  const {index,packets}=combine(data,parts),calls=index.original_side_calls.filter(r=>{const c=r.meta;return scope.op==='call'?c.call_id===scope.call:
@@ -236,4 +239,4 @@ async function execute(prepared,hot,owner,scope,PGliteClass=null){
   finally{busy=false;}
  }
 }
-module.exports={prepare,execute,sealedPart,sealDigest,periodRange,SEALED,SCHEMAS,dispose,diagnostics:()=>({engine_starts:engineStarts,index_builds:indexBuilds})};
+module.exports={prepare,execute,sealedPart,releaseMerges,sealDigest,periodRange,SEALED,SCHEMAS,dispose,diagnostics:()=>({engine_starts:engineStarts,index_builds:indexBuilds,merges_built:mergesBuilt})};

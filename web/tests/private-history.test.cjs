@@ -147,6 +147,11 @@ test('a missing, tampered, conflicting, misdescribed or oversized sealed part is
  const rolling={manifest:null,history:null,packets:names.map(table=>({table,rows:[]}))};
  assert.throws(()=>engine.prepare(rolling,scope,[a,b]),/Sealed and retained evidence disagree/);
  assert.throws(()=>engine.sealDigest('original_side_calls',[JSON.stringify(original),JSON.stringify(original)]),/duplicated/);
+ // A read with no parts, or any cache eviction, lets go of the last merge and so of its parts' rows.
+ const solo=sealedDoc({original_side_calls:[JSON.stringify(original)]}),built=()=>engine.diagnostics().merges_built,n0=built();
+ engine.prepare(rolling,scope,[solo]);engine.prepare(rolling,scope,[solo]);assert.equal(built(),n0+1,'the same parts reuse their merge');
+ engine.prepare(rolling,scope,[]);engine.prepare(rolling,scope,[solo]);assert.equal(built(),n0+2,'a read without parts drops the merge');
+ engine.releaseMerges();engine.prepare(rolling,scope,[solo]);assert.equal(built(),n0+3,'an eviction drops every merge');
 });
 test('decoded bytes kept between reads stay within the cache budget, least recently used out first',async()=>{
  const initial=lib.privateHistoryCache().budget;
