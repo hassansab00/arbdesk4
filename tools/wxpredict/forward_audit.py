@@ -91,6 +91,16 @@ def score(checkpoints, outcomes, variants, fit_last, version):
             "gate": gate, "changes_serving": False}
 
 
+def _history():
+    """scripts/checkpoint_history.py, appended to the path rather than put
+    first: scripts/common.py must not shadow this directory's common.py."""
+    scripts = os.path.join(common.ROOT, "scripts")
+    if scripts not in sys.path:
+        sys.path.append(scripts)
+    import checkpoint_history
+    return checkpoint_history
+
+
 def run():
     with open(os.path.join(common.ROOT, "data/models/wxrd/wxrd-v3_remaining.json")) as fh:
         meta = json.load(fh)
@@ -101,9 +111,16 @@ def run():
     filters = [("target_date", "gte." + first.isoformat()),
                ("target_date", "lt." + today.isoformat())]
     ops = common.ops()
-    checkpoints = ops.rest_all("prediction_checkpoints", [("select", "checkpoint_id,city_key,target_date,checkpoint,decided_at,top_band_id,probs"), *filters], order="checkpoint_id.asc")
+    # Both tables keep 7 days live; older days come from the private mirror
+    # (scripts/checkpoint_history.py), the same rows the database returned
+    # before it was pruned to its recent days.
+    history = _history()
+
+    def calls(table, params, order):
+        return history.read(table, params, rest_fn=ops.rest, rest_all_fn=ops.rest_all, order=order)
+    checkpoints = calls("prediction_checkpoints", [("select", "checkpoint_id,city_key,target_date,checkpoint,decided_at,top_band_id,probs"), *filters], order="checkpoint_id.asc")
     outcomes = ops.rest_all("fact_checkpoint_outcome", [("select", "checkpoint_id,winner_band_id"), *filters], order="checkpoint_id.asc")
-    variants = ops.rest_all("variant_shadow_checkpoints", [("select", "city_key,target_date,checkpoint,decided_at,variant_version,top_band_id,probs"), ("variant", "eq.wxrd3"), *filters], order="shadow_id.asc")
+    variants = calls("variant_shadow_checkpoints", [("select", "city_key,target_date,checkpoint,decided_at,variant_version,top_band_id,probs"), ("variant", "eq.wxrd3"), *filters], order="shadow_id.asc")
     result = score(checkpoints, outcomes, variants, meta["fit_last"], version)
     result["made"] = dt.datetime.now(common.UTC).isoformat()
     return result

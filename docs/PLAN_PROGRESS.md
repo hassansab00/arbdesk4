@@ -71,6 +71,41 @@ what_is_p), `books`, `observations`, `forecasts` and `edges`
 archive day since 30 Nov either way. Nothing is switched on: retiring still
 needs `AD4_PRIVATE_RETIREMENT=on` (Hassan, 11 Dec 16:22Z: "Not yet").
 
+**The checkpoint tables keep a week; the older days are read from the
+private archive (15 Dec).** Hassan, 15 Dec: "Supabase keeps recent data only,
+full history in the private archive hassansab00/arbdesk4-archive-001, the
+platform reads history from the archive". `checkpoint_rows` and
+`variant_shadow` now keep 7 days (floor 7, was 40 and 36). The two readers
+that reached further, `forward_audit` (35 days of both tables) and
+`predictive_validation` (30 days of `prediction_checkpoints`), read through
+`scripts/checkpoint_history.py`: the database's rows plus the private
+mirror's copy (`data/mirror/<table>`, never pruned, each file verified against
+the snapshot receipt and the manifest's hash and row count) of every day older
+than the oldest `target_date` the database still holds. A prune removes whole
+dates, so that boundary has no gap and no row twice; if the oldest date moves
+during the read, or the mirror is older than the start of yesterday (UTC), the
+read refuses. It reads the mirror rather than `data/archive`, so the
+retirement gate does not ask the 15 jobs that reach `forward_audit` to mount
+these datasets. Mounts: the nightly scoring step and the candidate stages use
+their full private clone; the intraday scoring mount adds
+`--with-checkpoints prediction_checkpoints` (the last 40 days of mirror
+files). `belief.py`'s report reads `checkpoint_call_record`. Readers left on
+the database: `v_prediction_lineup` (the /predictive page) from
+`current_date-7`, which a keep of 7 never touches; `day_review` 4 days; the
+rest a day or less. Migration `20261215120000` (sql
+`ad4_checkpoint_tables_keep_a_week.sql`) re-states `prune_prediction_checkpoints`
+and `prune_variant_shadow` with only the floor and its message changed. It is
+NOT applied live. After merge and that apply, the next 02:36 UTC nightly
+(`AD4_PRIVATE_RETIREMENT` on) exports, verifies and commits, then prunes,
+target dates before `current_date-7`; until it is applied, the old functions
+refuse a keep of 7 and these two datasets prune nothing. Estimate of space
+freed on the first such night (16 Dec): rows dated before 9 Dec in the mirror
+(commit 7eb90df), 18,487 checkpoint rows and 49,244 variant rows, scaled by
+each table's size per row on 15 Dec: about 100 MiB and 50 MiB, an estimate
+assuming bytes spread evenly over rows; the prune frees pages for reuse, and
+the file shrinks only on a rewrite. Whether the original-side guard holds the
+checkpoint prune that night: not measured.
+
 **The full prediction checkpoint rows can go to the archive (13 Dec).** New
 dataset `checkpoint_rows` exports `prediction_checkpoints` through
 `v_prunable_prediction_checkpoints` and prunes it with

@@ -26,7 +26,9 @@ def activate(root):
     commit = archive.git(root, 'rev-parse', 'HEAD')
     # ARCHIVE_READ too: the candidate stages read archived forecasts through
     # weather_history, and this full clone holds every archived dataset.
-    for key in ('MODEL', 'TRAINING', 'CAPTURE', 'RESEARCH', 'ARCHIVE_READ'):
+    # CHECKPOINT: predictive_validation reads the checkpoint days the database
+    # no longer holds from this clone's mirror (scripts/checkpoint_history.py).
+    for key in ('MODEL', 'TRAINING', 'CAPTURE', 'RESEARCH', 'ARCHIVE_READ', 'CHECKPOINT'):
         os.environ['AD4_PRIVATE_' + key + '_ROOT'] = str(root)
         os.environ['AD4_PRIVATE_' + key + '_COMMIT'] = commit
     sys.path.insert(0, str(archive.SOURCE_ROOT / 'tools'))

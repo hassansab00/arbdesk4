@@ -298,6 +298,8 @@ def test_repeat_runs_replace_derived_answers_and_preserve_original_calls(tmp_pat
         return SimpleNamespace(status_code=201)
     monkeypatch.setattr(v,'get_cities',lambda **kw:CITIES)
     monkeypatch.setattr(v,'rest_all',read)
+    # nothing pruned: the database still holds the oldest day asked for
+    monkeypatch.setattr(v,'rest',lambda *a,**kw:[{'target_date':'2000-01-01'}])
     monkeypatch.setattr(v,'log_run',lambda *a:None)
     def touch(groups):
         n=0
@@ -346,6 +348,8 @@ def test_missing_or_corrupt_history_cannot_refit_or_refresh_state(tmp_path,monke
     monkeypatch.setattr(v,'ROOT',tmp_path)
     monkeypatch.setattr(v,'get_cities',lambda **kw:CITIES)
     monkeypatch.setattr(v,'rest_all',lambda *a,**kw:[])
+    # nothing pruned: the database still holds the oldest day asked for
+    monkeypatch.setattr(v,'rest',lambda *a,**kw:[{'target_date':'2000-01-01'}])
     def unavailable(*a,**kw):raise failure
     monkeypatch.setattr(v,'older_predictor_calls',unavailable)
     def forbidden(*a,**kw):raise AssertionError('incomplete history reached a fit or write')
@@ -454,6 +458,8 @@ def test_nightly_projected_inputs_reach_the_real_seven_source_learner(tmp_path,m
         if table=='v_checkpoint_outcome':return [fact]
         return []
     monkeypatch.setattr(v,'rest_all',read)
+    # nothing pruned: the database still holds the oldest day asked for
+    monkeypatch.setattr(v,'rest',lambda *a,**kw:[{'target_date':'2000-01-01'}])
     monkeypatch.setattr(v,'older_predictor_calls',lambda *a:([],[]))
     written=[]
     def save(table,rows,*args,**kwargs):written.extend(copy.deepcopy(rows));return len(rows)

@@ -100,13 +100,18 @@ jobs:
       - name: Score original city predictions with the private candidate registry
         if: ${{ !cancelled() && github.event.inputs.archive_only != 'true' }}
         timeout-minutes: 4
+        # The checkpoint days the database no longer holds (it keeps 7 of the
+        # 30 this scores) come from the same full clone's verified mirror
+        # (scripts/checkpoint_history.py).
         env:
           PYTHONPATH: scripts:tools
           AD4_PRIVATE_MODEL_ROOT: ${{ runner.temp }}/ad4-incremental
           AD4_PRIVATE_ARCHIVE_READ_ROOT: ${{ runner.temp }}/ad4-history-reader
+          AD4_PRIVATE_CHECKPOINT_ROOT: ${{ runner.temp }}/ad4-incremental
         run: |
           export AD4_PRIVATE_MODEL_COMMIT="$(git -C "$AD4_PRIVATE_MODEL_ROOT" rev-parse HEAD)"
           export AD4_PRIVATE_ARCHIVE_READ_COMMIT="$(git -C "$AD4_PRIVATE_ARCHIVE_READ_ROOT" rev-parse HEAD)"
+          export AD4_PRIVATE_CHECKPOINT_COMMIT="$(git -C "$AD4_PRIVATE_CHECKPOINT_ROOT" rev-parse HEAD)"
           python scripts/private_model_runner.py scripts/predictive_validation.py --score-only
   private_retirement:
     # LIVE ROWS LEAVE ONLY AFTER THE PRIVATE ARCHIVE HOLDS THEM (11 Dec; Hassan

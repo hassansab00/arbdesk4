@@ -35,11 +35,18 @@ def test_checkpoints_export_from_the_view_the_prune_deletes_from(monkeypatch):
 
 
 def test_the_floor_sits_above_every_windowed_reader():
-    """forward_audit reads target_date from 35 days back, predictive_validation 30."""
+    """The widest database reader left is v_prediction_lineup, from current_date-7
+    (15 Dec): forward_audit (35 days) and predictive_validation (30) read the
+    older days from the private mirror through checkpoint_history."""
     assert "HISTORY_DAYS = 35" in (ROOT / "tools" / "wxpredict" / "forward_audit.py").read_text()
+    assert "history.read(" in (ROOT / "tools" / "wxpredict" / "forward_audit.py").read_text()
+    assert "checkpoint_history.read" in (ROOT / "scripts" / "predictive_validation.py").read_text()
     spec = a.TABLES["checkpoint_rows"]
-    assert spec["min_keep_days"] == 36 and spec["keep_days"] >= 36
-    assert "p_keep_days<36" in SQL
+    assert spec["min_keep_days"] == 7 and spec["keep_days"] >= 7
+    week = (ROOT / "sql" / "ad4_checkpoint_tables_keep_a_week.sql").read_text()
+    assert "p_keep_days<7" in week and "p_keep_days<36" not in week
+    # the floor the function refuses under is the floor the job allows
+    assert f"p_keep_days<{spec['min_keep_days']}" in week
 
 
 def test_the_migration_is_the_sql_file():

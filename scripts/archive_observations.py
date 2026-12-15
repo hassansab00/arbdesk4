@@ -138,9 +138,12 @@ TABLES = {
     },
     # THE ENGINE VARIANTS' SHADOW CALLS (13 Dec; Hassan chose the Supabase
     # free plan on 11 Dec). variant_shadow_checkpoints was append-only and
-    # never pruned. Its widest database reader is forward_audit, 35 days by
-    # target_date; the lineup keeps 7, the rest a day or less, and the
-    # research tools read the mirror. v_prunable_variant_shadow never offers a
+    # never pruned. forward_audit reads 35 days by target_date, the older
+    # days from the private mirror since 15 Dec (scripts/checkpoint_history.py;
+    # Hassan, 15 Dec: "the platform reads history from the archive"); the
+    # widest database reader left is v_prediction_lineup (the /predictive
+    # page), from current_date-7; the rest a day or less, and the research
+    # tools read the mirror. v_prunable_variant_shadow never offers a
     # call a decision names. target_date never changes, so what one cutoff
     # offers is the same at the export and the prune.
     "variant_shadow": {
@@ -158,10 +161,11 @@ TABLES = {
                     "unit", "probs", "top_band_id", "top_prob", "station", "corrected_centre_c",
                     "corrected_width_c", "corrected_version", "corrected_width_version",
                     "corrected_computed_at", "corrected_lead_days", "corrected_n_sources"],
-        # 40 wanted, 36 the floor: forward_audit reads target_date from 35
-        # days back; prune_variant_shadow refuses under 36.
-        "keep_days": 40,
-        "min_keep_days": 36,
+        # 7, wanted and floor: v_prediction_lineup reads target_date from
+        # current_date-7 and the prune keeps every date from current_date-7;
+        # prune_variant_shadow refuses under 7 (20261215120000).
+        "keep_days": 7,
+        "min_keep_days": 7,
         "mirror_first": True,
         "needs_feature_cache": False,
         # NOT MEASURED: 53.2 MiB over about 51,856 rows on 12 Dec is the table
@@ -173,9 +177,11 @@ TABLES = {
     # THE FULL CHECKPOINT ROWS (13 Dec; Hassan chose the Supabase free plan on
     # 11 Dec). prediction_checkpoints was append-only and never pruned. Every
     # whole-history reader now reads checkpoint_call_record, which keeps every
-    # call's keys, ladder and market for good; the widest remaining database
-    # reader is forward_audit, 35 days by target_date (predictive_validation
-    # 30). prune_prediction_checkpoints holds a committed prune while a doomed
+    # call's keys, ladder and market for good; forward_audit (35 days by
+    # target_date) and predictive_validation (30) read the days before the
+    # database's from the private mirror since 15 Dec
+    # (scripts/checkpoint_history.py), so the widest database reader left is
+    # v_prediction_lineup, from current_date-7. prune_prediction_checkpoints holds a committed prune while a doomed
     # call is missing from the record, a foreign key still points here, or a
     # first call has no original-side record yet; none of these changes which
     # rows a cutoff offers, so the export and the prune count the same rows.
@@ -193,10 +199,11 @@ TABLES = {
                     "forecast_model", "market", "market_top_band_id", "inputs_ok", "block_reason", "priced_from",
                     "raw_forecast_c", "station", "frozen_at", "input_as_of", "input_key", "input_sha256",
                     "raw_probs", "baseline_probs", "baseline_model", "calibration", "predictive_context"],
-        # 40 wanted, 36 the floor: forward_audit reads target_date from 35
-        # days back; prune_prediction_checkpoints refuses under 36.
-        "keep_days": 40,
-        "min_keep_days": 36,
+        # 7, wanted and floor: v_prediction_lineup reads target_date from
+        # current_date-7 and the prune keeps every date from current_date-7;
+        # prune_prediction_checkpoints refuses under 7 (20261215120000).
+        "keep_days": 7,
+        "min_keep_days": 7,
         "mirror_first": True,
         "needs_feature_cache": False,
         # NOT MEASURED: 105.5 MiB over about 19,802 rows on 13 Dec is the table

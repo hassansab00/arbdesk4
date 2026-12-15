@@ -57,11 +57,16 @@ def _guards_in(path):
 
 
 def _sql_guards():
-    """The guards the install order builds (sql/*.sql), strictest per name."""
+    """The guards the install order builds (sql/*.sql): files install in
+    sql/INSTALL_ORDER.txt's order, so the LAST file that defines a function
+    is the one a fresh database keeps - as with the migrations. Until 15 Dec
+    this took the strictest of every file, which made a floor lowered by a
+    later file (ad4_checkpoint_tables_keep_a_week.sql) read as the old one."""
+    order = [line.strip() for line in (ROOT / "sql" / "INSTALL_ORDER.txt").read_text().splitlines()
+             if line.strip() and not line.strip().startswith("#")]
     found = {}
-    for path in sorted((ROOT / "sql").glob("*.sql")):
-        for name, g in _guards_in(path).items():
-            found[name] = max(found.get(name, 0), g)
+    for name in order:
+        found.update(_guards_in(ROOT / "sql" / name))
     return found
 
 

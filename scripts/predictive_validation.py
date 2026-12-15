@@ -16,7 +16,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from common import get_cities, log_run, rest_all, upsert_replace
+from common import get_cities, log_run, rest, rest_all, upsert_replace
 from common import _cfg, _headers, _session, _request_kwargs
 from common import TRANSIENT_WRITE_STATUS, _retry_after, _budget_sleep
 from tick import CHECKPOINTS, PEAK_OFFSETS_H, decision_times
@@ -26,6 +26,7 @@ import early_forecast_audit
 import early_city_adaptation as early
 import predictive_regression
 import ensemble_early
+import checkpoint_history
 
 JOB = 'P7.10_city_prediction_validation'
 HORIZONS = tuple(dict.fromkeys(('day_ahead', *CHECKPOINTS)))
@@ -605,7 +606,10 @@ def run(score_only=False, now=None):
     now=now or dt.datetime.now(dt.timezone.utc)
     first=(now.date()-dt.timedelta(days=30)).isoformat()
     cities=get_cities(require_coords=False,extra=('display_name',))
-    p=rest_all('prediction_checkpoints',[('select','checkpoint_id,city_key,target_date,checkpoint,station,inputs_ok,decided_at,local_decision_time,frozen_at,input_as_of,input_sha256,priced_from,engine_version,probs,raw_probs,baseline_probs,predictive_context'),('target_date','gte.'+first)],order='checkpoint_id.asc',page_size=1000)
+    # The database keeps 7 days of calls; the older days of the 30 come from
+    # the private mirror, the same rows it returned before it was pruned.
+    p=checkpoint_history.read('prediction_checkpoints',[('select','checkpoint_id,city_key,target_date,checkpoint,station,inputs_ok,decided_at,local_decision_time,frozen_at,input_as_of,input_sha256,priced_from,engine_version,probs,raw_probs,baseline_probs,predictive_context'),('target_date','gte.'+first)],
+                              rest_fn=rest,rest_all_fn=rest_all,order='checkpoint_id.asc',page_size=1000,now=now)
     outcomes=rest_all('v_checkpoint_outcome',[('select','checkpoint_id,winner_band_id,settled_at,banked_at,market_complete,market_hit,log_loss_market,brier_market'),('target_date','gte.'+first)],order='checkpoint_id.asc',page_size=1000)
     da=rest_all('v_day_ahead_frozen_validation',[('select','*'),('for_date','gte.'+first)],order='city_key.asc,for_date.asc',page_size=1000)
     reviews=rest_all('derived_day_review',[('select','*'),('target_date','gte.'+first)],order='city_key.asc,target_date.asc',page_size=1000)

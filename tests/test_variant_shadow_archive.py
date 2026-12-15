@@ -32,14 +32,15 @@ def test_variant_shadow_exports_from_the_view_the_prune_deletes_from(monkeypatch
     assert text.splitlines()[0].startswith("shadow_id,city_key,target_date,")
 
 
-def test_forward_audit_keeps_its_35_days():
-    """forward_audit reads target_date from 35 days back; the floor sits above it."""
+def test_the_floor_is_the_lineups_week():
+    """forward_audit still reads 35 days, the older days from the private mirror
+    (15 Dec); the widest database reader left is v_prediction_lineup, 7 days."""
     audit = (ROOT / "tools" / "wxpredict" / "forward_audit.py").read_text()
-    assert "HISTORY_DAYS = 35" in audit
+    assert "HISTORY_DAYS = 35" in audit and "history.read(" in audit
     spec = a.TABLES["variant_shadow"]
-    assert spec["min_keep_days"] == 36 and spec["keep_days"] >= 36
-    sql = (ROOT / "sql" / "ad4_variant_shadow_archive.sql").read_text()
-    assert "p_keep_days<36" in sql
+    assert spec["min_keep_days"] == 7 and spec["keep_days"] >= 7
+    sql = (ROOT / "sql" / "ad4_checkpoint_tables_keep_a_week.sql").read_text()
+    assert f"p_keep_days<{spec['min_keep_days']}" in sql
 
 
 def test_the_migration_is_the_sql_file():
