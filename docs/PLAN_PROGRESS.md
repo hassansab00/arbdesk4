@@ -71,6 +71,23 @@ what_is_p), `books`, `observations`, `forecasts` and `edges`
 archive day since 30 Nov either way. Nothing is switched on: retiring still
 needs `AD4_PRIVATE_RETIREMENT=on` (Hassan, 11 Dec 16:22Z: "Not yet").
 
+**The full prediction checkpoint rows can go to the archive (13 Dec).** New
+dataset `checkpoint_rows` exports `prediction_checkpoints` through
+`v_prunable_prediction_checkpoints` and prunes it with
+`prune_prediction_checkpoints`: target dates older than 40 days, floor 36
+because `forward_audit` reads 35. Which rows are offered depends only on the
+target date. A committed prune is held, and the dry run says why, while a
+doomed row is younger than the mirror (decided since yesterday), while any
+foreign key still points at the table (apply `20261213190000` first), while a
+doomed call is missing from `checkpoint_call_record` or differs from it, and
+while a doomed first call of its slot has no original-side record yet. The
+delete claims the append-only guard's archive exemption and checks its count.
+`v_wx_frozen_learning` and `v_city_predictor_pairs` shrink to 40 days with it;
+no code reads them. Bytes freed: not measured. Migration `20261213200000` is
+NOT applied live; it needs `20261213160000` and `20261213190000` first. With
+`AD4_PRIVATE_RETIREMENT=on`, merging this and applying the migration starts
+nightly removal of these rows once each is archived.
+
 **The outcome banking, the nightly learner and the outcome table's key read
 the call record (13 Dec).** Three of the whole-history dependants of
 `prediction_checkpoints` move onto `checkpoint_call_record`, which keeps every

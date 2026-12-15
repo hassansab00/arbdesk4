@@ -199,7 +199,10 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               "job_log": 16,
               # the variant shadow calls: forward_audit reads 35 days by
               # target_date; nothing in Postgres reads further (13 Dec)
-              "variant_shadow": 40}
+              "variant_shadow": 40,
+              # the full checkpoint rows: forward_audit reads 35 days by
+              # target_date; whole-history readers read the call record (13 Dec)
+              "checkpoint_rows": 40}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")

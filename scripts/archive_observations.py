@@ -170,6 +170,42 @@ TABLES = {
         "pk_is_exported_because": "decisions.prediction_id names a call by it, and the mirror's "
                                   "copy of variant_shadow_checkpoints carries it",
     },
+    # THE FULL CHECKPOINT ROWS (13 Dec; Hassan chose the Supabase free plan on
+    # 11 Dec). prediction_checkpoints was append-only and never pruned. Every
+    # whole-history reader now reads checkpoint_call_record, which keeps every
+    # call's keys, ladder and market for good; the widest remaining database
+    # reader is forward_audit, 35 days by target_date (predictive_validation
+    # 30). prune_prediction_checkpoints holds a committed prune while a doomed
+    # call is missing from the record, a foreign key still points here, or a
+    # first call has no original-side record yet; none of these changes which
+    # rows a cutoff offers, so the export and the prune count the same rows.
+    "checkpoint_rows": {
+        "table": "prediction_checkpoints",
+        "read_from": "v_prunable_prediction_checkpoints",
+        "pk": "checkpoint_id",
+        "cutoff_col": "target_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_prediction_checkpoints",
+        "tag": "checkpoint-rows-archive",
+        "columns": ["checkpoint_id", "city_key", "target_date", "checkpoint", "decided_at", "local_decision_time",
+                    "engine_version", "model_path", "probs", "top_band_id", "top_prob", "second_prob",
+                    "centre_c", "sigma_c", "running_max_c", "reading_at", "reading_source", "forecast_issued_at",
+                    "forecast_model", "market", "market_top_band_id", "inputs_ok", "block_reason", "priced_from",
+                    "raw_forecast_c", "station", "frozen_at", "input_as_of", "input_key", "input_sha256",
+                    "raw_probs", "baseline_probs", "baseline_model", "calibration", "predictive_context"],
+        # 40 wanted, 36 the floor: forward_audit reads target_date from 35
+        # days back; prune_prediction_checkpoints refuses under 36.
+        "keep_days": 40,
+        "min_keep_days": 36,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 105.5 MiB over about 19,802 rows on 13 Dec is the table
+        # with its indexes, not the row.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "fact_checkpoint_outcome, checkpoint_call_record and the "
+                                  "original-side records name a call by it, and the mirror's "
+                                  "copy of prediction_checkpoints carries it",
+    },
     "observations": {
         "table": "weather_observations",
         "pk": "obs_id",

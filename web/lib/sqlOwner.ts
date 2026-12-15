@@ -275,6 +275,7 @@ export const SQL_OWNER: Record<string, string> = {
   "v_prunable_edge_history": "ad4_80_prune_edge_history.sql",
   "v_prunable_ingest_log": "ad4_ingest_log_archive.sql",
   "v_prunable_model_skill": "ad4_model_skill_archive.sql",
+  "v_prunable_prediction_checkpoints": "ad4_checkpoint_archive.sql",
   "v_prunable_resolution_evidence": "ad4_74_prune_resolution_evidence.sql",
   "v_prunable_variant_shadow": "ad4_variant_shadow_archive.sql",
   "v_risk_budget_health": "ad4_84_risk_budget.sql",
