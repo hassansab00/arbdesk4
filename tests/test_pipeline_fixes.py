@@ -703,6 +703,9 @@ def test_the_export_pages_on_the_primary_key_not_on_valid_at():
         "the window is still bounded by the cutoff, just not ordered by it"
 
 
+EXTENSION_KEYS = {"cron.job_run_details": "runid"}
+
+
 def test_every_archived_table_pages_on_its_real_primary_key():
     """A spec naming a non-unique column would reintroduce the skipped-row bug
     for that table silently.
@@ -759,6 +762,12 @@ def test_every_archived_table_pages_on_its_real_primary_key():
             for col in spec["pk_joins"]:
                 assert f"f.{col}" in key_expr, f"{spec['read_from']} builds {spec['pk']} without {col}"
             assert spec["pk"] not in spec["columns"], "the joined key is not exported; its columns are"
+            continue
+        # AN EXTENSION'S OWN TABLE (16 Dec): pg_cron creates cron.job_run_details,
+        # whose primary key is runid; no file here creates it.
+        if table in EXTENSION_KEYS:
+            assert spec["pk"] == EXTENSION_KEYS[table]
+            assert spec["pk"] not in spec["columns"], "pg_cron's own counter is not exported"
             continue
         assert table in declared, \
             f"{table} is archived but sql/ad4_00_preflight.sql does not create it"
