@@ -71,6 +71,25 @@ what_is_p), `books`, `observations`, `forecasts` and `edges`
 archive day since 30 Nov either way. Nothing is switched on: retiring still
 needs `AD4_PRIVATE_RETIREMENT=on` (Hassan, 11 Dec 16:22Z: "Not yet").
 
+**The scheduler's run history goes through the archive (16 Dec).** Hassan,
+16 Dec: "fix and proceed" (to putting #584's database change up again; the
+next saving named with it was the scheduler's run history). pg_cron writes a
+row into `cron.job_run_details` for every run of every job and nothing removed
+one: 22.6 MiB in the 16 Dec 02:36 UTC storage receipt
+(`largest_outside_public`). No view, function, script or page reads it; past
+sessions read it by hand a few hours after a night's run. New dataset
+`scheduler_runs` exports it through `v_prunable_scheduler_runs` (each run with
+its job's name joined from `cron.job`; `runid` pages the export and is not
+exported) and prunes it with `prune_scheduler_runs`: runs that started more
+than 7 days ago, floor 7, exact count. The view runs with its owner's rights,
+since `service_role` has no grant on the cron schema, and only `service_role`
+may read it. No reclaim receipt: `request_reclaim` covers public tables, and
+routine autovacuum keeps pg_cron's table. Migration `20261216090000` (sql
+`ad4_scheduler_run_archive.sql`). NOT applied live; after merge and that apply,
+the next 02:36 UTC nightly exports, commits, then prunes. Space freed: not
+measured (row count and size per row not read here); the prune frees pages for
+reuse, and the file shrinks only on a rewrite.
+
 **The checkpoint tables keep a week; the older days are read from the
 private archive (15 Dec).** Hassan, 15 Dec: "Supabase keeps recent data only,
 full history in the private archive hassansab00/arbdesk4-archive-001, the

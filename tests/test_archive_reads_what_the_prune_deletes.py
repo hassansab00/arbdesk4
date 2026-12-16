@@ -100,6 +100,8 @@ EXPORT_SOURCE = {
     "job_log": "v_prunable_ingest_log",
     "variant_shadow": "v_prunable_variant_shadow",
     "checkpoint_rows": "v_prunable_prediction_checkpoints",
+    # pg_cron's run history with each job's name joined in (16 Dec)
+    "scheduler_runs": "v_prunable_scheduler_runs",
     "observations": "weather_observations",
     "forecasts":    "weather_forecasts",
     "trades":       "trades_observed",
@@ -184,6 +186,7 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_resolution_evidence": "ad4_74_prune_resolution_evidence.sql",
         "v_prunable_variant_shadow": "ad4_variant_shadow_archive.sql",
         "v_prunable_prediction_checkpoints": "ad4_checkpoint_archive.sql",
+        "v_prunable_scheduler_runs": "ad4_scheduler_run_archive.sql",
         "v_prunable_book_redundancy":     "ad4_79_prune_book_redundancy.sql",
         "v_prunable_edge_history":        "ad4_80_prune_edge_history.sql",
         "v_unarchived_ladders":           "../supabase/migrations/20261007190000_a_decided_bands_last_ladder_goes_to_the_repo.sql",

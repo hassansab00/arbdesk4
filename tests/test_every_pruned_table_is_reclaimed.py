@@ -6,10 +6,19 @@ import archive_observations as ao
 
 ROOT = Path(__file__).resolve().parents[1]
 SQL = (ROOT / "sql/ad4_66_reclaim_archived_tables.sql").read_text()
+# pg_cron's run history (16 Dec) is the one archived table outside public: an
+# extension's own table, kept by routine autovacuum, with no receipt asked for.
+PUBLIC = [s for s in ao.TABLES.values() if "." not in s["table"]]
+
+
+def test_the_one_table_outside_public_asks_for_no_receipt():
+    outside = [s for s in ao.TABLES.values() if "." in s["table"]]
+    assert [s["table"] for s in outside] == ["cron.job_run_details"]
+    assert all(s["reclaim"] is False and s["reclaim_note"] for s in outside)
 
 def test_every_archived_table_has_autovacuum_and_an_allowed_receipt():
     tune, receipt = SQL.split("create or replace function public.request_reclaim", 1)
-    for spec in ao.TABLES.values():
+    for spec in PUBLIC:
         assert "'"+spec["table"]+"'" in tune
         assert "'"+spec["table"]+"'" in receipt
     assert "autovacuum_enabled=true" in tune
@@ -27,7 +36,7 @@ def test_routine_maintenance_never_schedules_full_rewrites():
 
 def test_receipt_allowlist_has_no_unarchived_table():
     body = SQL.split("v_allowed constant text[] := array[",1)[1].split("];",1)[0]
-    assert set(re.findall(r"'([a-z_]+)'",body)) == {s["table"] for s in ao.TABLES.values()}
+    assert set(re.findall(r"'([a-z_]+)'",body)) == {s["table"] for s in PUBLIC}
 
 def test_only_service_role_can_request_maintenance():
     assert "revoke all on function public.request_reclaim(text) from public, anon, authenticated" in SQL

@@ -136,6 +136,35 @@ TABLES = {
                                   "ingest mark, page cache receipts), and the mirror's copy "
                                   "of ingest_log carries it",
     },
+    # THE SCHEDULER'S RUN HISTORY (16 Dec; Hassan chose the Supabase free
+    # plan on 11 Dec). pg_cron writes a row into cron.job_run_details for
+    # every run and never removes one: 22.6 MiB on 16 Dec. Nothing in the
+    # platform reads it (sessions read it by hand, hours after a night's run),
+    # so a run leaves a week after it started. start_time never changes once
+    # written and new runs start now, so what one cutoff offers is the same at
+    # the export and the prune (sql/ad4_scheduler_run_archive.sql).
+    "scheduler_runs": {
+        "table": "cron.job_run_details",
+        "read_from": "v_prunable_scheduler_runs",
+        "pk": "runid",
+        "cutoff_col": "start_time",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_scheduler_runs",
+        "tag": "scheduler-runs-archive",
+        # runid pages the export and is not exported: pg_cron's own counter.
+        "columns": ["jobid", "jobname", "status", "start_time", "end_time",
+                    "return_message", "command"],
+        "keep_days": 7,
+        "min_keep_days": 7,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 22.6 MiB on 16 Dec is the table with its indexes, and
+        # the row count is not known here.
+        "bytes_per_row": None,
+        # request_reclaim covers the public tables the archive prunes; this
+        # one is pg_cron's own, and routine autovacuum keeps it.
+        "reclaim": False,
+        "reclaim_note": "pg_cron's own table: routine autovacuum, no receipt",
+    },
     # THE ENGINE VARIANTS' SHADOW CALLS (13 Dec; Hassan chose the Supabase
     # free plan on 11 Dec). variant_shadow_checkpoints was append-only and
     # never pruned. forward_audit reads 35 days by target_date, the older
@@ -1836,7 +1865,7 @@ def prune_one(spec, name, args):
                 {"file": entry["file"], "rows": got, "prune": prune})
         return 1
 
-    reclaim = request_reclaim(spec["table"]) if spec.get("reclaim", True) else {"skipped": "nothing deleted"}
+    reclaim = request_reclaim(spec["table"]) if spec.get("reclaim", True) else {"skipped": spec.get("reclaim_note", "nothing deleted")}
     log_run(job, "ok", expected, {
         "file": entry["file"], "asset": entry["asset"], "rows": got,
         "also": entry.get("also"), "pruned": expected,

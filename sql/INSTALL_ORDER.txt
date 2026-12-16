@@ -230,3 +230,8 @@ ad4_checkpoint_archive.sql
 # re-states prune_variant_shadow and prune_prediction_checkpoints with only
 # the floor changed.
 ad4_checkpoint_tables_keep_a_week.sql
+
+# The scheduler's run history (cron.job_run_details) leaves through the
+# verified archive a week after each run started (16 Dec). Needs pg_cron for
+# the view; without it the prune refuses. Seeds its job_sla row (ad4_91).
+ad4_scheduler_run_archive.sql
