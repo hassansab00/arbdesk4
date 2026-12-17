@@ -33,6 +33,10 @@ class _DB:
     def module(self):
         m = types.ModuleType("common")
         def rest(path, params=None, **k):
+            if path == "s10_shadow_checkpoints":
+                # checkpoint_history's probe of the oldest date held: nothing
+                # pruned, the database still holds every day asked for
+                return [{"target_date": "2000-01-01"}]
             if path != "strategy_params":
                 return []
             p = dict(params or [])

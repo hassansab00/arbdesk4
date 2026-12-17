@@ -206,7 +206,12 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               "checkpoint_rows": 7,
               # the scheduler's run history: nothing in the platform reads it;
               # a week stays for checking a job by hand (16 Dec)
-              "scheduler_runs": 7}
+              "scheduler_runs": 7,
+              # S10's shadow calls: v_prediction_lineup reads 7 days by
+              # target_date; strategy_learn, the one whole-history reader,
+              # reads older days from the private mirror (checkpoint_history,
+              # 17 Dec)
+              "s10_shadow": 7}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")

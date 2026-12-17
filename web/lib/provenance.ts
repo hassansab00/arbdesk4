@@ -1937,6 +1937,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "paper_resolution_evidence",
     "resolution_verdicts"
   ],
+  "v_prunable_s10_shadow": [
+    "decisions"
+  ],
   "v_prunable_variant_shadow": [
     "decisions"
   ],

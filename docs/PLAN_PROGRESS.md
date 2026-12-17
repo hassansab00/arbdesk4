@@ -102,6 +102,34 @@ live. Nights until every first call in range is covered, time per part, and
 space freed: not measured. Nothing is deleted by this change; the prune still
 needs `AD4_PRIVATE_RETIREMENT` on.
 
+**S10's shadow calls keep a week; strategy_learn reads the older days from
+the private mirror (17 Dec).** Hassan, 17 Dec: "Move all five" (the
+whole-history tables, `s10_shadow_checkpoints` among them).
+`s10_shadow_checkpoints` was append-only and never pruned: 45.6 MiB in the
+17 Dec 02:36 UTC storage receipt (row count not read here). Its readers, from
+the code: `strategy_learn` reads every rd1 row before today (the market
+weight); `s10_shadow.record` reads back the tick's own rows;
+`engine_replay_live` yesterday's decisions' city-days; `v_prediction_contract`
+reaches the page only through `v_prediction_lineup`, from `current_date-7`;
+`v_decision_prediction` a live decision's call (decisions keep 3 days);
+`record_model_versions` 2 days. `strategy_learn` now reads through
+`scripts/checkpoint_history.py` (the database's rows plus the private
+mirror's copy of every older day), with S10's first date (27 Sep, the lowest
+`target_date` in the repository's mirror) as its lower bound and the rd1
+filter as a LIKE the reader now understands; `pipeline_daily` mounts every
+`s10_shadow_checkpoints` mirror file for it (`--with-checkpoints`,
+`WHOLE_HISTORY`). What it learns is unchanged; only where the old rows come
+from. New dataset `s10_shadow` exports every column through
+`v_prunable_s10_shadow` and prunes with `prune_s10_shadow`: keep 7, floor 7,
+exact count, refuses a row decided since yesterday's UTC midnight (not yet in
+the mirror) and holds a committed prune while a live decision names a doomed
+call, as `prune_variant_shadow`. The hand-run research exports
+(`tools/fec_s10_forward.py`, `tools/p11_intraday_ablation.py`) query the
+database by SQL and will see only its week; the mirror keeps every row.
+Migration `20261217110000` (sql `ad4_s10_shadow_archive.sql`). NOT applied
+live; after merge and that apply, the next 02:36 UTC nightly exports, commits,
+then prunes. Space freed: not measured.
+
 **The scheduler's run history goes through the archive (16 Dec).** Hassan,
 16 Dec: "fix and proceed" (to putting #584's database change up again; the
 next saving named with it was the scheduler's run history). pg_cron writes a

@@ -89,8 +89,10 @@ def research_paths(root, commit, first, last):
 
 def checkpoint_paths(root, commit, tables, first):
     """The private mirror's files of `tables` decided from `first` on: what
-    checkpoint_history reads for the days the database no longer holds."""
-    from checkpoint_history import SOURCES
+    checkpoint_history reads for the days the database no longer holds. A
+    table in checkpoint_history.WHOLE_HISTORY (its reader reads every day
+    there is) gets every file, whatever `first`."""
+    from checkpoint_history import SOURCES, WHOLE_HISTORY
     if not tables or len(set(tables)) != len(tables) or any(t not in SOURCES for t in tables):
         raise ValueError('Select distinct checkpoint tables')
     reader.verify_file(root / METADATA[2], root=root, commit=commit)
@@ -98,7 +100,7 @@ def checkpoint_paths(root, commit, tables, first):
     selected = []
     for table in tables:
         for item in state[table]['files']:
-            if unix(item['to']) <= first:
+            if table not in WHOLE_HISTORY and unix(item['to']) <= first:
                 continue
             name = item['file']
             if not re.fullmatch(r'[A-Za-z0-9_.-]+\.csv\.gz', name):

@@ -67,6 +67,16 @@ import market_anchor
 JOB = "P5.8_strategy_learn"
 # PostgREST filter: the S10 rows of remaining_day.VERSION_PREFIX (rd1) only
 S10_INCUMBENT = "like.rd1:*"
+# The first target_date s10_shadow_checkpoints holds: the lowest of the
+# 22,463 rows in the repository's mirror (data/mirror/s10_shadow_checkpoints,
+# decided through 19 Nov 00:00 UTC; read 17 Dec). The table was created on
+# 27 Sep (20260927090000), and every row written since 17 Oct needs the
+# engine's own call for that city, date and checkpoint made at most 6 hours
+# before it (freeze_before_outcome, 20261017170738 as restated through
+# 20261111152417), so no later row is dated earlier. The read below is every
+# row from this date: the same rows as no lower bound at all, and it lets
+# checkpoint_history tell a database that was never pruned from one that was.
+S10_FIRST_DATE = "2026-09-27"
 
 NOT_FITTED = {
     "p_fill_touch_1h": "needs maker orders and fills; the maker path is P5.12",
@@ -206,6 +216,7 @@ def main(argv=None, today=None):
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
     from common import rest, rest_all, upsert, log_run
+    import checkpoint_history
 
     as_of = dt.date.fromisoformat(args.as_of) if args.as_of else (
         today or dt.datetime.now(dt.timezone.utc).date())
@@ -224,10 +235,14 @@ def main(argv=None, today=None):
     # Only the incumbent's rows (rd1): they are the ladders the engine's S10
     # decisions read. A challenger in forward shadow (rd3, 30 Sep) writes to
     # the same table under its own version and must not move S10's weight.
-    s10_rows = rest_all("s10_shadow_checkpoints",
-                        {"select": "city_key,target_date,checkpoint,probs", "target_date": f"lt.{as_of}",
-                         "model_version": S10_INCUMBENT},
-                        order="checkpoint_id.asc")
+    # Every row before today: the database keeps 7 days of target dates (17
+    # Dec), and the older days come from the private mirror, the same rows the
+    # database returned before it was pruned (scripts/checkpoint_history.py).
+    s10_rows = checkpoint_history.read(
+        "s10_shadow_checkpoints",
+        [("select", "city_key,target_date,checkpoint,probs"), ("target_date", f"gte.{S10_FIRST_DATE}"),
+         ("target_date", f"lt.{as_of}"), ("model_version", S10_INCUMBENT)],
+        rest_fn=rest, rest_all_fn=rest_all, order="checkpoint_id.asc")
     prev_w = previous_belief(rest, "market_weight", as_of)
     m_rows = market_rows(checkpoints, outcomes, s10_rows)
     w_row, w_table = market_weight_row(m_rows, as_of, prev_w)
