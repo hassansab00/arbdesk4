@@ -3,12 +3,14 @@
 prediction_checkpoints and variant_shadow_checkpoints keep 7 days of target
 dates live (archive_observations: checkpoint_rows, variant_shadow; 15 Dec,
 Hassan: "Supabase keeps recent data only, full history in the private
-archive, the platform reads history from the archive"). Two jobs read further
-back: tools/wxpredict/forward_audit.py (35 days of both tables) and
-scripts/predictive_validation.py (30 days of prediction_checkpoints). read()
-answers their read as if nothing had been pruned: the database's rows, plus
-the private archive's copy of every row whose date the database no longer
-holds.
+archive, the platform reads history from the archive"), and
+s10_shadow_checkpoints too from 17 Dec (s10_shadow). Three jobs read further
+back: tools/wxpredict/forward_audit.py (35 days of the first two tables),
+scripts/predictive_validation.py (30 days of prediction_checkpoints) and
+scripts/strategy_learn.py (every rd1 row of s10_shadow_checkpoints, from the
+first S10 date). read() answers their read as if nothing had been pruned: the
+database's rows, plus the private archive's copy of every row whose date the
+database no longer holds.
 
 WHERE THE OLDER ROWS COME FROM: data/mirror/<table> in the private archive
 (hassansab00/Arbdesk4-archive-001), not data/archive/<dataset>. The mirror
@@ -18,7 +20,9 @@ yesterday (UTC), so a row leaves the database only after the mirror has it.
 The data/archive files hold the same rows by target_date, but every workflow
 job reaches forward_audit through private_capture_prepare -> private_training,
 so naming data/archive here would make scripts/private_retirement.py require
-all of them to mount these datasets before either could retire.
+all of them to mount these datasets before either could retire. The
+s10_shadow_checkpoints mirror copies every row by decided_at the same way
+(scripts/mirror_to_repo.py), and prune_s10_shadow refuses the same young rows.
 
 THE BOUNDARY. A prune deletes every row dated before its cutoff, never part of
 a date (prune_prediction_checkpoints, prune_variant_shadow). So with m the
@@ -39,7 +43,9 @@ mirror refuses the read.
 WHICH FILES. The mirror's files are by decided_at. Over every mirrored row on
 15 Dec (20,390 checkpoint rows and 54,680 variant rows, through 15 Dec 00:00
 UTC), a call was decided between 0.81 days before and 1.03 days after its
-target date's UTC midnight. Files from MARGIN_DAYS before the first date to
+target date's UTC midnight; over the 22,463 s10_shadow_checkpoints rows in the
+public repository's mirror (decided through 19 Nov 00:00 UTC; read 17 Dec),
+between 0.14 days before and 1.03 days after. Files from MARGIN_DAYS before the first date to
 MARGIN_DAYS after m are read, and a mirrored row decided more than
 TRIPWIRE_DAYS from its date refuses the read: the margin would no longer be
 known to hold.
@@ -70,19 +76,25 @@ MANIFEST = "data/mirror/manifest.json"
 SOURCES = {
     "prediction_checkpoints": "checkpoint_id",
     "variant_shadow_checkpoints": "shadow_id",
+    "s10_shadow_checkpoints": "checkpoint_id",
 }
 MARGIN_DAYS = 3
 TRIPWIRE_DAYS = 2
 # How far back a mounted mirror reaches (private_capture_prepare
 # --with-checkpoints): forward_audit's 35 days plus the margin, and a day over.
 MIRROR_DAYS = 40
+# Tables whose reader reads every day there is (strategy_learn: every rd1 row
+# of s10_shadow_checkpoints), so the mount holds every mirror file of them.
+WHOLE_HISTORY = {"s10_shadow_checkpoints"}
 
 BOOLEANS = {"inputs_ok", "served_calibrated"}
-JSONB = {"probs", "market", "raw_probs", "baseline_probs", "calibration", "predictive_context"}
+JSONB = {"probs", "market", "raw_probs", "baseline_probs", "calibration", "predictive_context",
+         "inputs"}
 NUMBERS = {"top_prob", "second_prob", "centre_c", "sigma_c", "running_max_c", "raw_forecast_c",
            "day_ahead_centre_c", "day_ahead_sigma_c", "day_ahead_lead_days", "floor_c", "q_down",
            "q_up", "served_centre_c", "served_sigma_c", "corrected_centre_c", "corrected_width_c",
-           "corrected_lead_days", "corrected_n_sources"}
+           "corrected_lead_days", "corrected_n_sources",
+           "model_hour", "median_c", "q10_c", "q90_c"}
 DATE_OPS = ("eq", "gt", "gte", "lt", "lte")
 FILE = re.compile(r"[A-Za-z0-9_.-]+\.csv\.gz")
 
@@ -98,9 +110,10 @@ class HistoryUnavailable(RuntimeError):
 def parse(params):
     """(select, [(col, op, value)]) from a PostgREST parameter list.
 
-    Only what the readers use: target_date compared to a date, and equality
-    or membership on a text column. Anything else refuses, so a reader that
-    grows a new filter is not answered with rows the filter would drop.
+    Only what the readers use: target_date compared to a date, and equality,
+    membership or a LIKE pattern (strategy_learn's model_version=like.rd1:*)
+    on a text column. Anything else refuses, so a reader that grows a new
+    filter is not answered with rows the filter would drop.
     """
     select, filters = None, []
     for key, value in (params.items() if isinstance(params, dict) else params):
@@ -117,11 +130,23 @@ def parse(params):
             filters.append((key, "eq", arg))
         elif key not in BOOLEANS | JSONB | NUMBERS | {"target_date"} and op == "in":
             filters.append((key, "in", [x.strip().strip('"') for x in arg.strip("()").split(",")]))
+        elif key not in BOOLEANS | JSONB | NUMBERS | {"target_date"} and op == "like":
+            filters.append((key, "like", like(arg)))
         else:
             raise ValueError(f"checkpoint_history: filter {key}={value} is not supported")
     if not select or "*" in select:
         raise ValueError("checkpoint_history: name the columns to select")
     return select, filters
+
+
+def like(pattern):
+    """A PostgREST LIKE pattern as a compiled regex over the whole value:
+    `*` and `%` match any run of characters, `_` any one; the rest literally,
+    case-sensitive, as Postgres LIKE."""
+    out = []
+    for ch in pattern:
+        out.append(".*" if ch in "*%" else "." if ch == "_" else re.escape(ch))
+    return re.compile("".join(out), re.S)
 
 
 def first_date(filters):
@@ -146,6 +171,8 @@ def matches(row, filters):
             return False
         if op == "in":
             ok = value in want
+        elif op == "like":
+            ok = want.fullmatch(value) is not None
         elif op == "eq":
             ok = value == want
         elif op == "gt":

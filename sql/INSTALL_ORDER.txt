@@ -235,3 +235,10 @@ ad4_checkpoint_tables_keep_a_week.sql
 # verified archive a week after each run started (16 Dec). Needs pg_cron for
 # the view; without it the prune refuses. Seeds its job_sla row (ad4_91).
 ad4_scheduler_run_archive.sql
+
+# S10's shadow calls keep a week; strategy_learn reads the older days from the
+# private mirror (scripts/checkpoint_history.py) (17 Dec). After
+# ad4_70_archive_exemption.sql and ad4_checkpoint_archive.sql: it re-states
+# request_reclaim with s10_shadow_checkpoints allowed, and seeds its job_sla
+# row (ad4_91).
+ad4_s10_shadow_archive.sql

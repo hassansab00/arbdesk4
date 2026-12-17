@@ -36,7 +36,8 @@ def test_routine_maintenance_never_schedules_full_rewrites():
 
 def test_receipt_allowlist_has_no_unarchived_table():
     body = SQL.split("v_allowed constant text[] := array[",1)[1].split("];",1)[0]
-    assert set(re.findall(r"'([a-z_]+)'",body)) == {s["table"] for s in PUBLIC}
+    # digits too: s10_shadow_checkpoints (17 Dec)
+    assert set(re.findall(r"'([a-z0-9_]+)'",body)) == {s["table"] for s in PUBLIC}
 
 def test_only_service_role_can_request_maintenance():
     assert "revoke all on function public.request_reclaim(text) from public, anon, authenticated" in SQL

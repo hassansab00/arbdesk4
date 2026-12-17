@@ -7,6 +7,7 @@ twice, the same order and the same values.
 """
 import csv
 import datetime as dt
+import fnmatch
 import gzip
 import hashlib
 import io
@@ -64,7 +65,8 @@ class FakeDb:
             op, _, arg = v.partition(".")
             x = row[k]
             if not {"eq": x == arg, "gte": x >= arg, "gt": x > arg, "lt": x < arg, "lte": x <= arg,
-                    "in": x in arg.strip("()").split(",")}[op]:
+                    "in": x in arg.strip("()").split(","),
+                    "like": fnmatch.fnmatchcase(str(x), arg.replace("%", "*"))}[op]:
                 return False
         return True
 
@@ -363,3 +365,125 @@ def test_only_the_floor_changed():
         assert (body(old).replace("p_keep_days<36", "p_keep_days<7")
                 .replace("at least 36: forward_audit reads 35 days", "at least 7: v_prediction_lineup reads 7 days")
                 == body(week)), fn
+
+
+# --------------------------------------------------------------------------
+# s10_shadow_checkpoints (17 Dec): strategy_learn reads every rd1 row
+# --------------------------------------------------------------------------
+
+def _s10_rows():
+    """S10 calls beside ALL's: rd1 and the rd3 challenger, with the columns
+    the mirror carries (an integer hour, nullable quantiles, an inputs object)."""
+    out = []
+    for i, r in enumerate(ALL):
+        out.append({"checkpoint_id": r["checkpoint_id"], "city_key": r["city_key"],
+                    "target_date": r["target_date"], "checkpoint": r["checkpoint"],
+                    "decided_at": r["decided_at"], "local_decision_time": r["decided_at"][:19],
+                    "model_hour": 9 + i % 9,
+                    "model_version": "rd1:2026-09-25:f5372ebb05" if i % 3 else "rd3:2026-09-25:555719d4a1",
+                    "contract": "s10-contract-v1", "probs": r["probs"], "top_band_id": r["top_band_id"],
+                    "top_prob": r["top_prob"], "median_c": None if i % 4 == 0 else 20.5 + i % 7,
+                    "q10_c": 18.25, "q90_c": 23.75, "running_max_c": 17.0 + i % 5,
+                    "inputs": None if i % 5 == 0 else {"hour": 9 + i % 9, "src": "rd"},
+                    "frozen_at": None})
+    return out
+
+
+S10 = _s10_rows()
+
+
+def _learn_params(as_of):
+    """scripts/strategy_learn.py's read, as it sends it."""
+    import strategy_learn as sl
+    return [("select", "city_key,target_date,checkpoint,probs"), ("target_date", f"gte.{sl.S10_FIRST_DATE}"),
+            ("target_date", f"lt.{as_of}"), ("model_version", sl.S10_INCUMBENT)]
+
+
+@pytest.mark.parametrize("keep_days", [40, 30, 8, 7])
+def test_strategy_learns_s10_read_is_the_same_after_the_prune(tmp_path, keep_days):
+    """Every rd1 row before as_of, none of rd3's: the database alone before the
+    prune, the database plus the mirror after it."""
+    import strategy_learn as sl
+    rows = S10
+    params = _learn_params(NOW.date().isoformat())
+    db = FakeDb(rows)
+    before = db.rest_all("s10_shadow_checkpoints", params + [("select", params[0][1] + ",checkpoint_id")],
+                         order="checkpoint_id.asc")
+    before = [{k: v for k, v in r.items() if k != "checkpoint_id"} for r in before]
+    assert before and len(before) < len(rows)              # rd3's rows are left out
+    _mirror(tmp_path, rows, table="s10_shadow_checkpoints")
+    db.prune(keep_days)
+    got = h.read("s10_shadow_checkpoints", params, rest_fn=db.rest, rest_all_fn=db.rest_all,
+                 order="checkpoint_id.asc", now=NOW, root=tmp_path, commit="c", verify=_no_verify)
+    assert got == before
+    assert sl.S10_INCUMBENT == "like.rd1:*"
+
+
+def test_every_s10_column_comes_back_as_rest_returned_it(tmp_path):
+    db = FakeDb(S10)
+    cols = list(S10[0])
+    params = [("select", ",".join(cols)), ("target_date", "gte." + S10[0]["target_date"])]
+    before = db.rest_all("s10_shadow_checkpoints", params, order="checkpoint_id.asc")
+    _mirror(tmp_path, S10, table="s10_shadow_checkpoints")
+    db.prune(7)
+    got = h.read("s10_shadow_checkpoints", params, rest_fn=db.rest, rest_all_fn=db.rest_all,
+                 order="checkpoint_id.asc", now=NOW, root=tmp_path, commit="c", verify=_no_verify)
+    assert got == before
+    assert any(isinstance(r["model_hour"], int) for r in got) and any(r["median_c"] is None for r in got)
+    assert any(isinstance(r["inputs"], dict) for r in got)
+
+
+def test_like_is_postgres_like():
+    assert h.like("rd1:*").fullmatch("rd1:2026-09-25:f5372ebb05")
+    assert not h.like("rd1:*").fullmatch("rd3:2026-09-25:555719d4a1")
+    assert not h.like("rd1:*").fullmatch("xrd1:a")
+    assert h.like("rd_:%").fullmatch("rd3:x") and not h.like("rd_:%").fullmatch("rd33:x")
+    assert not h.like("a.b").fullmatch("axb")                     # a dot is literal
+    assert not h.like("RD1:*").fullmatch("rd1:x")                 # case-sensitive, as LIKE
+    assert h.parse([("select", "probs"), ("target_date", "gte.2026-10-01"),
+                    ("model_version", "like.rd1:*")])[1][1][:2] == ("model_version", "like")
+    with pytest.raises(ValueError):
+        h.parse([("select", "probs"), ("target_date", "gte.2026-10-01"), ("top_prob", "like.0*")])
+
+
+def test_strategy_learn_reads_s10_through_it_from_the_first_s10_date():
+    """The lower bound is S10's first date: no row in the repository's mirror is
+    dated before it, so the read is every row before as_of."""
+    import strategy_learn as sl
+    src = (ROOT / "scripts" / "strategy_learn.py").read_text()
+    assert 'checkpoint_history.read(\n        "s10_shadow_checkpoints"' in src
+    assert 'rest_all("s10_shadow_checkpoints"' not in src
+    folder = ROOT / "data" / "mirror" / "s10_shadow_checkpoints"
+    start = sorted(folder.glob("s10_shadow_checkpoints-start-to-*.csv.gz"))
+    assert start, "the mirror's first file of s10_shadow_checkpoints"
+    with gzip.open(start[0], "rt", newline="") as fh:
+        first = min(r["target_date"] for r in csv.DictReader(fh))
+    assert first == sl.S10_FIRST_DATE
+
+
+def test_the_daily_job_mounts_every_s10_mirror_file(tmp_path, monkeypatch):
+    import private_capture_prepare as prep
+    assert "s10_shadow_checkpoints" in h.WHOLE_HISTORY and "s10_shadow_checkpoints" in h.SOURCES
+    files = _mirror(tmp_path, S10, table="s10_shadow_checkpoints")
+    _mirror(tmp_path, ALL)
+    monkeypatch.setattr(prep.reader, "verify_file", lambda *a, **k: None)
+    first = (NOW - dt.timedelta(days=h.MIRROR_DAYS)).timestamp()
+    paths = prep.checkpoint_paths(tmp_path, "c", ["s10_shadow_checkpoints", "prediction_checkpoints"], first)
+    s10 = [p for p in paths if p.startswith("data/mirror/s10_shadow_checkpoints/")]
+    assert s10 == ["data/mirror/s10_shadow_checkpoints/" + f["file"] for f in files]
+    # the recent tables keep their 40 days
+    assert min(p for p in paths if "/prediction_checkpoints/" in p).endswith("2026-11-06-to-2026-11-07.csv.gz")
+    daily = (ROOT / ".github" / "workflows" / "pipeline_daily.yml").read_text()
+    step = daily[daily.index("- name: Prepare verified private station-learning inputs"):]
+    step = step[:step.index("- name:", 10)]
+    assert "--with-checkpoints s10_shadow_checkpoints" in step and "--github-env" in step
+    assert daily.index("Prepare verified private station-learning inputs") < daily.index("scripts/strategy_learn.py")
+
+
+def test_the_s10_dataset_stays_retirable():
+    """strategy_learn reads data/mirror, not data/archive/s10_shadow, so no job
+    has to mount the archive dataset before it may retire."""
+    import private_retirement as p
+    text = (ROOT / "scripts" / "checkpoint_history.py").read_text()
+    assert "data/archive/s10_shadow" not in text
+    assert p.retirable(["s10_shadow"]) == {"s10_shadow": None}

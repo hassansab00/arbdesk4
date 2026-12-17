@@ -242,6 +242,44 @@ TABLES = {
                                   "original-side records name a call by it, and the mirror's "
                                   "copy of prediction_checkpoints carries it",
     },
+    # S10'S SHADOW CALLS (17 Dec; Hassan, 15 Dec: "Supabase keeps recent data
+    # only, full history in the private archive"; 17 Dec: "Move all five").
+    # s10_shadow_checkpoints was append-only and never pruned: 45.6 MiB in the
+    # 17 Dec storage receipt. Its one whole-history reader, strategy_learn
+    # (every rd1 row before today), reads the days before the database's from
+    # the private mirror (scripts/checkpoint_history.py); the widest database
+    # reader left is v_prediction_lineup, from current_date-7; the tick's
+    # read-back, the replay (yesterday), v_decision_prediction (a live
+    # decision's call; decisions keep 3 days) and record_model_versions (2
+    # days) read less. prune_s10_shadow holds a committed prune while a live
+    # decision names a doomed call; that never changes which rows a cutoff
+    # offers. target_date never changes, so what one cutoff offers is the same
+    # at the export and the prune (sql/ad4_s10_shadow_archive.sql).
+    "s10_shadow": {
+        "table": "s10_shadow_checkpoints",
+        "read_from": "v_prunable_s10_shadow",
+        "pk": "checkpoint_id",
+        "cutoff_col": "target_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_s10_shadow",
+        "tag": "s10-shadow-archive",
+        "columns": ["checkpoint_id", "city_key", "target_date", "checkpoint", "decided_at",
+                    "local_decision_time", "model_hour", "model_version", "contract", "probs",
+                    "top_band_id", "top_prob", "median_c", "q10_c", "q90_c", "running_max_c",
+                    "inputs", "frozen_at"],
+        # 7, wanted and floor: v_prediction_lineup reads target_date from
+        # current_date-7 and the prune keeps every date from current_date-7;
+        # prune_s10_shadow refuses under 7 (20261217110000).
+        "keep_days": 7,
+        "min_keep_days": 7,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 45.6 MiB on 17 Dec is the table with its indexes, and
+        # the row count is not read here.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "decisions.prediction_id names an S10 call by it, and the "
+                                  "mirror's copy of s10_shadow_checkpoints carries it",
+    },
     "observations": {
         "table": "weather_observations",
         "pk": "obs_id",
