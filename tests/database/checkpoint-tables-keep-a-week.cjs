@@ -113,5 +113,60 @@ assert.equal(read('supabase/migrations/20261215120000_checkpoint_tables_keep_a_w
     await assert.rejects(db.query('select prune_prediction_checkpoints(7,true)'));
     await db.exec('reset role');
   }
+
+  // 17 Dec: a first call frozen into a registered source part
+  // (sql/ad4_original_side_source_parts.sql) no longer holds the prune; an
+  // uncovered one still does, and without the registry the guard is the old one.
+  const fnBody = (text, fn) => { const b = text.slice(text.indexOf(`create or replace function public.${fn}(`)); return b.slice(0, b.indexOf('end $fn$;')); };
+  const ADDED = `
+      || case when to_regclass('arbdesk_private.private_original_side_source_calls') is null then ''
+         else $q$
+        and not exists(select 1 from arbdesk_private.private_original_side_source_calls s where s.call_id=p.checkpoint_id)$q$ end`;
+  const PARTS = read('sql/ad4_original_side_source_parts.sql');
+  assert.ok(fnBody(PARTS, 'prune_prediction_checkpoints').includes(ADDED));
+  assert.equal(fnBody(PARTS, 'prune_prediction_checkpoints').replace(ADDED, ''), fnBody(WEEK, 'prune_prediction_checkpoints'),
+    'every other guard and the refusal text are those of 20261215120000');
+  const slot = async (city, ageDays, version, hour) => (await db.query(
+    `insert into prediction_checkpoints(city_key,target_date,checkpoint,decided_at,local_decision_time,engine_version,
+       model_path,probs,top_band_id,top_prob,market)
+     values($1,current_date-$2::int,'d1_eve',(current_date-$2::int)::timestamptz-interval '1 day'+$4::int*interval '1 hour',now()::timestamp,
+       $3,'m','{"b1":0.6,"b2":0.4}','b1',0.6,'{}') returning checkpoint_id`, [city, ageDays, version, hour])).rows[0].checkpoint_id;
+  const first = await slot('paris', 20, 'v1', 18), later = await slot('paris', 20, 'v2', 19), other = await slot('lima', 19, 'v1', 18);
+  const held = async () => {
+    const dry = await pc('7,true');
+    const run = await pc(`7,false,null,${dry.would_delete}`);
+    return { dry, run };
+  };
+  let r = await held();   // the 15 Dec function: two unregistered first calls (paris, lima)
+  assert.equal(r.dry.unregistered_first_calls, 2); assert.equal(r.run.ok, false);
+  assert.match(r.run.error, /first calls in this range have no original-side record yet/);
+  await db.exec(PARTS); await db.exec(PARTS);
+  r = await held();
+  assert.equal(r.dry.unregistered_first_calls, 2, 'a later call of a slot never counted; nothing is covered yet');
+  assert.equal(r.run.ok, false); assert.equal(r.run.unregistered_first_calls, 2);
+  await db.exec(`insert into arbdesk_private.private_original_side_source_parts(part_sha256,period,part_number,file,bytes,call_count,tables)
+    values(repeat('a',64),'2026-W01',1,'data/original_sides/sources/'||repeat('a',64)||'.json.gz',10,1,'{}')`);
+  await db.query(`insert into arbdesk_private.private_original_side_source_calls(call_id,part_sha256,readable,error) values($1,repeat('a',64),true,null)`, [first]);
+  r = await held();
+  assert.equal(r.dry.unregistered_first_calls, 1, 'paris is covered by its source part');
+  assert.equal(r.run.ok, false, 'lima, uncovered, still holds the prune');
+  await db.exec('alter table arbdesk_private.private_original_side_source_calls rename to private_original_side_source_calls_away');
+  r = await held();
+  assert.equal(r.dry.unregistered_first_calls, 2, 'without the registry the guard is the old one');
+  assert.equal(r.run.ok, false);
+  await db.exec('alter table arbdesk_private.private_original_side_source_calls_away rename to private_original_side_source_calls');
+  await db.query(`insert into arbdesk_private.private_original_side_source_calls(call_id,part_sha256,readable,error)
+    values($1,repeat('a',64),false,'original_band_unavailable')`, [other]);
+  r = await held();
+  assert.equal(r.dry.unregistered_first_calls, 0); assert.equal(r.dry.would_delete, 3);
+  assert.equal(r.run.ok, true); assert.equal(r.run.deleted, 3, 'both slots go, the later paris call with its first');
+  const gone = (await db.query('select checkpoint_id id from prediction_checkpoints')).rows.map(x => x.id);
+  for (const id of [first, later, other]) assert.ok(!gone.includes(id));
+  assert.equal((await one('select count(*)::int n from arbdesk_private.private_original_side_source_calls')).n, 2, 'the registry keeps both calls');
+  for (const role of ['anon', 'authenticated']) {
+    await db.exec(`set role ${role}`);
+    await assert.rejects(db.query('select prune_prediction_checkpoints(7,true)'));
+    await db.exec('reset role');
+  }
   console.log('checkpoint-tables-keep-a-week: ok');
 })().catch(e => { console.error(e); process.exit(1); });
