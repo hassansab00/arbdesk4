@@ -108,3 +108,19 @@ membership only when a committed part whose registration matches holds the
 same bytes, restores the rolling bundle together with every listed part, and
 publishes the ledger pages from both. A rolling row and a part row with the same
 key must be identical, or the restore refuses. No live row is removed.
+
+## Source parts (17 Dec)
+
+First calls that predate the original-side record are never registered, so
+the checkpoint prune's guard would hold them for good. `freeze_sources()`
+writes them, one ISO week at a time, to
+`data/original_sides/sources/<sha256>.json.gz` in the private archive and
+lists them under `source_parts` in the manifest's `original_side_evidence`
+state. A part holds `kind: original_side_sources`, the week, its calls, the
+exact `original_side_calls` row the projection would write for each
+(`registered_at` null), the calls the projection refuses with their error, and
+the same per-table digest as a sealed part. It is pushed and read back before
+`register_original_side_source_v1` records it, and the prune passes a call
+only once it is registered (migration `20261217100000`). The reader loads a
+source part only for one call or exact rows; a row from the rolling bundle or
+a sealed part wins, and a call in both a sealed and a source part is refused.

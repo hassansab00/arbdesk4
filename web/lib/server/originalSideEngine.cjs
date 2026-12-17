@@ -20,6 +20,10 @@ async function openEngine(Factory){
   // or mutates the production schema, ledger or financial records.
   await db.exec(`do $$ declare r record;begin for r in select conrelid::regclass rel,conname from pg_constraint where contype='f' and connamespace='arbdesk_private'::regnamespace loop execute format('alter table %s drop constraint %I',r.rel,r.conname);end loop;end $$;
    create schema auth;create table auth.users(id uuid primary key);`);
+  // A source part's row is the projection's own shape for a call that was
+  // never registered (20261217100000): its registered_at is null, which only
+  // this local reader accepts.
+  await db.exec('alter table arbdesk_private.original_side_calls alter column registered_at drop not null;');
   for(const [table,ddl]of Object.entries(SCHEMAS))await db.exec(`create table public.${table}(${ddl});`);
   await db.exec(`create index on public.paper_orders(plan_id,account_id);create index on public.paper_trades(order_id);create index on public.day_max_prediction_entries(checkpoint_id);
    create index on public.paper_position_settlements(account_id,band_id,side);create index on public.v_venue_market_resolution(market_id);create index on public.bands(band_id);`);
@@ -106,9 +110,35 @@ function sealedPart(part){
  const summary={period:part.period,part:part.part,calls:[...part.calls],rows,digests};
  documents.set(part,{index,packets:part.rows,summary});return summary;
 }
+/** Verify one decoded source part (20261217100000_original_side_source_parts.sql):
+ * the unregistered first calls the checkpoint prune took, each either one
+ * frozen original_side_calls row in the part's ISO week, never registered, or
+ * an unreadable call with its error. Returns what the manifest entry states. */
+function sourcePart(part){
+ if(documents.has(part))return documents.get(part).summary;
+ const range=periodRange(part?.period),unreadable=part?.unreadable;
+ if(part?.schema!==1||part.kind!=='original_side_sources'||!range||!Number.isSafeInteger(part.part)||part.part<1||!Array.isArray(part.calls)||part.calls.length<1||part.calls.length>500
+  ||!part.calls.every(c=>typeof c==='string'&&UUID.test(c))||new Set(part.calls).size!==part.calls.length
+  ||!part.rows||Object.keys(part.rows).join()!=='original_side_calls'||!part.manifest||Object.keys(part.manifest).join()!=='original_side_calls'
+  ||!Array.isArray(unreadable)||!unreadable.every(u=>u&&Object.keys(u).sort().join()==='call_id,error'&&UUID.test(u.call_id)&&typeof u.error==='string'&&u.error))throw Error('Source part contract differs.');
+ const packet=part.rows.original_side_calls,claimed=part.manifest.original_side_calls;
+ if(!Array.isArray(packet)||packet.length>500||!packet.every(x=>typeof x==='string'))throw Error('Bounded source part rows required.');
+ const actual=sealDigest('original_side_calls',packet);
+ if(!claimed||Object.keys(claimed).some(k=>!['pk','ids','rows','digest'].includes(k))||('pk' in claimed&&claimed.pk!=='call_id')
+  ||claimed.rows!==actual.rows||claimed.digest!==actual.digest||!isDeepStrictEqual(claimed.ids,actual.ids))throw Error('Source part digest differs.');
+ const rows=packet.map(raw=>JSON.parse(raw)),readable=rows.map(r=>r.call_id),bad=unreadable.map(u=>u.call_id);
+ if(readable.length+bad.length!==part.calls.length||new Set([...readable,...bad]).size!==part.calls.length||![...readable,...bad].every(c=>part.calls.includes(c))
+  ||readable.some(c=>bad.includes(c)))throw Error('Source part calls differ from its rows.');
+ if(rows.some(r=>r.registered_at!==null||!(r.target_date>=range.from&&r.target_date<=range.to)))throw Error('Source part calls differ from its period.');
+ indexBuilds++;
+ const summary={period:part.period,part:part.part,calls:[...part.calls],rows:{original_side_calls:actual.rows},digests:{original_side_calls:actual.digest}};
+ documents.set(part,{index:{original_side_calls:packet.map(raw=>record('original_side_calls',raw))},packets:part.rows,summary});return summary;
+}
 /** The rolling bundle plus sealed parts, as one document. A key held by two
  * documents must carry identical row text, in every table; otherwise nothing
- * is read. Without parts this is the rolling bundle alone, unchanged. */
+ * is read. Without parts this is the rolling bundle alone, unchanged. Source
+ * parts add a call's frozen row only where neither the rolling bundle nor a
+ * sealed part holds that call: a registered row wins. */
 const KEYS={...SEALED,original_side_owners:'owner_id',original_side_rule_receipts:'rules_sha256',original_side_ladder_receipts:'ladder_sha256',
  original_side_policies:'policy_id',original_side_policy_events:'event_id',original_side_accounts:'account_id',original_side_allocation_plans:'plan_id',original_side_allocations:'allocation_id'};
 function keyed(entry){
@@ -127,10 +157,13 @@ function keyed(entry){
  * no parts drops it, and the reader drops every merge whenever its cache evicts. */
 let merges=new WeakMap(),mergesBuilt=0;
 function releaseMerges(){merges=new WeakMap();}
-function combine(data,parts){
- const base=indexDocument(data);if(!parts||!parts.length){merges.delete(data);return base;}
- const prior=merges.get(data);if(prior&&prior.parts.length===parts.length&&prior.parts.every((p,i)=>p===parts[i]))return prior.value;
+function combine(data,parts,sources=[]){
+ parts=parts||[];sources=sources||[];
+ const base=indexDocument(data);if(!parts.length&&!sources.length){merges.delete(data);return base;}
+ const same=(a,b)=>a.length===b.length&&a.every((p,i)=>p===b[i]);
+ const prior=merges.get(data);if(prior&&same(prior.parts,parts)&&same(prior.sources,sources))return prior.value;
  for(const part of parts)sealedPart(part);
+ for(const part of sources)sourcePart(part);
  const entries=[base,...parts.map(p=>documents.get(p))],packets={},index={};
  for(const table of new Set(entries.flatMap(e=>Object.keys(e.packets)))){
   const rows=new Map();
@@ -141,11 +174,17 @@ function combine(data,parts){
   const rows=new Map();for(const e of entries)for(const r of e.index[table])if(!rows.has(r.id))rows.set(r.id,r);
   index[table]=[...rows.values()];
  }
+ const held=new Set(index.original_side_calls.map(r=>r.id)),frozen=new Map();
+ for(const part of sources)for(const r of documents.get(part).index.original_side_calls){
+  if(held.has(r.id))continue;
+  const seen=frozen.get(r.id);if(seen&&seen.raw!==r.raw)throw Error('Source parts disagree.');frozen.set(r.id,r);
+ }
+ if(frozen.size){packets.original_side_calls=[...(packets.original_side_calls||[]),...[...frozen.values()].map(r=>r.raw)];index.original_side_calls=[...index.original_side_calls,...frozen.values()];}
  index.books=new Map(index.original_side_books.map(r=>[r.id,r]));
- const value={index,packets};mergesBuilt++;merges.set(data,{parts:[...parts],value});return value;
+ const value={index,packets};mergesBuilt++;merges.set(data,{parts:[...parts],sources:[...sources],value});return value;
 }
-function prepare(data,scope,parts=[]){
- const {index,packets}=combine(data,parts),calls=index.original_side_calls.filter(r=>{const c=r.meta;return scope.op==='call'?c.call_id===scope.call:
+function prepare(data,scope,parts=[],sources=[]){
+ const {index,packets}=combine(data,parts,sources),calls=index.original_side_calls.filter(r=>{const c=r.meta;return scope.op==='call'?c.call_id===scope.call:
   scope.op==='history'?c.target_date>=scope.from&&c.target_date<=scope.to&&(!scope.cities||scope.cities.includes(c.city_key))&&(!scope.checkpoints||scope.checkpoints.includes(c.checkpoint)):
   scope.rows.some(r=>r.city_key===c.city_key&&r.target_date===c.target_date&&r.checkpoint===c.checkpoint);});
  const ids=new Set(calls.map(c=>c.id)),known={};
@@ -239,4 +278,4 @@ async function execute(prepared,hot,owner,scope,PGliteClass=null){
   finally{busy=false;}
  }
 }
-module.exports={prepare,execute,sealedPart,releaseMerges,sealDigest,periodRange,SEALED,SCHEMAS,dispose,diagnostics:()=>({engine_starts:engineStarts,index_builds:indexBuilds,merges_built:mergesBuilt})};
+module.exports={prepare,execute,sealedPart,sourcePart,releaseMerges,sealDigest,periodRange,SEALED,SCHEMAS,dispose,diagnostics:()=>({engine_starts:engineStarts,index_builds:indexBuilds,merges_built:mergesBuilt})};

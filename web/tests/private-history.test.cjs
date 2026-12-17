@@ -15,7 +15,7 @@ function sealedDoc(rows,{period='2026-W49',calls=[call]}={}){
  const all=Object.fromEntries(Object.keys(engine.SEALED).map(t=>[t,rows[t]||[]]));
  return {schema:1,period,part:1,calls,rows:all,manifest:Object.fromEntries(Object.keys(all).map(t=>[t,engine.sealDigest(t,all[t])]))};
 }
-function fixture({rolling=[JSON.stringify(original)],parts=[],emptyList=false}={}){
+function fixture({rolling=[JSON.stringify(original)],parts=[],sources=[],emptyList=false}={}){
  const packets=names.map(table=>({table,rows:table==='original_side_calls'?rolling:[]})),envelope=p=>({payload:JSON.stringify(p),sha256:hash(JSON.stringify(p))});
  const capacity={bytes:0,limit_bytes:67108864,capture_allowed:true,cold_tier_ready:false,temporary_bridge:true};
  const dependencies=Object.fromEntries(Object.keys(engine.SCHEMAS).map(k=>[k,{count:0,rows:[]}]));
@@ -24,15 +24,16 @@ function fixture({rolling=[JSON.stringify(original)],parts=[],emptyList=false}={
  const payload=Buffer.from(JSON.stringify({manifest,history,packets})),blob=gzipSync(payload),file='data/original_sides/history/'+hash(blob)+'.json.gz';
  const pointer={file,sha256:hash(blob),bytes:blob.length,uncompressed_bytes:payload.length,payload_sha256:hash(payload),snapshot_at:stamp,live_retirement_allowed:false};
  // Each part's manifest entry states what the part's own manifest claims.
- const assets={},sealed=parts.map(({doc,raw,entry=x=>x,served,receipt=true,missing=false})=>{
-  const body=raw??Buffer.from(JSON.stringify(doc)),gz=gzipSync(body),path='data/original_sides/sealed/'+hash(gz)+'.json.gz',claims=doc?.manifest??{};
+ const assets={},listed=(directory,list)=>list.map(({doc,raw,entry=x=>x,served,receipt=true,missing=false})=>{
+  const body=raw??Buffer.from(JSON.stringify(doc)),gz=gzipSync(body),path=`data/original_sides/${directory}/`+hash(gz)+'.json.gz',claims=doc?.manifest??{};
   assets[path]={blob:served?served(gz):gz,receipt,missing};
   return entry({period:doc?.period??'2026-W49',part:doc?.part??1,file:path,sha256:hash(gz),bytes:gz.length,uncompressed_bytes:body.length,calls:doc?.calls??[call],
    rows:Object.fromEntries(Object.entries(claims).map(([t,m])=>[t,m.rows])),digests:Object.fromEntries(Object.entries(claims).map(([t,m])=>[t,m.digest]))});
  });
- const mirror=Buffer.from(JSON.stringify({tables:{original_side_evidence:{through:stamp,history_bundle:pointer,...(parts.length||emptyList?{sealed}:{})}}}));
+ const sealed=listed('sealed',parts),source_parts=listed('sources',sources);
+ const mirror=Buffer.from(JSON.stringify({tables:{original_side_evidence:{through:stamp,history_bundle:pointer,...(parts.length||emptyList?{sealed}:{}),...(sources.length?{source_parts}:{})}}}));
  const receipt={destination:{repo,private:true},files:{'data/mirror/manifest.json':{sha256:hash(mirror),bytes:mirror.length},[file]:{sha256:hash(blob),bytes:blob.length}}};
- for(const e of sealed)if(assets[e.file].receipt)receipt.files[e.file]={sha256:e.sha256,bytes:e.bytes};
+ for(const e of [...sealed,...source_parts])if(assets[e.file]?.receipt)receipt.files[e.file]={sha256:e.sha256,bytes:e.bytes};
  const flags={deny:false,session:true,badRepo:false,badBytes:false,badContract:false,upstreamFailure:false,fallback:false};let pause=null;
  const calls=[],rpcs=[],served=[];
  const fetcher=async(url,options)=>{
@@ -44,7 +45,7 @@ function fixture({rolling=[JSON.stringify(original)],parts=[],emptyList=false}={
   if(path.endsWith('/data/mirror/manifest.json'))return new Response(mirror);
   if(path.endsWith('/'+file))return new Response(flags.badBytes?Buffer.concat([blob,Buffer.from('tampered')]):blob);
   const asset=Object.keys(assets).find(a=>path.endsWith('/'+a));if(asset&&!assets[asset].missing){served.push(asset);return new Response(assets[asset].blob);}
-  if(path.includes('/data/original_sides/sealed/'))return new Response('missing',{status:404});
+  if(path.includes('/data/original_sides/sealed/')||path.includes('/data/original_sides/sources/'))return new Response('missing',{status:404});
   throw Error('Unexpected private request');
  };
  const client={rpc:async(name,args)=>{
@@ -63,6 +64,12 @@ function fixture({rolling=[JSON.stringify(original)],parts=[],emptyList=false}={
  return {client,fetcher,calls,rpcs,served,flags:o=>Object.assign(flags,o),pause:fn=>{pause=fn;}};
 }
 const scope={op:'call',call,account:null,stake:'12.5'};
+// A source part as freeze_sources() writes it (20261217100000): the frozen
+// projection of first calls that were never registered, or their error.
+const unregistered={...original,registered_at:null};
+function sourceDoc(rows,{period='2026-W49',calls=rows.map(r=>JSON.parse(r).call_id),unreadable=[]}={}){
+ return {schema:1,kind:'original_side_sources',period,part:1,calls:[...calls,...unreadable.map(u=>u.call_id)],unreadable,rows:{original_side_calls:rows},manifest:{original_side_calls:{pk:'call_id',...engine.sealDigest('original_side_calls',rows)}}};
+}
 test('one committed input asset produces a stake-specific result and every read rechecks visibility and live access',async()=>{
  const f=fixture(),r=await lib.readPrivateHistory(f.client,owner,scope,'fixture-private-read',f.fetcher);
  assert.equal(r.call_id,call);assert.equal(r.sides.YES.comparison_stake,'12.5');assert.equal(r.sides.NO.paper_orders.length,0);assert.equal(r.archive.private_commit,commit);assert.equal(r.archive.live_retirement_allowed,false);
@@ -167,4 +174,42 @@ test('decoded bytes kept between reads stay within the cache budget, least recen
   const kept=lib.privateHistoryCache(both.bytes-1);assert.ok(kept.bytes<=both.bytes-1);assert.deepEqual(kept.entries,[partKey],'the older bundle leaves first');assert.equal(kept.bytes,partBytes);
   assert.throws(()=>lib.privateHistoryCache(initial+1),/Bounded/);
  }finally{lib.privateHistoryCache(initial);}
+});
+test('a first call the checkpoint prune took reads from its source part, a registered row wins, and history pages never fetch one',async()=>{
+ forget();const doc=sourceDoc([JSON.stringify(unregistered)]),f=fixture({rolling:[],sources:[{doc}]});
+ const r=await lib.readPrivateHistory(f.client,owner,scope,'fixture-private-read',f.fetcher);
+ assert.equal(r.call_id,call);assert.equal(r.archive.state,'verified');assert.ok(!f.rpcs.includes('read_original_side_call'),'no live fallback for a frozen source');
+ assert.equal(f.served.length,1);assert.ok(lib.privateHistoryCache().entries.some(k=>k.startsWith('source:')));
+ const live=fixture({rolling:[]});live.flags({fallback:true});assert.equal((await lib.readPrivateHistory(live.client,owner,scope,'fixture-private-read',live.fetcher)).archive.state,'verified_with_live_exact_source','without the part the call falls back as before');
+ forget();const both=fixture({sources:[{doc:sourceDoc([JSON.stringify({...unregistered,city_key:'source-copy'})])}]}),whole=fixture();
+ const registered=await lib.readPrivateHistory(both.client,owner,scope,'fixture-private-read',both.fetcher);
+ assert.deepEqual(registered,await lib.readPrivateHistory(whole.client,owner,scope,'fixture-private-read',whole.fetcher),'the rolling row wins over a source row');
+ for(const s of [{op:'history',account:null,stake:'12.5',from:'2026-12-01',to:'2026-12-03',offset:0},{...scope,call:'abcdefab-3333-4333-8333-333333333333'}]){
+  forget();const other=fixture({rolling:[],sources:[{doc}]});await lib.readPrivateHistory(other.client,owner,s,'fixture-private-read',other.fetcher).catch(()=>null);assert.deepEqual(other.served,[],'a source part outside the scope is not read');
+ }
+ forget();const rows=fixture({rolling:[],sources:[{doc}]});
+ await lib.readPrivateHistory(rows.client,owner,{op:'resolve',account:null,stake:'12.5',rows:[{row_key:'r',city_key:'fixture',target_date:'2026-12-02',checkpoint:'d1_eve'}]},'fixture-private-read',rows.fetcher);
+ assert.equal(rows.served.length,1,'exact rows read the source part of their week');
+});
+test('a tampered, misdescribed or doubly claimed source part is refused, never read in part',async()=>{
+ const doc=sourceDoc([JSON.stringify(unregistered)]),wrongDigest=structuredClone(doc);wrongDigest.manifest.original_side_calls.digest='0'.repeat(64);
+ const cases=[
+  [{rolling:[],sources:[{doc:wrongDigest}]},/Source part digest differs/],
+  [{rolling:[],sources:[{doc:sourceDoc([JSON.stringify(original)])}]},/differ from its period/],
+  [{rolling:[],sources:[{doc:sourceDoc([JSON.stringify(unregistered)],{period:'2026-W50'})}]},/differ from its period/],
+  [{rolling:[],sources:[{doc:{...doc,kind:'original_side_sealed'}}]},/Source part contract differs/],
+  [{rolling:[],sources:[{doc:sourceDoc([JSON.stringify(unregistered)],{unreadable:[{call_id:call,error:'x'}]})}]},/(listed in two parts|contract differs|calls differ)/],
+  [{rolling:[],parts:[{doc:sealedDoc({original_side_calls:[JSON.stringify(original)]})}],sources:[{doc}]},/sealed part and a source part/],
+  [{rolling:[],sources:[{doc,entry:e=>({...e,file:e.file.replace('/sources/','/sealed/')})}]},/no bounded committed receipt/],
+  [{rolling:[],sources:[{doc,served:gz=>Buffer.concat([gz,Buffer.from('tampered')])}]},/bytes differ from committed receipt/],
+ ];
+ for(const [options,error]of cases){
+  forget();const f=fixture(options);await assert.rejects(()=>lib.readPrivateHistory(f.client,owner,scope,'fixture-private-read',f.fetcher),error,String(error));
+  assert.ok(!f.rpcs.includes('read_original_side_inputs')&&!f.rpcs.includes('read_original_side_call'),'no current financial read and no fallback after a refused source part');
+ }
+ const unreadable=sourceDoc([],{unreadable:[{call_id:call,error:'original_band_unavailable'}]});assert.deepEqual(engine.sourcePart(unreadable).calls,[call]);
+ const rolling={manifest:null,history:null,packets:names.map(table=>({table,rows:[]}))};
+ assert.equal(engine.prepare(rolling,scope,[],[unreadable]).metadata.length,0,'an unreadable call adds no row');
+ const twice=sourceDoc([JSON.stringify({...unregistered,city_key:'other'})]);twice.part=2;
+ assert.throws(()=>engine.prepare(rolling,scope,[],[doc,twice]),/Source parts disagree/);
 });

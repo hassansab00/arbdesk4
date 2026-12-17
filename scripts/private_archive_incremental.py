@@ -273,6 +273,22 @@ def incremental(root, names, token, *, today=None, recovery_rows=None):
         result['remote_commit'] = pushed[-1]
         result['original_side_sealing'] = sealing
         result['ok'] = result['ok'] and sealing['ok']
+        # The unregistered first calls the checkpoint prune would take go to
+        # the archive first; this job runs before private_retirement. Its own
+        # failure never undoes the sealing above.
+        from private_original_sides import freeze_sources
+        def publish_sources(manifest, files):
+            pushed.append(commit_private(root, token, manifest, files,
+                                         'Freeze old original-side call sources privately; no live retirement'))
+            return pushed[-1]
+        try:
+            sources = freeze_sources(root, pushed[-1], today or started.date(), publish_sources)
+        except Exception:
+            sources = dict(ok=False,
+                reason='Source freezing refused; committed parts retained and registered again on the next run')
+        result['remote_commit'] = pushed[-1]
+        result['original_side_sources'] = sources
+        result['ok'] = result['ok'] and sources['ok']
     return result
 
 

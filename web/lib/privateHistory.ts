@@ -3,7 +3,7 @@ import {gunzipSync} from 'node:zlib';
 import {isDeepStrictEqual} from 'node:util';
 import {PRIVATE_ARCHIVE_REPO} from './privateArchive';
 import contracts from './server/originalSideSql.json';
-import {prepare,execute,sealedPart,periodRange,releaseMerges} from './server/originalSideEngine.cjs';
+import {prepare,execute,sealedPart,sourcePart,periodRange,releaseMerges} from './server/originalSideEngine.cjs';
 
 type Scope={op:'call'|'history'|'resolve';account:string|null;stake:string;call?:string;from?:string;to?:string;cities?:string[]|null;checkpoints?:string[]|null;offset?:number;rows?:Record<string,unknown>[]};
 type Client={rpc:(name:string,args:Record<string,unknown>)=>PromiseLike<{data:any;error:any}>&{abortSignal?:(signal:AbortSignal)=>PromiseLike<{data:any;error:any}>}};
@@ -30,13 +30,14 @@ export function privateHistoryCache(limit?:number){
  return {budget,bytes:[...cache.values()].reduce((n,v)=>n+v.bytes,0),entries:[...cache.keys()]};
 }
 const sameSummary=(e:Sealed,s:any)=>s.period===e.period&&s.part===e.part&&isDeepStrictEqual(s.calls,e.calls)&&isDeepStrictEqual(s.rows,e.rows)&&isDeepStrictEqual(s.digests,e.digests);
-/** The manifest's sealed parts, checked against the committed receipt. */
-function sealedEntries(list:unknown,files:Record<string,any>):Sealed[]{
+/** The manifest's sealed parts (or, with directory 'sources', its source
+ * parts of never-registered first calls), checked against the committed receipt. */
+function sealedEntries(list:unknown,files:Record<string,any>,directory:'sealed'|'sources'='sealed'):Sealed[]{
  if(list===undefined)return [];
  if(!Array.isArray(list)||list.length>MAX_SEALED_ENTRIES)throw Error('Bounded sealed history part list required.');
  const shas=new Set<string>(),labels=new Set<string>(),calls=new Set<string>();
  for(const e of list as Sealed[]){
-  if(!e||!periodRange(e.period)||!Number.isSafeInteger(e.part)||e.part<1||!digest(e.sha256)||e.file!==`data/original_sides/sealed/${e.sha256}.json.gz`
+  if(!e||!periodRange(e.period)||!Number.isSafeInteger(e.part)||e.part<1||!digest(e.sha256)||e.file!==`data/original_sides/${directory}/${e.sha256}.json.gz`
    ||!Number.isSafeInteger(e.bytes)||e.bytes<1||e.bytes>MAX_PART_COMPRESSED||!Number.isSafeInteger(e.uncompressed_bytes)||e.uncompressed_bytes<1||e.uncompressed_bytes>MAX_PART_DECODED
    ||files[e.file]?.sha256!==e.sha256||files[e.file]?.bytes!==e.bytes||!Array.isArray(e.calls)||e.calls.length<1||e.calls.length>500||!e.calls.every(c=>uuid(c)&&c===c.toLowerCase())
    ||!e.rows||typeof e.rows!=='object'||!e.digests||typeof e.digests!=='object')throw Error('Sealed history part has no bounded committed receipt.');
@@ -45,7 +46,16 @@ function sealedEntries(list:unknown,files:Record<string,any>):Sealed[]{
  }
  return list as Sealed[];
 }
-/** Only the parts this request can need: the call's part, or the ISO weeks its dates touch. */
+/** A call held by a sealed part and a source part has two claimed sources; read neither. */
+function disjoint(sealed:Sealed[],sources:Sealed[]){
+ const calls=new Set(sealed.flatMap(e=>e.calls));
+ if(sources.some(e=>e.calls.some(c=>calls.has(c))))throw Error('History call is listed in a sealed part and a source part.');
+ return sources;
+}
+/** Only the parts this request can need: the call's part, or the ISO weeks its dates touch.
+ * Source parts hold calls that were never registered, which history pages never list,
+ * so they are read only for one call or for exact rows. */
+function neededSources(entries:Sealed[],scope:Scope){return scope.op==='history'?[]:neededParts(entries,scope);}
 function neededParts(entries:Sealed[],scope:Scope){
  return entries.filter(e=>{const r=periodRange(e.period)!;
   if(scope.op==='call')return e.calls.includes(scope.call!);
@@ -108,8 +118,9 @@ export async function readPrivateHistory(client:Client,owner:string,scope:Scope,
    ||p.snapshot_at!==state.through||!Number.isFinite(Date.parse(p.snapshot_at))||!Number.isSafeInteger(p.bytes)||p.bytes<1||p.bytes>MAX_COMPRESSED
    ||!Number.isSafeInteger(p.uncompressed_bytes)||p.uncompressed_bytes<1||p.uncompressed_bytes>MAX_DECODED
    ||receipt.files[p.file]?.sha256!==p.sha256||receipt.files[p.file]?.bytes!==p.bytes)throw Error('Complete bounded private history bundle required.');
-  const needed=neededParts(sealedEntries(state.sealed,receipt.files),scope);
-  if(needed.length>MAX_PARTS_PER_REQUEST||needed.reduce((n,e)=>n+e.uncompressed_bytes,p.uncompressed_bytes)>MAX_REQUEST_DECODED)throw Error('Sealed history parts for this scope exceed the read bound; request a narrower page.');
+  const sealed=sealedEntries(state.sealed,receipt.files),needed=neededParts(sealed,scope);
+  const neededSource=neededSources(disjoint(sealed,sealedEntries(state.source_parts,receipt.files,'sources')),scope);
+  if(needed.length+neededSource.length>MAX_PARTS_PER_REQUEST||[...needed,...neededSource].reduce((n,e)=>n+e.uncompressed_bytes,p.uncompressed_bytes)>MAX_REQUEST_DECODED)throw Error('Sealed history parts for this scope exceed the read bound; request a narrower page.');
   let data:any;const cached=cacheGet('bundle:'+p.payload_sha256);
   if(cached){
    if(cached.bytes!==p.uncompressed_bytes||cached.identity!==p.snapshot_at)throw Error('Cached history identity differs from current descriptor.');data=cached.data;
@@ -124,21 +135,21 @@ export async function readPrivateHistory(client:Client,owner:string,scope:Scope,
    for(const e of manifest.entities){const packet=data.packets.find((v:any)=>v.table===e.table);if(!packet||!Array.isArray(packet.rows)||packet.rows.length!==e.rows||e.rows>50000||!packet.rows.every((s:unknown)=>typeof s==='string'))throw Error('Complete frozen packet membership required.');}
    cachePut('bundle:'+p.payload_sha256,{bytes:p.uncompressed_bytes,identity:p.snapshot_at,data});
   }
-  const parts:any[]=[];
-  for(const e of needed){
-   const label=`Sealed history part ${e.period}/${e.part}`,hit=cacheGet('part:'+e.sha256);let part:any;
-   if(hit){if(hit.bytes!==e.uncompressed_bytes||!sameSummary(e,sealedPart(hit.data)))throw Error(label+' differs from its manifest entry.');part=hit.data;}
+  const parts:any[]=[],sources:any[]=[];
+  for(const [e,source] of [...needed.map(e=>[e,false] as const),...neededSource.map(e=>[e,true] as const)]){
+   const label=`${source?'Source':'Sealed'} history part ${e.period}/${e.part}`,key=(source?'source:':'part:')+e.sha256,verify=source?sourcePart:sealedPart,hit=cacheGet(key);let part:any;
+   if(hit){if(hit.bytes!==e.uncompressed_bytes||!sameSummary(e,verify(hit.data)))throw Error(label+' differs from its manifest entry.');part=hit.data;}
    else{
     let bytes:Buffer;
     try{bytes=gunzipSync(await checked(e.file,e.sha256,MAX_PART_COMPRESSED),{maxOutputLength:MAX_PART_DECODED});}catch(error){throw Error(`${label} is unavailable or over its bound: ${(error as Error).message}`);}
     if(bytes.length!==e.uncompressed_bytes)throw Error(label+' decoded size differs.');
     part=JSON.parse(bytes.toString());
-    if(!sameSummary(e,sealedPart(part)))throw Error(label+' differs from its manifest entry.');
-    cachePut('part:'+e.sha256,{bytes:e.uncompressed_bytes,identity:e.sha256,data:part});
+    if(!sameSummary(e,verify(part)))throw Error(label+' differs from its manifest entry.');
+    cachePut(key,{bytes:e.uncompressed_bytes,identity:e.sha256,data:part});
    }
-   parts.push(part);
+   (source?sources:parts).push(part);
   }
-  const prepared=prepare(data,scope,parts);
+  const prepared=prepare(data,scope,parts,sources);
   const hot=await rpc('read_original_side_inputs',{p_owner:owner,p_scope:scope,p_cold_calls:prepared.metadata,p_known_books:prepared.known,p_known_rows:prepared.knownRows});
   if(hot.error||!hot.data)throw Error('Current scoped private inputs are unavailable.');
   if(deadline-Date.now()<10000)throw Error('Insufficient private read time remains for canonical calculation.');

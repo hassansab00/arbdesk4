@@ -235,3 +235,12 @@ ad4_checkpoint_tables_keep_a_week.sql
 # verified archive a week after each run started (16 Dec). Needs pg_cron for
 # the view; without it the prune refuses. Seeds its job_sla row (ad4_91).
 ad4_scheduler_run_archive.sql
+
+# The old unregistered first calls go to the private archive before the
+# checkpoint prune (17 Dec): a registry of source parts (arbdesk_private,
+# outside the original-side capacity formula), the plan and register
+# functions, and prune_prediction_checkpoints re-stated so a first call in a
+# registered source part no longer holds the prune. After
+# ad4_checkpoint_tables_keep_a_week.sql, whose prune it re-states. Needs the
+# original-side tables of 20261111214539 for its functions to run.
+ad4_original_side_source_parts.sql
