@@ -58,7 +58,7 @@ function fixture({rolling=[JSON.stringify(original)],parts=[],sources=[],emptyLi
   return {data:{schema:1,owner_id:owner,account_id:args.p_scope.account,observed_at:stamp,live_retirement_allowed:false,source_functions:flags.badContract?{}:contracts.fingerprints,
    selected:flags.fallback?[]:args.p_cold_calls,mapping:args.p_scope.op==='resolve'?args.p_scope.rows.map((r,i)=>({index:i,row_key:r.row_key??null,call_id:flags.fallback?null:call})):[],
    page:{total_calls:flags.fallback?0:1,offset:args.p_scope.offset??0,limit:100,truncated:false},capacity,
-   packets:Object.fromEntries(['calls','quotes','books','settlements','accounts','orders','allocations'].map(k=>['original_side_'+k,[]])),book_refs:[],
+   packets:Object.fromEntries(['calls','quotes','books','settlements','accounts','orders','allocations'].map(k=>['original_side_'+k,k==='calls'&&flags.hotCalls?flags.hotCalls:[]])),book_refs:[],
    row_refs:Object.fromEntries(['calls','quotes','settlements','allocations'].map(k=>['original_side_'+k,[]])),dependencies},error:null};
  }};
  return {client,fetcher,calls,rpcs,served,flags:o=>Object.assign(flags,o),pause:fn=>{pause=fn;}};
@@ -190,6 +190,15 @@ test('a first call the checkpoint prune took reads from its source part, a regis
  forget();const rows=fixture({rolling:[],sources:[{doc}]});
  await lib.readPrivateHistory(rows.client,owner,{op:'resolve',account:null,stake:'12.5',rows:[{row_key:'r',city_key:'fixture',target_date:'2026-12-02',checkpoint:'d1_eve'}]},'fixture-private-read',rows.fetcher);
  assert.equal(rows.served.length,1,'exact rows read the source part of their week');
+});
+test('a frozen source row gives way to the same call registered since, and to nothing else',async()=>{
+ const doc=sourceDoc([JSON.stringify(unregistered)]);
+ forget();const f=fixture({rolling:[],sources:[{doc}]});f.flags({hotCalls:[JSON.stringify(original)]});
+ assert.equal((await lib.readPrivateHistory(f.client,owner,scope,'fixture-private-read',f.fetcher)).call_id,call,'the live registered row replaces its frozen copy');
+ forget();const g=fixture({rolling:[],sources:[{doc}]});g.flags({hotCalls:[JSON.stringify({...original,city_key:'changed'})]});
+ await assert.rejects(()=>lib.readPrivateHistory(g.client,owner,scope,'fixture-private-read',g.fetcher),/disagree/,'any other difference still refuses');
+ forget();const h=fixture();h.flags({hotCalls:[JSON.stringify({...original,registered_at:'2026-12-03T00:00:00+00:00'})]});
+ await assert.rejects(()=>lib.readPrivateHistory(h.client,owner,scope,'fixture-private-read',h.fetcher),/disagree/,'a registered archive row is never replaced');
 });
 test('a tampered, misdescribed or doubly claimed source part is refused, never read in part',async()=>{
  const doc=sourceDoc([JSON.stringify(unregistered)]),wrongDigest=structuredClone(doc);wrongDigest.manifest.original_side_calls.digest='0'.repeat(64);

@@ -132,7 +132,7 @@ function sourcePart(part){
  if(rows.some(r=>r.registered_at!==null||!(r.target_date>=range.from&&r.target_date<=range.to)))throw Error('Source part calls differ from its period.');
  indexBuilds++;
  const summary={period:part.period,part:part.part,calls:[...part.calls],rows:{original_side_calls:actual.rows},digests:{original_side_calls:actual.digest}};
- documents.set(part,{index:{original_side_calls:packet.map(raw=>record('original_side_calls',raw))},packets:part.rows,summary});return summary;
+ documents.set(part,{index:{original_side_calls:packet.map(raw=>({...record('original_side_calls',raw),frozen:true}))},packets:part.rows,summary});return summary;
 }
 /** The rolling bundle plus sealed parts, as one document. A key held by two
  * documents must carry identical row text, in every table; otherwise nothing
@@ -196,6 +196,16 @@ function prepare(data,scope,parts=[],sources=[]){
  const knownRows=Object.fromEntries(REUSABLE.map(table=>[table,Object.fromEntries(index[table].filter(r=>table==='original_side_allocations'?allocations.has(r.id):ids.has(r.call)).map(r=>[r.id,r.hash]))]));
  return {metadata:calls.map(r=>r.meta),known,knownRows,packets,index};
 }
+/* A source part's frozen row was never registered. If the call has been
+ * registered since (the 90-day replay can still do that before the archive's
+ * next export), the live registered row replaces it, but only when the two are
+ * the same row apart from registered_at; any other difference still refuses. */
+function supersedes(table,old,r){
+ if(table!=='original_side_calls'||!old.frozen)return false;
+ const a=JSON.parse(old.raw),b=JSON.parse(r.raw);
+ if(a.registered_at!==null||b.registered_at==null)return false;
+ delete a.registered_at;delete b.registered_at;return isDeepStrictEqual(a,b);
+}
 async function execute(prepared,hot,owner,scope,PGliteClass=null){
  if(hot?.schema!==1||hot.owner_id!==owner||hot.account_id!==(scope.account??null)||hot.live_retirement_allowed!==false||!isDeepStrictEqual(hot.source_functions,sql.fingerprints)
   ||!Array.isArray(hot.selected)||hot.selected.length>300||!hot.dependencies||Object.keys(hot.dependencies).sort().join()!==Object.keys(SCHEMAS).sort().join()
@@ -211,7 +221,7 @@ async function execute(prepared,hot,owner,scope,PGliteClass=null){
   if(!Array.isArray(hot.packets[table])||hot.packets[table].length>50000)throw Error('Bounded current private packets required.');
   const fresh=new Set();for(const raw of hot.packets[table]){if(typeof raw!=='string')throw Error('Exact current packet text required.');const r=record(table,raw),key=r.id;
    if(!key||fresh.has(key))throw Error('Unique current packet key required.');fresh.add(key);
-   if(rows.has(key)&&!['original_side_orders','original_side_accounts'].includes(table)&&rows.get(key).hash!==r.hash)throw Error('Live and retained immutable evidence disagree.');rows.set(key,r);
+   if(rows.has(key)&&!['original_side_orders','original_side_accounts'].includes(table)&&rows.get(key).hash!==r.hash&&!supersedes(table,rows.get(key),r))throw Error('Live and retained immutable evidence disagree.');rows.set(key,r);
   }merged[table]=rows;
  }
  for(const table of REUSABLE){const refs=hot.row_refs[table];if(!Array.isArray(refs)||refs.length>50000)throw Error('Bounded current immutable receipts required.');
