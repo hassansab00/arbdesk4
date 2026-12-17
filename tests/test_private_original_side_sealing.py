@@ -89,6 +89,10 @@ class SealingSource(Source):
         self.calls.append(name)
         if name in ('plan_original_side_seal_v1', 'register_original_side_sealed_v1') and not self.stage_a:
             raise missing(name)
+        # The source part registry (20261217100000) is absent here;
+        # tests/test_private_original_side_sources.py models it.
+        if name in ('plan_original_side_source_v1', 'register_original_side_source_v1'):
+            raise missing(name)
         if name == 'begin_original_side_continuity_archive_v2':
             if not self.v2:
                 raise missing(name)

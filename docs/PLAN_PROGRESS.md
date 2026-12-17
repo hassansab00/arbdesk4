@@ -71,6 +71,37 @@ what_is_p), `books`, `observations`, `forecasts` and `edges`
 archive day since 30 Nov either way. Nothing is switched on: retiring still
 needs `AD4_PRIVATE_RETIREMENT=on` (Hassan, 11 Dec 16:22Z: "Not yet").
 
+**The old first calls go to the archive before the checkpoint prune (17 Dec).**
+The 17 Dec 02:36 UTC nightly's checkpoint prune refused: "first calls in this
+range have no original-side record yet", reporting 14,188 unregistered first
+calls and 18,792 rows it would delete. Those calls predate the original-side
+record and nothing will ever register them, so the guard would hold the prune
+for good. Migration `20261217100000` (sql `ad4_original_side_source_parts.sql`,
+last in INSTALL_ORDER) adds an append-only registry of source parts in
+`arbdesk_private`, `plan_original_side_source_v1` (the oldest ISO week's next
+calls dated before `current_date-7`, each frozen as the exact
+`original_side_calls` row the projection would write, with `registered_at`
+null, or its error if the projection refuses it) and
+`register_original_side_source_v1` (recomputes the rows and digest live and
+refuses any difference, a registered call, a call that is not an unregistered
+first call or one too recent). It re-states `prune_prediction_checkpoints`
+with one change: a call listed in a registered source part no longer holds
+the prune. Every other refusal is unchanged; without the registry the guard is
+the old one. `freeze_sources()` in `scripts/private_original_sides.py` runs
+after sealing in the nightly private preservation step (only while
+`AD4_ORIGINAL_SIDE_SEALING` is on): plan, write
+`data/original_sides/sources/<sha256>.json.gz` to the private archive, commit
+and push, read it back at the pushed commit, then register. Design bounds, not
+measurements: 250 calls a part, 20 parts and 15 minutes a night. The private
+history reader (`web/lib/privateHistory.ts`) reads a source part only for one
+call or exact rows, never for history pages; a registered row wins over a
+source row, and a call listed in both a sealed and a source part is refused.
+These reads need `AD4_PRIVATE_ARCHIVE_READ_TOKEN`; without it the page uses
+the live readers, which cannot show a pruned unregistered call. NOT applied
+live. Nights until every first call in range is covered, time per part, and
+space freed: not measured. Nothing is deleted by this change; the prune still
+needs `AD4_PRIVATE_RETIREMENT` on.
+
 **The scheduler's run history goes through the archive (16 Dec).** Hassan,
 16 Dec: "fix and proceed" (to putting #584's database change up again; the
 next saving named with it was the scheduler's run history). pg_cron writes a

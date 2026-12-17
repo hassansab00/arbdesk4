@@ -68,10 +68,39 @@ SEAL_WAIT_DAYS = 8
 # Design choice, not a measurement: each part costs one full restore and one
 # commit, so a nightly run seals at most this many and leaves the rest for later.
 SEAL_PARTS_PER_RUN = 2
+UUID = r'[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
+# Source parts (17 Dec): the unregistered first calls the checkpoint prune
+# would take, frozen as the row original_side_projection builds from
+# original_side_source, one ISO week per part
+# (supabase/migrations/20261217100000_original_side_source_parts.sql). They are
+# not original-side evidence the restore gate reconciles, so verify_restore
+# never reads them; the web reader reads them for one call and for resolving
+# rows, never for the history list.
+SOURCES_DIR = 'data/original_sides/sources'
+SOURCE_KIND = 'original_side_sources'
+SOURCE_TABLES = dict(original_side_calls='call_id')
+# The checkpoint_rows dataset's keep (scripts/archive_observations.py; 7, the
+# floor prune_prediction_checkpoints accepts): the prune takes target_date
+# before today-7, so the sources frozen are those dated before today-7, and
+# plan_original_side_source_v1 refuses a cutoff newer than that.
+SOURCE_KEEP_DAYS = 7
+# Design choices, not measurements. Each call's source is computed once by the
+# plan and again by the registration, each in one request whose time is not
+# measured, so a part holds at most 250 calls (the registry takes 500). The
+# prune refuses the whole range until every first call in it is covered, so a
+# run freezes as many parts as fit: at most 20, and none started after 15
+# minutes. Each part is one commit and one push; no restore runs.
+SOURCE_CALL_LIMIT = 250
+SOURCE_PARTS_PER_RUN = 20
+SOURCE_SECONDS_PER_RUN = 15 * 60
 
 
 class SealingUnavailable(RuntimeError):
     """The stage A registry functions are not in the database."""
+
+
+class SourcesUnavailable(RuntimeError):
+    """The source part registry functions are not in the database."""
 
 
 def sealing_on():
@@ -106,28 +135,58 @@ def iso_period(day):
     return f'{year}-W{week:02d}'
 
 
-def check_part(part):
-    """The part contract the web reader enforces (originalSideEngine.cjs sealedPart)."""
+def _check_tables(part, tables, call_tables, label):
+    """The contract a sealed part and a source part share: one ISO week, its
+    calls, and per table rows that reproduce their own ids, count and digest."""
     calls = part.get('calls') if isinstance(part, dict) else None
     if (not isinstance(part, dict) or part.get('schema') != 1
             or not isinstance(part.get('period'), str) or not re.fullmatch(r'[0-9]{4}-W[0-9]{2}', part['period'])
             or type(part.get('part')) is not int or part['part'] < 1
             or not isinstance(calls, list) or not 1 <= len(calls) <= 500 or len(set(calls)) != len(calls)
-            or any(not isinstance(c, str) or not re.fullmatch(r'[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}', c) for c in calls)
-            or not isinstance(part.get('rows'), dict) or set(part['rows']) != set(SEALED)
-            or not isinstance(part.get('manifest'), dict) or set(part['manifest']) != set(SEALED)):
-        raise ValueError('Sealed part contract differs')
-    for table, pk in SEALED.items():
+            or any(not isinstance(c, str) or not re.fullmatch(UUID, c) for c in calls)
+            or not isinstance(part.get('rows'), dict) or set(part['rows']) != set(tables)
+            or not isinstance(part.get('manifest'), dict) or set(part['manifest']) != set(tables)):
+        raise ValueError(f'{label} contract differs')
+    for table, pk in tables.items():
         rows, claimed = part['rows'][table], part['manifest'][table]
         if (not isinstance(rows, list) or len(rows) > 50000 or any(not isinstance(r, str) for r in rows)
                 or not isinstance(claimed, dict) or claimed.get('pk', pk) != pk
                 or dict(claimed, pk=pk) != dict(seal_digest(table, rows), pk=pk)):
-            raise ValueError('Sealed part digest differs')
-        if table in SEALED_CALL_TABLES and any(json.loads(r).get('call_id') not in calls for r in rows):
-            raise ValueError('Sealed part row belongs to another call')
+            raise ValueError(f'{label} digest differs')
+        if table in call_tables and any(json.loads(r).get('call_id') not in calls for r in rows):
+            raise ValueError(f'{label} row belongs to another call')
+    return calls
+
+
+def check_part(part):
+    """The part contract the web reader enforces (originalSideEngine.cjs sealedPart)."""
+    calls = _check_tables(part, SEALED, SEALED_CALL_TABLES, 'Sealed part')
     days = [json.loads(r).get('target_date') for r in part['rows']['original_side_calls']]
     if len(days) != len(calls) or any(not isinstance(d, str) or iso_period(d) != part['period'] for d in days):
         raise ValueError('Sealed part calls differ from its period')
+    return part
+
+
+def check_source_part(part):
+    """The source part contract the web reader enforces (originalSideEngine.cjs
+    sourcePart): every call is either one frozen, never registered
+    original_side_calls row in the part's ISO week or an unreadable call with
+    the error its source raised, never both."""
+    calls = _check_tables(part, SOURCE_TABLES, ('original_side_calls',), 'Source part')
+    unreadable = part.get('unreadable')
+    if (part.get('kind') != SOURCE_KIND or not isinstance(unreadable, list)
+            or any(not isinstance(u, dict) or set(u) != {'call_id', 'error'} or not isinstance(u['call_id'], str)
+                   or not re.fullmatch(UUID, u['call_id']) or not isinstance(u['error'], str) or not u['error']
+                   for u in unreadable)):
+        raise ValueError('Source part contract differs')
+    rows = [json.loads(r) for r in part['rows']['original_side_calls']]
+    readable = [r.get('call_id') for r in rows]
+    bad = [u['call_id'] for u in unreadable]
+    if len(readable) + len(bad) != len(calls) or set(readable) | set(bad) != set(calls) or set(readable) & set(bad):
+        raise ValueError('Source part calls differ from its rows')
+    if any(r.get('registered_at') is not None or not isinstance(r.get('target_date'), str)
+           or iso_period(r['target_date']) != part['period'] for r in rows):
+        raise ValueError('Source part calls differ from its period')
     return part
 
 
@@ -139,17 +198,18 @@ def part_entry(part, relative, blob, raw):
                 digests={t: m['digest'] for t, m in sorted(part['manifest'].items())})
 
 
-def read_parts(root, commit, state):
-    """Every sealed part the manifest lists, verified at the pinned commit."""
+def read_parts(root, commit, state, *, key='sealed', directory=SEALED_DIR, check=check_part):
+    """Every sealed part the manifest lists, verified at the pinned commit
+    (or, with key='source_parts', every source part)."""
     root = Path(root).resolve()
-    entries = (state or {}).get('sealed', [])
+    entries = (state or {}).get(key, [])
     if not isinstance(entries, list) or len(entries) > SEALED_ENTRY_LIMIT:
         raise ValueError('Bounded sealed part list required')
     shas, labels, calls, parts = set(), set(), set(), []
     for entry in entries:
         if (not isinstance(entry, dict) or not isinstance(entry.get('sha256'), str)
                 or not re.fullmatch('[a-f0-9]{64}', entry['sha256'])
-                or entry.get('file') != f"{SEALED_DIR}/{entry['sha256']}.json.gz"
+                or entry.get('file') != f"{directory}/{entry['sha256']}.json.gz"
                 or type(entry.get('bytes')) is not int or not 0 < entry['bytes'] <= PART_COMPRESSED_LIMIT
                 or type(entry.get('uncompressed_bytes')) is not int
                 or not 0 < entry['uncompressed_bytes'] <= PART_RAW_LIMIT):
@@ -170,7 +230,7 @@ def read_parts(root, commit, state):
         if (not decoder.eof or decoder.unused_data or decoder.unconsumed_tail
                 or len(raw) != entry['uncompressed_bytes']):
             raise ValueError('Sealed part decoded identity differs')
-        part = check_part(json.loads(raw))
+        part = check(json.loads(raw))
         if part_entry(part, entry['file'], blob, raw) != entry:
             raise ValueError('Sealed part differs from its manifest entry')
         parts.append((entry, part))
@@ -608,6 +668,8 @@ def export(root, manifest, today):
                  live_retirement_allowed=False)
     if old is not None and 'sealed' in old:
         state['sealed'] = old['sealed']
+    if old is not None and 'source_parts' in old:
+        state['source_parts'] = old['source_parts']
     restored, _ = _document(root, state)
     # Exact raw JSON row strings and original frozen membership must match
     # before the shared manifest selects this snapshot.
@@ -787,3 +849,132 @@ def seal(root, commit, today, publish):
                     reason='Stage A sealing functions are not in the database; nothing changed')
     return dict(ok=True, state='sealed' if sealed else 'nothing_sealable', parts=sealed,
                 registered_again=registered, remote_commit=commit, live_retirement_allowed=False)
+
+
+def build_source_part(plan):
+    """One week's source part from the plan's own row texts, checked against
+    the digest the database computed for them."""
+    tables = plan.get('tables') if isinstance(plan, dict) else None
+    if (not isinstance(plan, dict) or not isinstance(tables, dict) or set(tables) != set(SOURCE_TABLES)
+            or not isinstance(plan.get('rows'), list) or not isinstance(plan.get('unreadable'), list)):
+        raise ValueError('Bounded source part plan required')
+    rows = plan['rows']
+    if any(not isinstance(r, str) for r in rows):
+        raise ValueError('Bounded source part plan required')
+    actual = seal_digest('original_side_calls', rows)
+    claimed = tables['original_side_calls']
+    if not isinstance(claimed, dict) or {k: claimed.get(k) for k in ('pk', 'ids', 'rows', 'digest')} != dict(pk='call_id', **actual):
+        raise ValueError('Source rows differ from the live digest of the planned calls')
+    part = check_source_part(dict(schema=1, kind=SOURCE_KIND, period=plan.get('period'), part=plan.get('part_number'),
+                                  calls=plan.get('calls'), rows=dict(original_side_calls=rows),
+                                  manifest=dict(original_side_calls=dict(pk='call_id', **actual)),
+                                  unreadable=plan['unreadable']))
+    raw = json.dumps(part, sort_keys=True, separators=(',', ':')).encode()
+    return part, raw, gzip.compress(raw, mtime=0)
+
+
+def _plan_sources(before):
+    """The oldest week's next source part, halved until it fits the reader."""
+    limit = SOURCE_CALL_LIMIT
+    while True:
+        try:
+            plan = rpc('plan_original_side_source_v1', dict(p_before=before.isoformat(), p_limit=limit))
+        except Exception as error:
+            if missing_function(error):
+                raise SourcesUnavailable() from None
+            raise
+        if not isinstance(plan, dict):
+            raise ValueError('Bounded source part plan required')
+        if plan.get('period') is None:
+            return None
+        part, raw, blob = build_source_part(plan)
+        if len(raw) <= PART_RAW_LIMIT and len(blob) <= PART_COMPRESSED_LIMIT:
+            return part, raw, blob
+        if limit == 1:
+            raise ValueError('One source call exceeds the part read bound')
+        limit //= 2
+
+
+def _register_source(entry, part):
+    """Registration recomputes every row live; an identical retry returns the
+    existing registration and writes nothing."""
+    request = dict(part_sha256=entry['sha256'], period=entry['period'], part_number=entry['part'],
+                   file=entry['file'], bytes=entry['bytes'], calls=entry['calls'], unreadable=part['unreadable'],
+                   tables={t: dict(rows=entry['rows'][t], digest=entry['digests'][t]) for t in SOURCE_TABLES})
+    for attempt in (1, 2):
+        try:
+            response = rpc('register_original_side_source_v1', dict(p_part=request))
+            break
+        except Exception as error:
+            if missing_function(error):
+                raise SourcesUnavailable() from None
+            if attempt == 2:
+                raise
+    if (not isinstance(response, dict) or response.get('part_sha256') != entry['sha256']
+            or response.get('calls') != len(entry['calls']) or response.get('unreadable') != len(part['unreadable'])):
+        raise ValueError('Source part registration did not verify the part')
+    return response
+
+
+def read_source_parts(root, commit, state):
+    """Every source part the manifest lists, verified at the pinned commit."""
+    return read_parts(root, commit, state, key='source_parts', directory=SOURCES_DIR, check=check_source_part)
+
+
+def freeze_sources(root, commit, today, publish, *, clock=None):
+    """Freeze the unregistered first calls the checkpoint prune would take into
+    immutable weekly source parts before the prune runs; never remove a row.
+
+    Runs with sealing (AD4_ORIGINAL_SIDE_SEALING `on`). Without the registry
+    functions this reports sources_unavailable and changes nothing. Each part
+    is the plan's rows checked against the database's digest, committed and
+    pushed by `publish(manifest, paths) -> remote commit`, read back at that
+    commit, and only then registered; registration recomputes every row live.
+    A part committed by a run whose registration failed is registered again
+    (idempotently) by the next run. Once registered, a call no longer holds
+    prune_prediction_checkpoints.
+    """
+    if not sealing_on():
+        return dict(ok=True, state='off')
+    import time
+    clock = clock or time.monotonic
+    started = clock()
+    root = Path(root).resolve()
+    manifest = json.loads((root / archive.MIRROR).read_text())
+    state = manifest['tables'][DATASET]
+    parts = read_source_parts(root, commit, state)
+    sealed_calls = {c for e in state.get('sealed', []) for c in e.get('calls', [])}
+    frozen, registered = [], 0
+    try:
+        for entry, part in parts:
+            registered += not _register_source(entry, part)['duplicate']
+        for _ in range(SOURCE_PARTS_PER_RUN):
+            if clock() - started > SOURCE_SECONDS_PER_RUN:
+                break
+            planned = _plan_sources(today - dt.timedelta(days=SOURCE_KEEP_DAYS))
+            if planned is None:
+                break
+            part, raw, blob = planned
+            relative = f'{SOURCES_DIR}/{sha(blob)}.json.gz'
+            if any(e['sha256'] == sha(blob) or (e['period'], e['part']) == (part['period'], part['part'])
+                   or set(e['calls']) & set(part['calls']) for e, _ in parts) or sealed_calls & set(part['calls']):
+                raise ValueError('A committed part overlaps the next planned source part')
+            publish_immutable(archive.checked_path(root, relative), blob)
+            entry = part_entry(part, relative, blob, raw)
+            state['source_parts'] = [*state.get('source_parts', []), entry]
+            manifest['tables'][DATASET] = state
+            commit = publish(manifest, [relative])
+            # Read back from the pushed commit before the database may count it.
+            if [e for e, _ in read_source_parts(root, commit, state)] != state['source_parts']:
+                raise ValueError('Pushed source parts differ from the manifest')
+            _register_source(entry, part)
+            parts.append((entry, part))
+            frozen.append(dict(period=part['period'], part=part['part'], calls=len(part['calls']),
+                               unreadable=len(part['unreadable']), sha256=entry['sha256'], bytes=entry['bytes']))
+    except SourcesUnavailable:
+        if frozen:
+            raise
+        return dict(ok=True, state='sources_unavailable',
+                    reason='Source part functions are not in the database; nothing changed')
+    return dict(ok=True, state='frozen' if frozen else 'nothing_to_freeze', parts=frozen,
+                registered_again=registered, remote_commit=commit)
