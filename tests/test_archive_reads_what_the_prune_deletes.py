@@ -102,6 +102,10 @@ EXPORT_SOURCE = {
     "checkpoint_rows": "v_prunable_prediction_checkpoints",
     # S10's shadow calls, every column (17 Dec)
     "s10_shadow": "v_prunable_s10_shadow",
+    # forecast history part 2 (22 Dec): composite keys joined into one to
+    # page on, every column
+    "model_predictions": "v_prunable_model_predictions",
+    "hit_forecasts": "v_prunable_hit_forecasts",
     # pg_cron's run history with each job's name joined in (16 Dec)
     "scheduler_runs": "v_prunable_scheduler_runs",
     "observations": "weather_observations",
@@ -190,6 +194,8 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_prediction_checkpoints": "ad4_checkpoint_archive.sql",
         "v_prunable_scheduler_runs": "ad4_scheduler_run_archive.sql",
         "v_prunable_s10_shadow": "ad4_s10_shadow_archive.sql",
+        "v_prunable_model_predictions": "ad4_forecast_history_2.sql",
+        "v_prunable_hit_forecasts": "ad4_forecast_history_2.sql",
         "v_prunable_book_redundancy":     "ad4_79_prune_book_redundancy.sql",
         "v_prunable_edge_history":        "ad4_80_prune_edge_history.sql",
         "v_unarchived_ladders":           "../supabase/migrations/20261007190000_a_decided_bands_last_ladder_goes_to_the_repo.sql",

@@ -258,3 +258,13 @@ ad4_s10_shadow_archive.sql
 # archive exemption) and ad4_original_side_source_parts.sql, whose prune it
 # re-states. Needs the sealed-part registry of 20261213 and continuity v2.
 ad4_original_side_retire_sealed.sql
+
+# The weather model's forward predictions keep 3 days and the hit
+# tournament's frozen forecasts 41; older rows leave through the verified
+# archive, model_promotion and hit_tournament read them back from it
+# (scripts/forecast_history.py), and v_model_forecast_skill keeps every row
+# through derived_model_forecast_scored (22 Dec). After ad4_25, ad4_88,
+# ad4_89 (it re-states v_model_forecast_skill_live) and ad4_s10_shadow_archive.sql:
+# it re-states request_reclaim with derived_hit_forecasts allowed, and seeds
+# its job_sla rows (ad4_91).
+ad4_forecast_history_2.sql

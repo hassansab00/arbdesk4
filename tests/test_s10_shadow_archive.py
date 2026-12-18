@@ -116,8 +116,11 @@ def test_the_reclaim_allow_list_is_ad4_66s():
     ad4_66 = (ROOT / "sql" / "ad4_66_reclaim_archived_tables.sql").read_text()
     theirs = ad4_66[ad4_66.index("v_allowed constant text[] := array["):]
     theirs = theirs[:theirs.index("];")]
-    assert re.findall(r"'(\w+)'", ours) == re.findall(r"'(\w+)'", theirs)
-    assert "'s10_shadow_checkpoints'" in ours
+    # A later archive dataset appends its table to both (22 Dec: the hit
+    # tournament's frozen forecasts); this file's list stays their start.
+    ours, theirs = re.findall(r"'(\w+)'", ours), re.findall(r"'(\w+)'", theirs)
+    assert theirs[:len(ours)] == ours
+    assert "s10_shadow_checkpoints" in ours
 
 
 def test_no_job_reads_the_s10_shadow_archive():

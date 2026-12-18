@@ -65,6 +65,7 @@ import datetime as dt
 import random
 import sys
 
+import forecast_history
 from common import rest_all, upsert_replace, log_run, active_city_keys, drop_retired
 from weather_model import TRAINS_ONLY_ON_ADVANCE_INFORMATION
 
@@ -285,10 +286,14 @@ def decide(scored, stale_reasons, dropped, min_days=MIN_FORWARD_DAYS, pending=No
 # ---------------------------------------------------------------------------
 def load():
     """(predictions, outcomes, fits) - three reads, all paged."""
-    preds = rest_all("derived_model_forecast", [
+    # EVERY PREDICTION, THE ARCHIVED ONES TOO (22 Dec). The database keeps 3
+    # days of derived_model_forecast; forecast_history adds the archive's
+    # model_predictions rows for the days it no longer holds. Every read of
+    # the database here, the prune log's included, goes through rest_all.
+    preds = forecast_history.read("derived_model_forecast", [
         ("select", "city_key,for_date,run_at,lead_days,predicted_max_c,nws_max_c,"
                    "prev_source,model_version,predicted_at"),
-    ], order="city_key.asc,for_date.asc,run_at.asc", page_size=1000)
+    ], rest_all_fn=rest_all, order="city_key.asc,for_date.asc,run_at.asc", page_size=1000)
 
     obs = rest_all("derived_city_day_features", [
         ("select", "city_key,obs_date,max_c,n_obs"),

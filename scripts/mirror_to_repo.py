@@ -296,6 +296,7 @@ NOT_MIRRORED = {
     "book_ladder_cache": "a cache of book_snapshots, rebuilt by trigger",
     "archive_daily_city_presence": "rebuildable from data/archive; the prune's own coverage proof",
     "archive_daily_rollup": "rebuildable from data/archive",
+    "derived_model_forecast_scored": "five columns of each derived_model_forecast row the archive removed, written by its prune for the forward-skill view; the whole rows are in data/archive/model_predictions and the mirror's derived_model_forecast. Append-only, never pruned",
     "focus_sets": "seeded from the repository by its migration (data/eval/focus/, docs/FOCUS_PREREG.md); the repo is the source",
     "city_status_rules": "seeded from the repository by its migration (data/eval/focus/status_conditions_*.json); the repo is the source",
     "focus_set_universes": "seeded from the repository by its migration (the focus study JSON's universe); the repo is the source",

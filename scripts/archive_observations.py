@@ -280,6 +280,68 @@ TABLES = {
         "pk_is_exported_because": "decisions.prediction_id names an S10 call by it, and the "
                                   "mirror's copy of s10_shadow_checkpoints carries it",
     },
+    # FORECAST HISTORY PART 2 (22 Dec; Hassan, 15 Dec: "Supabase keeps recent
+    # data only, full history in the private archive"; 18 Dec: all history
+    # out of Supabase before 28 Dec). The readers, read one by one, are in
+    # sql/ad4_forecast_history_2.sql and docs/PLAN_PROGRESS.md (22 Dec).
+    #
+    # The weather model's forward predictions, by for_date. Every column, the
+    # payload too (a row the model_payloads strip has not reached yet leaves
+    # with it). 3: v_model_forecast_current and the probability engine read
+    # from yesterday. model_promotion, which reads every row, reads the older
+    # ones from these files (scripts/forecast_history.py); the skill view
+    # reads what it needs of them from derived_model_forecast_scored, which the
+    # prune writes. The mirror copies the table by predicted_at;
+    # prune_model_predictions refuses a row predicted since yesterday's UTC
+    # midnight. weather_model writes only for_date >= today, so a cutoff
+    # offers the same rows at the export and the prune. model_payloads (2
+    # days, rows stay) prunes before this in name order.
+    "model_predictions": {
+        "table": "derived_model_forecast",
+        "read_from": "v_prunable_model_predictions",
+        "pk": "model_prediction_key",
+        "pk_joins": ["city_key", "for_date", "run_at"],
+        "cutoff_col": "for_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_model_predictions",
+        "tag": "model-predictions-archive",
+        "columns": ["city_key", "for_date", "run_at", "lead_days", "predicted_max_c", "nws_max_c",
+                    "prev_max_c", "prev_source", "contributions", "inputs", "model_mae_c",
+                    "persistence_mae_c", "beats_persistence", "predicted_at", "model_version"],
+        "keep_days": 3,
+        "min_keep_days": 3,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 28.8 MiB on 18 Dec is the table with its indexes, and
+        # the row count is not read here.
+        "bytes_per_row": None,
+    },
+    # The hit tournament's frozen forecasts, by for_date. 41: the mirror
+    # copies a day by for_date once it is 40 days old (mirror_to_repo,
+    # "closed"), and must have reached the day before the cutoff. The one
+    # reader of older days, hit_tournament (120 days), reads them from these
+    # files (scripts/forecast_history.py). prune_hit_forecasts refuses while
+    # either forecast table holds a day before the cutoff (freeze_hit_forecasts
+    # would write it back) and a row frozen since yesterday's UTC midnight.
+    "hit_forecasts": {
+        "table": "derived_hit_forecasts",
+        "read_from": "v_prunable_hit_forecasts",
+        "pk": "hit_forecast_key",
+        "pk_joins": ["city_key", "for_date", "lane", "model", "known_at"],
+        "cutoff_col": "for_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_hit_forecasts",
+        "tag": "hit-forecasts-archive",
+        "columns": ["city_key", "for_date", "lane", "model", "forecast_max_c", "known_at", "frozen_at",
+                    "source_table"],
+        "keep_days": 41,
+        "min_keep_days": 41,
+        "mirror_first": True,
+        "mirrored_by_date": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: neither the row count nor the size is read here.
+        "bytes_per_row": None,
+    },
     "observations": {
         "table": "weather_observations",
         "pk": "obs_id",
@@ -1131,7 +1193,15 @@ def mirrored_through(table):
     except (OSError, ValueError):
         return None
     through = entry.get("through")
-    return dt.datetime.fromisoformat(through) if through else None
+    if not through:
+        return None
+    if len(through) == 10:
+        # A table copied by date once its days close ("closed" in
+        # mirror_to_repo) has every row dated on or before `through`: that is
+        # every row before the next UTC midnight.
+        day = dt.date.fromisoformat(through) + dt.timedelta(days=1)
+        return dt.datetime.combine(day, dt.time(), dt.timezone.utc)
+    return dt.datetime.fromisoformat(through)
 
 
 def mirror_needs(spec, cutoff, now=None):
@@ -1142,6 +1212,10 @@ def mirror_needs(spec, cutoff, now=None):
     (prune_forecast_features refuses anything captured since)."""
     if spec.get("mirrored_on"):
         return utc_midnight(cutoff)
+    if spec.get("mirrored_by_date"):
+        # Copied by the cutoff's own date column: every day before the cutoff
+        # must be in the mirror (mirrored_through reads a closed table's date).
+        return dt.datetime.combine(cutoff, dt.time(), dt.timezone.utc)
     return utc_midnight(now or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(days=1)
 
 

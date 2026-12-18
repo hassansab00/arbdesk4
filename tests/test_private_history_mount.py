@@ -43,9 +43,29 @@ def test_selects_complete_datasets_without_shortening_the_original_history(histo
     selected = prepare.history_paths(root, commit, ['forecasts', 'forecast_models'])
     assert len(selected) == 2
     assert all('/forecast' in p for p in selected)
-    assert len(prepare.history_paths(root, commit, list(prepare.HISTORY))) == 7
+    assert len(prepare.history_paths(root, commit, list(prepare.HISTORY))) == len(prepare.HISTORY) == 9
     for bad in ([], ['forecasts', 'forecasts'], ['original_side_evidence'], ['../forecasts']):
         with pytest.raises(ValueError):prepare.history_paths(root, commit, bad)
+
+
+def test_a_dataset_never_archived_yet_mounts_nothing_and_any_other_missing_one_refuses(history):
+    """model_predictions and hit_forecasts (22 Dec) have no index entry until
+    their first prune; their readers then read the database alone. A missing
+    established dataset is still a refusal."""
+    root, commit = history
+    index = json.loads((root / reader.INDEX).read_text())
+    del index['datasets']['model_predictions']
+    del index['datasets']['hit_forecasts']
+    del index['datasets']['probabilities']
+    (root / reader.INDEX).write_text(json.dumps(index))
+    receipt = json.loads((root / reader.RECEIPT).read_text())
+    receipt['files'][reader.INDEX] = archive.file_receipt(root / reader.INDEX)
+    (root / reader.RECEIPT).write_text(json.dumps(receipt))
+    git(root, 'add', '.');git(root, 'commit', '-qm', 'Synthetic index before the first forecast prune')
+    commit = git(root, 'rev-parse', 'HEAD')
+    selected = prepare.history_paths(root, commit, ['forecasts', 'model_predictions', 'hit_forecasts'])
+    assert selected == ['data/archive/forecasts/forecasts-2026-10-01-to-2026-10-01.csv.gz']
+    with pytest.raises(KeyError):prepare.history_paths(root, commit, ['forecasts', 'probabilities'])
 
 
 @pytest.mark.parametrize('fault', ['table', 'row_receipt', 'total', 'traversal', 'duplicate'])

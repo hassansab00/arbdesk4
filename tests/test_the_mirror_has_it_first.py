@@ -32,12 +32,17 @@ import mirror_to_repo as mirror  # noqa: E402
 
 UTC = dt.timezone.utc
 MIRRORED = sorted(n for n, s in ao.TABLES.items() if s.get("mirror_first"))
+# Copied a day at a time by a timestamp, or by the cutoff's own date column
+# once its days close (mirror_to_repo "closed"; 22 Dec).
+BY_DATE = sorted(n for n in MIRRORED if ao.TABLES[n].get("mirrored_by_date"))
+BY_DAY = sorted(set(MIRRORED) - set(BY_DATE))
 
 
 def test_the_datasets_the_mirror_copies_by_day_are_marked():
     assert MIRRORED == ["checkpoint_rows", "correlation", "forecast_features", "forecast_models", "forecast_variables",
-                        "job_log", "live_capture", "model_payloads", "model_skill", "probabilities",
-                        "s10_shadow", "trades", "variant_shadow"]
+                        "hit_forecasts", "job_log", "live_capture", "model_payloads", "model_predictions",
+                        "model_skill", "probabilities", "s10_shadow", "trades", "variant_shadow"]
+    assert BY_DATE == ["hit_forecasts"]
     assert ao.TABLES["trades"]["mirrored_on"] == "ingested_at"
 
 
@@ -56,10 +61,24 @@ REFUSES_UNMIRRORED = {
     "variant_shadow": ("ad4_variant_shadow_archive.sql", "decided_at"),
     "checkpoint_rows": ("ad4_checkpoint_archive.sql", "decided_at"),
     "s10_shadow": ("ad4_s10_shadow_archive.sql", "decided_at"),
+    "model_predictions": ("ad4_forecast_history_2.sql", "predicted_at"),
 }
 
 
-@pytest.mark.parametrize("name", MIRRORED)
+@pytest.mark.parametrize("name", BY_DATE)
+def test_a_table_copied_by_date_is_copied_by_the_cutoffs_own_column(name):
+    """The mirror holds every row dated on or before its `through`; the prune
+    takes rows dated before the cutoff. Copied by another column, the check
+    would protect nothing."""
+    spec = ao.TABLES[name]
+    m = mirror.TABLES[spec["table"]]
+    assert m["kind"] == "closed" and m["date"] == spec["cutoff_col"] and spec["cutoff_is_date"]
+    assert not m.get("via")
+    # The mirror closes a day well inside the keep, so a night's mirror covers it.
+    assert (m.get("after_days") or mirror.CLOSED_AFTER_DAYS) < spec["min_keep_days"]
+
+
+@pytest.mark.parametrize("name", BY_DAY)
 def test_the_mirror_copies_that_table_by_the_column_the_prune_bounds(name):
     """If the mirror copied by another column, the bound would protect
     nothing."""
@@ -134,7 +153,7 @@ def _export(monkeypatch, name, through, older=True):
     return rc, reads, logged
 
 
-@pytest.mark.parametrize("name", MIRRORED)
+@pytest.mark.parametrize("name", BY_DAY)
 def test_a_mirror_that_is_behind_stops_the_dataset(monkeypatch, capsys, name):
     """Last night's mirror did not reach the midnight: nothing is read,
     written or deleted, and the log says why."""
@@ -162,7 +181,7 @@ def test_a_mirror_that_has_caught_up_lets_the_export_run(monkeypatch, name):
     assert logged[0][0] == "ok"
 
 
-@pytest.mark.parametrize("name", MIRRORED)
+@pytest.mark.parametrize("name", BY_DAY)
 def test_a_new_table_with_nothing_old_enough_is_not_a_fault(monkeypatch, name):
     """A dataset's first night (live_capture, 11 Oct): the mirror copies it
     only after the archive, so the manifest cannot have it, and nothing is old
@@ -186,3 +205,36 @@ def test_the_probe_asks_for_one_row_older_than_the_cutoff(monkeypatch):
     (relation, params), = seen
     assert relation == "live_capture"
     assert ("captured_at", f"lt.{cutoff.isoformat()}") in params and ("limit", "1") in params
+
+
+def test_a_closed_tables_date_reads_as_the_midnight_after_it(monkeypatch, tmp_path):
+    """mirror_to_repo writes a closed table's `through` as a date: every row
+    dated on or before it. Read as a naive datetime it could not even be
+    compared with the midnight a prune needs."""
+    (tmp_path / "data" / "mirror").mkdir(parents=True)
+    (tmp_path / "data" / "mirror" / "manifest.json").write_text(json.dumps(
+        {"tables": {"derived_hit_forecasts": {"kind": "closed", "through": "2026-11-10"}}}))
+    monkeypatch.setattr(ao, "_root", lambda: str(tmp_path))
+    assert ao.mirrored_through("derived_hit_forecasts") == dt.datetime(2026, 11, 11, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("name", BY_DATE)
+def test_a_table_copied_by_date_needs_the_day_before_the_cutoff(monkeypatch, capsys, name):
+    """The prune takes rows dated before the cutoff: the mirror must have
+    closed the day before it. One day short stops the dataset; at it, or a
+    newer night, the export runs."""
+    spec = ao.TABLES[name]
+    cutoff = ao.cutoff_for(spec, spec["keep_days"])
+    need = dt.datetime.combine(cutoff, dt.time(), UTC)
+    assert ao.mirror_needs(spec, cutoff) == need
+    rc, reads, logged = _export(monkeypatch, name, need - dt.timedelta(days=1))
+    assert rc == 1 and reads == []
+    assert logged[0][0] == "attention" and logged[0][1]["mirror_needed"] == need.isoformat()
+    assert "THE MIRROR IS BEHIND" in capsys.readouterr().err
+    for have in (need, need + dt.timedelta(days=30)):
+        rc, reads, logged = _export(monkeypatch, name, have)
+        assert rc == 0 and reads == [cutoff]
+    rc, reads, logged = _export(monkeypatch, name, None, older=False)
+    assert rc == 0 and reads == []
+    rc, reads, logged = _export(monkeypatch, name, None, older=True)
+    assert rc == 1 and reads == []
