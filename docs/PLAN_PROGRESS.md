@@ -2588,3 +2588,26 @@ registered; traded calls stay. Details and checks in
 `docs/private_original_side_sealed_parts.md` ("Retiring sealed calls' live
 rows"). The space this frees is not measured; it will be read after the first
 nights it runs.
+
+### Measure what fills the city validation reports (18 Dec 2026)
+
+`derived_city_prediction_validation` is rebuilt every night, so in "Move all
+five" it is trimmed rather than archived. Which parts of a report are large is
+not measured, and a trim cannot be planned without it. The nightly storage
+receipt (`scripts/storage_acceptance.py`) now also prints
+`city_validation_report_weight`: one bounded read of the `noon` reports (48
+cities, 3 scopes), with the compact JSON size of each top-level report key and
+of each scope. Sizes are before Postgres compression, so they rank the parts
+rather than give stored bytes. It reads only and, like the other breakdowns,
+an unreadable read never changes the capacity verdict.
+
+Read from the code, not measured: `learning` and `model_selection` do not
+depend on the scope, so each is written three times per city and checkpoint;
+the site shows them for every scope and `predictive_primary.py` reads
+`model_selection` from the served scope only.
+
+Resolution verdicts (the next of the five): 63,192 rows in the archive mirror
+of 18 Dec, all unique, at most two per band and no band with two winners, so
+compacting frees little. The calibration and settlement views read every
+verdict and join each to its band, which is whole-history too, so verdicts
+move with bands and their readers, not alone.

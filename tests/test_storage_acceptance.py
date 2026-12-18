@@ -164,6 +164,7 @@ def test_the_receipt_names_what_lies_outside_the_public_tables(monkeypatch, caps
     monkeypatch.setattr(common, '_get', lambda url, **kw: seen.append((url, kw)) or Response())
     monkeypatch.setattr(common, 'rpc', lambda *a, **k: receipt(2000))
     monkeypatch.setattr(storage, 'read_breakdown', lambda: [])
+    monkeypatch.setattr(storage, 'read_report_weight', lambda: None)
     monkeypatch.setattr(common, 'log_run', lambda *args: None)
     assert storage.main() == 0
     printed = json.loads(capsys.readouterr().out.splitlines()[0])
@@ -199,3 +200,52 @@ def test_the_outside_view_is_read_only_and_service_role_only():
         assert word not in sql
     assert 'revoke all on public.v_storage_outside_public from public, anon, authenticated' in sql
     assert 'grant select on public.v_storage_outside_public to service_role' in sql
+
+
+def test_the_receipt_says_what_fills_the_city_validation_reports():
+    rows = [{'scope': 'served', 'report': {'learning': ['x' * 1000], 'city': 'a'}},
+            {'scope': 'wxrd3', 'report': {'learning': ['x' * 1000], 'city': 'a'}}]
+    weight = storage.report_weight(rows)
+    assert weight['checkpoint'] == 'noon' and weight['rows'] == 2
+    top = weight['largest_keys_kib'][0]
+    assert top['key'] == 'learning' and top['kib'] == round(2 * 1006 / 1024, 1)
+    assert top['share_pct'] > 99
+    assert set(weight['by_scope_kib']) == {'served', 'wxrd3'}
+
+
+@pytest.mark.parametrize('row', [{'scope': 'served', 'report': None}, {'scope': None, 'report': {}}])
+def test_a_report_row_that_is_not_one_is_refused(row):
+    with pytest.raises(ValueError):
+        storage.report_weight([row])
+
+
+def test_the_report_weight_is_one_short_read_of_one_checkpoint(monkeypatch):
+    import common
+    seen = []
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [{'scope': 'served', 'report': {'city': 'a'}}]
+    monkeypatch.setattr(common, '_cfg', lambda: {'url': 'https://db.example', 'key': 'k'})
+    monkeypatch.setattr(common, '_headers', lambda: {})
+    monkeypatch.setattr(common, '_get', lambda url, **kw: seen.append((url, kw)) or Response())
+    assert storage.read_report_weight()['rows'] == 1
+    (url, kw), = seen
+    assert url.endswith('/rest/v1/v_city_prediction_validation')
+    assert kw['params']['checkpoint'] == 'eq.noon' and kw['timeout'] <= 20
+
+
+def test_an_unreadable_report_weight_never_changes_the_verdict(monkeypatch, capsys):
+    import common
+    monkeypatch.setattr(common, 'rpc', lambda *a, **k: receipt(400))
+    monkeypatch.setattr(storage, 'read_breakdown', lambda: [])
+    monkeypatch.setattr(storage, 'read_outside', lambda: [])
+    monkeypatch.setattr(storage, 'read_report_weight', lambda: (_ for _ in ()).throw(TimeoutError('slow')))
+    monkeypatch.setattr(common, 'log_run', lambda *args: None)
+    assert storage.main() == 0
+    printed = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert printed['capacity_ok'] is True and printed['city_validation_report_weight'] is None
+    assert printed['city_validation_report_weight_error'].startswith('TimeoutError')
