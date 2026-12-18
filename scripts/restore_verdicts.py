@@ -12,6 +12,9 @@ script puts back the verdicts that were archived before that trigger existed:
 it reads every resolution file the archive index lists, from the repository,
 and offers each row to the ledger. The ledger's key ignores a verdict it
 already holds, so running it again adds nothing and it is safe every night.
+A verdict that has since left the ledger for the archive is counted in
+resolution_verdict_tallies, and a trigger drops it when it is offered again
+(sql/ad4_settlement_history.sql, 20 Dec), so it is not counted twice.
 
 Reads the repository and writes one append-only table. Deletes nothing.
 """

@@ -292,6 +292,7 @@ NOT_MIRRORED = {
     "derived_city_prediction_validation": "Rebuildable summary of mirrored immutable calls, outcomes and day reviews; no unique research content.",
     "research_captures": "JSON copies of six mirrored tables; the archive exports it at 2 days",
     "paper_resolution_evidence": "archived at 1 day once its verdict is in resolution_verdicts and no settlement cites it",
+    "resolution_verdict_tallies": "The capture times of the venue verdicts that left resolution_verdicts through the archive (20 Dec), counted per verdict triple and winner; rebuildable from the mirror's copy of resolution_verdicts and the archive's verdicts files, which hold every row it counts. Never pruned.",
     "live_weather": "one row per city, overwritten every run; its readings are weather_observations",
     "book_ladder_cache": "a cache of book_snapshots, rebuilt by trigger",
     "archive_daily_city_presence": "rebuildable from data/archive; the prune's own coverage proof",

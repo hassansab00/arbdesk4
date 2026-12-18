@@ -116,8 +116,11 @@ def test_the_reclaim_allow_list_is_ad4_66s():
     ad4_66 = (ROOT / "sql" / "ad4_66_reclaim_archived_tables.sql").read_text()
     theirs = ad4_66[ad4_66.index("v_allowed constant text[] := array["):]
     theirs = theirs[:theirs.index("];")]
-    assert re.findall(r"'(\w+)'", ours) == re.findall(r"'(\w+)'", theirs)
-    assert "'s10_shadow_checkpoints'" in ours
+    # ad4_66 is the newest list; a later dataset (settlement history, 20 Dec)
+    # adds to its end. Every table allowed here is still allowed there.
+    ours, theirs = re.findall(r"'(\w+)'", ours), re.findall(r"'(\w+)'", theirs)
+    assert theirs[:len(ours)] == ours
+    assert "s10_shadow_checkpoints" in ours
 
 
 def test_no_job_reads_the_s10_shadow_archive():

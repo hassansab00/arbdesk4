@@ -2611,3 +2611,44 @@ of 18 Dec, all unique, at most two per band and no band with two winners, so
 compacting frees little. The calibration and settlement views read every
 verdict and join each to its band, which is whole-history too, so verdicts
 move with bands and their readers, not alone.
+
+### Settlement history to the archive (20 Dec 2026)
+
+`sql/ad4_settlement_history.sql` (migration `20261220100000`) moves old rows
+of the venue's verdict ledger (`resolution_verdicts`) to the private archive
+while every reader keeps the same answers.
+
+Who reads the ledger: the band and market settlement views
+(`v_venue_band_resolution`, `v_venue_market_resolution`, and through them the
+calibration, scorecard and settlement views), the stored copy of the band view
+(`mv_venue_band_resolution`), `paper_settlement._proven` and the confirmation
+queue through it, the evidence prune (only for proofs still in
+`paper_resolution_evidence`), the nightly restore of verdicts, and the mirror.
+No page or script reads a single old verdict row; they read what each band and
+market settled to and how many verdicts said so.
+
+So before a verdict leaves, `prune_resolution_verdicts` writes it into
+`resolution_verdict_tallies`: one row per condition, token pair and winner,
+with every capture time it stood for. The two settlement views read the ledger
+and the tallies together and give the same rows as before; a test runs them
+against a copy that keeps every row. `v_proven_conditions` (ledger plus
+tallies) replaces the ledger in `_proven`. A trigger drops a re-offered
+verdict that is already tallied, so the nightly restore cannot count it twice.
+
+The prune keeps 14 days (it refuses fewer than 7), takes only rows some band
+carries, never one whose proof is still in `paper_resolution_evidence`, never
+the newest verdict (the freshness check reads it), and it refuses to run
+while a row the mirror has not copied would go. It has the usual guards: an explicit dry run, the exact row
+count, refusal of a signed dataset, one run at a time, and a rollback if the
+rows deleted or tallied differ from the count. The archive job's `verdicts`
+dataset exports through `v_prunable_resolution_verdicts` first.
+
+`mv_venue_band_resolution` now stores only bands of markets that resolved in
+the last 50 days. Its one reader, the prediction ladder, reads 45.
+
+Left whole, on purpose: `bands` (most of the platform joins to it, and the
+tallies point at it), `markets` with its rules text (old rules are read again
+by the rule checks, the sealed original-side packets and the settlement
+agreement), and `fact_band_outcome` (already the compact settled record, with
+many readers). How much space this frees is not measured; it will be read
+after the first nights it runs.

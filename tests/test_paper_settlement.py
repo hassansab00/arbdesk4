@@ -72,7 +72,7 @@ def test_closed_markets_build_evidence_without_an_open_position(monkeypatch):
 
     def all_rows(path,params,**kwargs):
         if path=='paper_positions': return []
-        if path=='resolution_verdicts': return []
+        if path=='v_proven_conditions': return []
         if path=='markets': return [{'market_id':'market-1','resolution_date':'2026-09-12'}]
         if path=='bands': return [band]
         raise AssertionError(path)
@@ -104,7 +104,7 @@ def test_proven_condition_still_settles_held_inventory_after_archive(monkeypatch
     paid,asked,writes=[],[],[]
     def rows(table,params=None,**kw):
         if table=='paper_positions': return [] if paid else [dict(band_id='held',account_id='desk',side='NO')]
-        if table=='resolution_verdicts': return [dict(condition_id='condition')]
+        if table=='v_proven_conditions': return [dict(condition_id='condition')]
         if table=='paper_resolution_evidence':
             return [dict(proof_id='retained-proof',winning_token='no',gamma=gamma,clob=clob)] if retained else []
         raise AssertionError(table)
@@ -131,7 +131,7 @@ def test_disagreeing_proof_never_pays_a_proven_held_position(monkeypatch, retain
     clob['tokens'][0]['winner']=True
     def rows(table,params=None,**kw):
         if table=='paper_positions': return [dict(band_id='held',account_id='desk',side='NO')]
-        if table=='resolution_verdicts': return [dict(condition_id='condition')]
+        if table=='v_proven_conditions': return [dict(condition_id='condition')]
         if table=='paper_resolution_evidence':
             return [dict(proof_id='bad-proof',winning_token='no',gamma=gamma,clob=clob)] if retained else []
         raise AssertionError(table)

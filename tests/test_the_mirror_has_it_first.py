@@ -37,7 +37,7 @@ MIRRORED = sorted(n for n, s in ao.TABLES.items() if s.get("mirror_first"))
 def test_the_datasets_the_mirror_copies_by_day_are_marked():
     assert MIRRORED == ["checkpoint_rows", "correlation", "forecast_features", "forecast_models", "forecast_variables",
                         "job_log", "live_capture", "model_payloads", "model_skill", "probabilities",
-                        "s10_shadow", "trades", "variant_shadow"]
+                        "s10_shadow", "trades", "variant_shadow", "verdicts"]
     assert ao.TABLES["trades"]["mirrored_on"] == "ingested_at"
 
 
@@ -56,6 +56,7 @@ REFUSES_UNMIRRORED = {
     "variant_shadow": ("ad4_variant_shadow_archive.sql", "decided_at"),
     "checkpoint_rows": ("ad4_checkpoint_archive.sql", "decided_at"),
     "s10_shadow": ("ad4_s10_shadow_archive.sql", "decided_at"),
+    "verdicts": ("ad4_settlement_history.sql", "recorded_at"),
 }
 
 

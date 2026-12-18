@@ -133,11 +133,12 @@ def test_a_killed_run_leaves_an_attention_row(monkeypatch):
 
 def test_the_ledger_is_asked_only_about_the_candidates(monkeypatch):
     """It read all 20,062 verdicts per run; now only the candidates', 50 at a
-    time, and the bands it drops are exactly the proven ones."""
+    time, and the bands it drops are exactly the proven ones. Since 20 Dec it
+    asks v_proven_conditions: the ledger's and the archived verdicts' tallies."""
     asked = []
 
     def rest_all(path, params=None, **k):
-        assert path == "resolution_verdicts"
+        assert path == "v_proven_conditions"
         ids = params["condition_id"][4:-1].split(",")
         asked.append(len(ids))
         return [{"condition_id": c} for c in ids if c.endswith("1")]
