@@ -2611,3 +2611,41 @@ of 18 Dec, all unique, at most two per band and no band with two winners, so
 compacting frees little. The calibration and settlement views read every
 verdict and join each to its band, which is whole-history too, so verdicts
 move with bands and their readers, not alone.
+
+### Four forecast-history tables keep a recent window; older rows read from the private archive (19 Dec 2026)
+
+Hassan, 15 Dec: "Supabase keeps recent data only, full history in the private
+archive, the platform reads history from the archive"; 18 Dec: all history out
+of Supabase before 28 Dec. Four more tables become archive datasets
+(`scripts/archive_observations.py`, run nightly by `archive_observations.yml`
+through `scripts/private_retirement.py`), each with a service-role
+`v_prunable_<x>` view carrying every column and a guarded
+`prune_<x>(p_keep_days, p_dry_run, p_before, p_expected_rows)`
+(`sql/ad4_forecast_history_easy.sql`, migration
+`20261219100000_forecast_history_easy.sql`). Every prune refuses under its
+floor, without an explicit dry run, without the archive's exact count for a
+commit, while a signed manifest names it, and while a doomed row may not be in
+the mirror yet; it locks the table and rolls back if it deletes another count.
+
+| Dataset | Table | Keep (floor) | Readers checked, and the table's own guard |
+| --- | --- | --- | --- |
+| `band_day_volume` | `derived_band_day_volume` | 16 days by `trade_date` | No page or job reads it; `refresh_derived` writes it from `trades_observed` (kept 1 day). The trade backfill reaches a band-day 14 days old (7 days before first sight, carried 7 after), and a pruned band-day would be re-created short, so 16, and the prune refuses while `trades_observed` holds a trade dated before the cutoff or a doomed band-day was recomputed since yesterday's UTC midnight. |
+| `resolution_attempts` | `weather_resolution_attempts` | 15 days by `for_date` | `weather_outcomes` reads the attempts of its `--days` window (14 by default, 3 intraday). Append-only: the delete runs under the archive exemption. |
+| `forecast_latest` | `derived_forecast_latest` | 46 days by `for_date` | The convergence views read `v_forecast_latest` from `current_date-45`; `freeze_forecast_latest` rewrites only the days `weather_forecasts` holds (3), and the prune refuses while it holds a day before the cutoff. `backtest_readiness` asks whether any older day has a frozen forecast: the new `derived_forecast_latest_days` keeps every (city, day) that left, and the redefined function reads it, so its answer is unchanged (proven in `tests/database/forecast-history-easy.cjs`). |
+| `forecast_skill` | `derived_forecast_skill` | 14 days by `computed_at`, and the newest row per city, lead and evidence scope always | Every database reader takes the newest row per city and lead; `signal_engine` reads 14 days. The backtest's row standing at an instant now comes through `scripts/skill_history.py`: the database first, the private archive's `forecast_skill` files below the cut, refusing if the cut's file is not mounted or the cut moved mid-run. `backtest.yml` and `pipeline_daily.yml` mount it (`--with-history ...,forecast_skill`). |
+
+The two date-closed mirrors (`derived_band_day_volume` after 9 days,
+`derived_forecast_latest` after 40) record `through` as a date; the archive now
+reads that as the midnight after it and requires the day before the cutoff
+(`mirrored_by_date`). `request_reclaim` and `sql/ad4_66_reclaim_archived_tables.sql`
+allow the four tables; `job_sla` has `archive_band_day_volume`,
+`archive_resolution_attempts`, `archive_forecast_latest`, `archive_forecast_skill`.
+
+What shows less after this: the `/databank` inventory's "Forecast skill" row
+count counts the rows the database still holds (as "City correlation" already
+does); the proprietary export and `v_weather_resolution_collection_health`
+count only the attempts the database holds; a manual `pipeline_daily` run with
+`outcome_days` above 15 sees only the attempts still in the database.
+
+Not applied live: the migration waits for its own approval. Sizes freed: not
+measured.
