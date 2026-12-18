@@ -21,6 +21,15 @@ async function owner(request:Request,client:NonNullable<ReturnType<typeof servic
  }
  return privateOperatorOwner(request);
 }
+/** The live readers see every call until a sealed part's calls leave the
+ * live tables (20261218120000); then only the private archive reader does.
+ * Before that function is installed nothing can have left. */
+async function liveComplete(client:NonNullable<ReturnType<typeof serviceClient>>):Promise<boolean>{
+ const {data,error}=await client.rpc('original_side_live_reads_complete');
+ if(error)return (error as {code?:string}).code==='PGRST202';
+ return data===true;
+}
+const archived=()=>fail('Older paper history is in the private archive, and its reader is not configured here.',503);
 function validDate(value:string|null):value is string{return !!value&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'));}
 
 async function read(request:Request){
@@ -50,6 +59,7 @@ async function read(request:Request){
   const stake=url.searchParams.get('stake')??'10';
   if(!/^\d{1,7}(\.\d{1,6})?$/.test(stake)||Number(stake)<=0||Number(stake)>1000000)return fail('Invalid comparison stake.',400);
   if(process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN)return answer({data:await readPrivateHistory(client,id,{op:'call',call,account:url.searchParams.get('account')||null,stake},process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN),error:null});
+  if(!await liveComplete(client))return archived();
   const {data,error}=await client.rpc('read_original_side_call',{p_owner:id,p_call:call,p_account:url.searchParams.get('account')||null,p_stake:stake});
   return error?fail(error.message,503):answer({data,error:null});
  }
@@ -75,6 +85,7 @@ async function read(request:Request){
   const response=answer({data:await readPrivateHistory(client,id,{op:'history',from,to,cities,checkpoints,account:url.searchParams.get('account')||null,stake,offset},process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN),error:null});
   if(op==='export')response.headers.set('Content-Disposition','attachment; filename="original-bucket-sides.json"');return response;
  }
+ if(!await liveComplete(client))return archived();
  const {data,error}=await client.rpc('read_original_side_history',{p_owner:id,p_from:from,p_to:to,p_cities:cities,
   p_checkpoints:checkpoints,p_account:url.searchParams.get('account')||null,p_stake:stake,p_offset:offset,p_limit:100});
  if(error)return fail(error.message,503);
@@ -102,6 +113,7 @@ async function write(request:Request){
   if(body.rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))return fail('Exact source rows required.',400);
   if(body.account!=null&&typeof body.account!=='string')return fail('Invalid private account.',400);
   if(process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN)return answer({data:await readPrivateHistory(client,id,{op:'resolve',rows:body.rows,account:typeof body.account==='string'?body.account:null,stake},process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN),error:null});
+  if(!await liveComplete(client))return archived();
   const {data,error}=await client.rpc('resolve_original_side_history_rows',{p_owner:id,p_rows:body.rows,p_account:body.account||null,p_stake:body.stake??'10'});
   return error?fail(error.message,503):answer({data,error:null});
  }

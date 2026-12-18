@@ -251,3 +251,10 @@ ad4_original_side_source_parts.sql
 # request_reclaim with s10_shadow_checkpoints allowed, and seeds its job_sla
 # row (ad4_91).
 ad4_s10_shadow_archive.sql
+
+# Sealed paper-desk calls that never traded leave the live original-side
+# tables; traded calls, shared books and receipts stay (18 Dec, stage D of
+# "Move all five"). After ad4_70_archive_exemption.sql (deletes run under the
+# archive exemption) and ad4_original_side_source_parts.sql, whose prune it
+# re-states. Needs the sealed-part registry of 20261213 and continuity v2.
+ad4_original_side_retire_sealed.sql

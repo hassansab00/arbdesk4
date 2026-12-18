@@ -51,14 +51,20 @@ def test_the_floor_is_the_lineups_week():
     assert "checkpoint_history.read(" in (ROOT / "scripts" / "strategy_learn.py").read_text()
 
 
-def test_the_migration_is_the_sql_file_and_installs_last():
+def test_the_migration_is_the_sql_file_and_installs_after_what_it_needs():
     assert MIGRATION.read_text() == SQL.read_text()
     order = [line.strip() for line in (ROOT / "sql" / "INSTALL_ORDER.txt").read_text().splitlines()
              if line.strip() and not line.strip().startswith("#")]
-    assert order[-1] == "ad4_s10_shadow_archive.sql"
+    assert order.count("ad4_s10_shadow_archive.sql") == 1
     for before in ("ad4_70_archive_exemption.sql", "ad4_checkpoint_archive.sql", "ad4_66_reclaim_archived_tables.sql"):
         assert order.index(before) < order.index("ad4_s10_shadow_archive.sql")
-    assert sorted(m.name for m in (ROOT / "supabase" / "migrations").glob("*.sql"))[-1] == MIGRATION.name
+    names = sorted(m.name for m in (ROOT / "supabase" / "migrations").glob("*.sql"))
+    assert MIGRATION.name in names
+    # Later migrations may follow; none may re-state request_reclaim without
+    # keeping s10_shadow_checkpoints allowed.
+    for later in names[names.index(MIGRATION.name) + 1:]:
+        text = (ROOT / "supabase" / "migrations" / later).read_text()
+        assert "function public.request_reclaim" not in text or "s10_shadow_checkpoints" in text
 
 
 def test_every_column_of_the_table_is_exported():

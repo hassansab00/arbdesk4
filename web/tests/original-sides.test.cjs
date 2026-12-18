@@ -70,12 +70,37 @@ test('owner receipt installs a private HttpOnly cookie and never funds or activa
 });
 test('bounded shared history preserves decimal strings, nulls and truncation',async()=>{
  const prior=auth.serviceClient,calls=[];const payload={rows:[{call_id:'immutable',sides:{YES:{hypothetical_net_pnl:null},NO:{paper_orders:[]}}}],truncated:true,comparison_stake:'12.500000'};
- auth.serviceClient=()=>({rpc:async(n,p)=>{calls.push([n,p]);return{data:n==='verify_original_side_session'?owner:payload,error:null};}});
+ auth.serviceClient=()=>({rpc:async(n,p)=>{calls.push([n,p]);return{data:n==='verify_original_side_session'?owner:n==='original_side_live_reads_complete'?true:payload,error:null};}});
  try{const response=await route.GET(request('/api/original-sides?from=2026-11-01&to=2026-11-11&cities=amsterdam&stake=12.500000',null,true));
   assert.equal(response.status,200);assert.deepEqual((await response.json()).data,payload);
-  assert.equal(calls[1][0],'read_original_side_history');assert.equal(calls[1][1].p_owner,owner);assert.equal(calls[1][1].p_stake,'12.500000');assert.equal(calls[1][1].p_limit,100);
+  assert.equal(calls[1][0],'original_side_live_reads_complete');
+  assert.equal(calls[2][0],'read_original_side_history');assert.equal(calls[2][1].p_owner,owner);assert.equal(calls[2][1].p_stake,'12.500000');assert.equal(calls[2][1].p_limit,100);
   assert.equal((await route.GET(request('/api/original-sides?from=2026-01-01&to=2026-11-11',null,true))).status,400);
   assert.equal((await route.POST(request('/api/original-sides',{op:'resolve',rows:Array(301).fill({})},true))).status,400);
+ }finally{auth.serviceClient=prior;}
+});
+test('once sealed calls leave the live tables, live history reads refuse rather than answer partly',async()=>{
+ const prior=auth.serviceClient;let guard={data:false,error:null},calls=[];
+ auth.serviceClient=()=>({rpc:async(n,p)=>{calls.push(n);
+  if(n==='verify_original_side_session')return{data:owner,error:null};
+  if(n==='original_side_live_reads_complete')return guard;
+  return{data:{rows:[]},error:null};}});
+ const reads=()=>[route.GET(request('/api/original-sides?from=2026-11-01&to=2026-11-11',null,true)),
+  route.GET(request('/api/original-sides?op=call&call='+owner,null,true)),
+  route.POST(request('/api/original-sides',{op:'resolve',rows:[{call_id:owner}]},true))];
+ try{
+  for(const response of await Promise.all(reads())){
+   assert.equal(response.status,503);assert.match((await response.json()).error.message,/private archive/);
+  }
+  assert.deepEqual(calls.filter(n=>/^(read_original_side_(call|history)|resolve_original_side_history_rows)$/.test(n)),[],'no partial live read');
+  // Before the function exists nothing can have left: the live readers answer.
+  guard={data:null,error:{code:'PGRST202',message:'Could not find the function'}};calls=[];
+  for(const response of await Promise.all(reads()))assert.equal(response.status,200);
+  assert.deepEqual(calls.filter(n=>n!=='verify_original_side_session'&&n!=='original_side_live_reads_complete').sort(),
+   ['read_original_side_call','read_original_side_history','resolve_original_side_history_rows']);
+  // Any other failure of the check refuses too.
+  guard={data:null,error:{code:'57014',message:'timeout'}};
+  for(const response of await Promise.all(reads()))assert.equal(response.status,503);
  }finally{auth.serviceClient=prior;}
 });
 test('private write commands supply only the verified owner and saving stays inactive',async()=>{

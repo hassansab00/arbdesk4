@@ -60,6 +60,7 @@ jobs:
       # Original-side sealing (stage C) runs only when this variable is `on`;
       # unset or anything else, private_archive_incremental.py seals nothing.
       AD4_ORIGINAL_SIDE_SEALING: ${{ vars.AD4_ORIGINAL_SIDE_SEALING }}
+      AD4_PRIVATE_RETIREMENT: ${{ vars.AD4_PRIVATE_RETIREMENT }}
     steps:
       - uses: actions/checkout@v4
         with:

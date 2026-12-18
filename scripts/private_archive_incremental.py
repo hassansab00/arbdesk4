@@ -289,6 +289,16 @@ def incremental(root, names, token, *, today=None, recovery_rows=None):
         result['remote_commit'] = pushed[-1]
         result['original_side_sources'] = sources
         result['ok'] = result['ok'] and sources['ok']
+        # Off unless AD4_PRIVATE_RETIREMENT is on too: then the observation-
+        # only calls of parts an earlier run registered leave the live tables.
+        from private_original_sides import retire_sealed
+        try:
+            retirement = retire_sealed(root, pushed[-1], today or started.date())
+        except Exception:
+            retirement = dict(ok=False,
+                reason='Retirement refused before any part; sealed parts retained')
+        result['original_side_retirement'] = retirement
+        result['ok'] = result['ok'] and retirement['ok']
     return result
 
 
