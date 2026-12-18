@@ -37,7 +37,8 @@ LARGEST = 40
 # is refused rather than summed.
 BREAKDOWN_ROWS = 1000
 BREAKDOWN_VIEW = 'v_storage_report'  # read only (tools/gen_provenance.py maps a literal REST path as a write)
-BREAKDOWN_TIMEOUT_S = 20   # the step has 120 s; the receipt's RPC and log take at most 45
+BREAKDOWN_TIMEOUT_S = 20   # the step has 120 s; the receipt's RPC and log take at most 45,
+                           # and the three bounded reads below at most 20 each
 
 
 def largest(rows, limit=LARGEST):
@@ -113,6 +114,55 @@ def read_outside():
     return out
 
 
+REPORT_WEIGHT_VIEW = 'v_city_prediction_validation'  # read only
+REPORT_WEIGHT_CHECKPOINT = 'noon'   # one checkpoint of eight: 48 cities x 3 scopes
+REPORT_WEIGHT_ROWS = 400
+REPORT_WEIGHT_KEYS = 12
+
+
+def report_weight(rows, checkpoint=REPORT_WEIGHT_CHECKPOINT):
+    """What fills the city validation reports, for one checkpoint, in KiB.
+
+    derived_city_prediction_validation is rebuilt every night, so it is trimmed
+    rather than archived; a trim has to be planned from which parts of the
+    report are big. Sizes are compact JSON text before Postgres compresses it,
+    so they say which parts are big, not exactly what the table stores.
+    """
+    by_key, by_scope, total = {}, {}, 0
+    for row in rows or []:
+        report, scope = row.get('report'), row.get('scope')
+        if not isinstance(report, dict) or not isinstance(scope, str):
+            raise ValueError('invalid city validation report row')
+        for key, value in report.items():
+            size = len(json.dumps(value, separators=(',', ':'), ensure_ascii=False,
+                                  allow_nan=False).encode('utf-8'))
+            by_key[key] = by_key.get(key, 0) + size
+            by_scope[scope] = by_scope.get(scope, 0) + size
+            total += size
+    largest_keys = sorted(by_key.items(), key=lambda kv: (-kv[1], kv[0]))[:REPORT_WEIGHT_KEYS]
+    return {'checkpoint': checkpoint, 'rows': len(rows or []),
+            'json_kib': round(total / 1024, 1),
+            'by_scope_kib': {k: round(v / 1024, 1) for k, v in sorted(by_scope.items())},
+            'largest_keys_kib': [{'key': k, 'kib': round(v / 1024, 1),
+                                  'share_pct': round(100 * v / total, 1) if total else None}
+                                 for k, v in largest_keys]}
+
+
+def read_report_weight():
+    """One bounded GET of one checkpoint's reports, like the breakdown."""
+    import common
+    response = common._get(f"{common._cfg()['url']}/rest/v1/{REPORT_WEIGHT_VIEW}",
+                           headers=common._headers(), timeout=BREAKDOWN_TIMEOUT_S,
+                           params={'select': 'scope,report',
+                                   'checkpoint': f'eq.{REPORT_WEIGHT_CHECKPOINT}',
+                                   'limit': str(REPORT_WEIGHT_ROWS)})
+    response.raise_for_status()
+    rows = response.json()
+    if len(rows) >= REPORT_WEIGHT_ROWS:
+        raise ValueError(f'{len(rows)} reports: the weight would be cut short')
+    return report_weight(rows)
+
+
 def main():
     from common import rpc, log_run
     try:
@@ -140,6 +190,11 @@ def main():
     except Exception as exc:
         report['largest_outside_public'] = None
         report['largest_outside_public_error'] = f'{type(exc).__name__}: {exc}'[:200]
+    try:
+        report['city_validation_report_weight'] = read_report_weight()
+    except Exception as exc:
+        report['city_validation_report_weight'] = None
+        report['city_validation_report_weight_error'] = f'{type(exc).__name__}: {exc}'[:200]
     print(json.dumps(report, sort_keys=True))
     if not report['capacity_ok']:
         print(f"::warning::Database is {report['db_mb']} MiB; capacity target is below "
