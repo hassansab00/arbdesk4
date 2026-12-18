@@ -124,3 +124,41 @@ the same per-table digest as a sealed part. It is pushed and read back before
 only once it is registered (migration `20261217100000`). The reader loads a
 source part only for one call or exact rows; a row from the rolling bundle or
 a sealed part wins, and a call in both a sealed and a source part is refused.
+
+## Retiring sealed calls' live rows (stage D, 18 Dec)
+
+Once a sealed part has been registered for at least 12 hours,
+`retire_sealed()` (run by the nightly private preservation job after
+`freeze_sources()`, only while both `AD4_ORIGINAL_SIDE_SEALING` and
+`AD4_PRIVATE_RETIREMENT` are `on`) asks
+`retire_original_side_sealed_v1` (migration `20261218120000`) to remove the
+part's observation-only calls from the live original-side tables. A call is
+observation-only when no decision, order, ledger row (by call or by one of its
+settlements) or account-tied stage event names it. Traded calls stay live, and
+so does any book or resolution receipt still referenced by a remaining quote or
+settlement.
+
+The function refuses unless the part's live rows still match its registered
+digests, deletes under the archive exemption, checks the deleted counts
+against the part's members and the kept calls' digests against their values
+before the delete, and records the part in
+`private_original_side_retired_parts` and each call in
+`private_original_side_retired_calls` (both append-only). A retired part is
+never retired twice. At most 8 parts are retired a night.
+
+What still reads the same after retirement:
+
+- continuity v2 compares a retired part's kept calls with the digests stored
+  at retirement and treats its retired evaluations as archived, so the rolling
+  bundle does not try to re-export them;
+- `begin_original_side_history_archive` keeps retired calls in its
+  dependency snapshot, so the history archive's dependencies do not change;
+- `register_original_side_call` returns `eligibility: retired` for a retired
+  call rather than registering it again;
+- the runtime, the unregistered-first-calls list and the checkpoint prune
+  leave sealed calls out.
+
+The site's private paper history reads the archive when
+`AD4_PRIVATE_ARCHIVE_READ_TOKEN` is set. Without it, once any part has been
+retired (`original_side_live_reads_complete()` false), the live history
+routes answer 503 rather than a partial history.

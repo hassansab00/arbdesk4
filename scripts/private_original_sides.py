@@ -68,6 +68,13 @@ SEAL_WAIT_DAYS = 8
 # Design choice, not a measurement: each part costs one full restore and one
 # commit, so a nightly run seals at most this many and leaves the rest for later.
 SEAL_PARTS_PER_RUN = 2
+# Stage D (supabase/migrations/20261218120000_original_side_retire_sealed.sql):
+# a registered part's observation-only calls leave the live tables. Only with
+# sealing on and AD4_PRIVATE_RETIREMENT on; the database refuses a part
+# registered less than 12 hours earlier or whose live rows changed.
+RETIREMENT_VARIABLE = 'AD4_PRIVATE_RETIREMENT'
+RETIRE_PARTS_PER_RUN = 8
+RETIRE_STATES = {'retired', 'already_retired', 'registered_too_recently', 'nothing_retirable'}
 UUID = r'[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
 # Source parts (17 Dec): the unregistered first calls the checkpoint prune
 # would take, frozen as the row original_side_projection builds from
@@ -849,6 +856,71 @@ def seal(root, commit, today, publish):
                     reason='Stage A sealing functions are not in the database; nothing changed')
     return dict(ok=True, state='sealed' if sealed else 'nothing_sealable', parts=sealed,
                 registered_again=registered, remote_commit=commit, live_retirement_allowed=False)
+
+
+def _retire(entry, commit):
+    """One part's observation-only calls leave the live tables; a retry
+    returns the earlier result and removes nothing."""
+    part = dict(part_sha256=entry['sha256'], private_commit=commit, file=entry['file'], bytes=entry['bytes'])
+    try:
+        response = rpc('retire_original_side_sealed_v1', dict(p_part=part))
+    except Exception as error:
+        if missing_function(error):
+            raise SealingUnavailable() from None
+        raise
+    if (not isinstance(response, dict) or response.get('part_sha256') != entry['sha256']
+            or response.get('state') not in RETIRE_STATES):
+        raise ValueError('Sealed part retirement did not answer for the part')
+    if response['state'] in ('retired', 'already_retired'):
+        deleted = response.get('deleted')
+        if (type(response.get('retired_calls')) is not int or type(response.get('kept_calls')) is not int
+                or response['retired_calls'] + response['kept_calls'] != len(entry['calls'])
+                or not isinstance(deleted, dict) or set(deleted) - set(entry['rows'])
+                or any(type(n) is not int or not 0 <= n <= entry['rows'][t] for t, n in deleted.items())):
+            raise ValueError('Sealed part retirement removed rows the part does not hold')
+    return response
+
+
+def retire_sealed(root, commit, today=None):
+    """Remove the live rows of registered sealed parts' observation-only calls.
+
+    Off unless AD4_ORIGINAL_SIDE_SEALING and AD4_PRIVATE_RETIREMENT are both
+    `on`. Every part the manifest lists is read back and verified at the
+    pushed commit first; the database then refuses a part registered less than
+    12 hours earlier or whose live rows no longer match its registration, and
+    keeps every call the paper desk traded. At most RETIRE_PARTS_PER_RUN parts
+    retire per run. Without the stage D function this reports
+    retirement_unavailable and changes nothing.
+    """
+    if not sealing_on() or os.environ.get(RETIREMENT_VARIABLE) != 'on':
+        return dict(ok=True, state='off')
+    root = Path(root).resolve()
+    manifest = json.loads((root / archive.MIRROR).read_text())
+    parts = read_parts(root, commit, manifest['tables'][DATASET])
+    retired, waiting, removed = [], 0, {}
+    try:
+        for entry, _ in parts:
+            if len(retired) >= RETIRE_PARTS_PER_RUN:
+                break
+            response = _retire(entry, commit)
+            if response['state'] == 'registered_too_recently':
+                waiting += 1
+            elif response['state'] == 'retired':
+                retired.append(dict(period=entry['period'], part=entry['part'], calls=response['retired_calls'],
+                                    kept=response['kept_calls'], sha256=entry['sha256']))
+                for table, n in response['deleted'].items():
+                    removed[table] = removed.get(table, 0) + n
+    except SealingUnavailable:
+        if retired:
+            raise
+        return dict(ok=True, state='retirement_unavailable',
+                    reason='The stage D retirement function is not in the database; nothing removed')
+    except Exception:
+        # Each part retires in its own transaction: report what did.
+        return dict(ok=False, state='stopped', parts=retired, rows_removed=removed, waiting=waiting,
+                    private_commit=commit, reason='Retirement stopped at a part; the parts listed were retired')
+    return dict(ok=True, state='retired' if retired else 'nothing_to_retire', parts=retired,
+                rows_removed=removed, waiting=waiting, private_commit=commit)
 
 
 def build_source_part(plan):

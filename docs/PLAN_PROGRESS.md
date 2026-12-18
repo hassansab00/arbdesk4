@@ -2579,3 +2579,12 @@ calibration change can help a checkpoint at all. It reads only the private
 mirror (`--root`) and refuses to write inside this repository; its figures are
 derived from private calls and quotes, so they stay in the private archive.
 Report only: no setting, model, schedule or row changes.
+
+### Paper desk original-side tables leave Postgres (18 Dec 2026)
+
+Stage D of Hassan's "Move all five" (17 Dec). Sealed calls that never traded
+are removed from the live original-side tables a night after their part is
+registered; traded calls stay. Details and checks in
+`docs/private_original_side_sealed_parts.md` ("Retiring sealed calls' live
+rows"). The space this frees is not measured; it will be read after the first
+nights it runs.
