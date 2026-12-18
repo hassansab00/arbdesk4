@@ -258,3 +258,9 @@ ad4_s10_shadow_archive.sql
 # archive exemption) and ad4_original_side_source_parts.sql, whose prune it
 # re-states. Needs the sealed-part registry of 20261213 and continuity v2.
 ad4_original_side_retire_sealed.sql
+# Order books and edges leave through the verified archive; the rows a reader
+# still needs stay: cited books, each market's first book, a live band's newest
+# book, ladders not archived yet, unfrozen marks and unbanked bands' last
+# pricing (21 Dec). After ad4_79/ad4_80 (whose views and prunes it replaces as
+# the archive's), ad4_70 (the archive exemption) and ad4_18 (fact_band_outcome).
+ad4_books_prices_edges_history.sql

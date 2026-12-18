@@ -23,6 +23,7 @@ cannot archive the same rows a second time.
 
 import gzip
 import io as _io
+import datetime as dt
 import json
 import re
 import subprocess
@@ -203,6 +204,11 @@ def desk(tmp_path, tmp_path_factory, monkeypatch):
         {"asset": ASSET, "rows": 40, "archived_through": THROUGH,
          "archived_at": "2026-09-23T08:13:40+00:00"},
     ]}}}))
+    # The raw-book mirror the books dataset waits on (21 Dec), through last midnight.
+    manifest = tmp_path / ao.MIRROR_MANIFEST
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(json.dumps({"tables": {"book_snapshots_full": {
+        "through": ao.utc_midnight(dt.datetime.now(dt.timezone.utc)).isoformat()}}}))
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
     subprocess.run(["git", "commit", "-qm", "archive"], cwd=tmp_path, check=True)
     subprocess.run(["git", "push", "-q", "origin", "main"], cwd=tmp_path, check=True)
@@ -256,7 +262,7 @@ def test_the_stranded_file_is_pruned_before_anything_new_is_exported(desk, monke
 
     rc = ao.prune_one(ao.TABLES["books"], "books", Args())
     assert rc == 0
-    committed = [p for fn, p in calls if fn == "prune_book_redundancy" and p.get("p_dry_run") is False]
+    committed = [p for fn, p in calls if fn == "prune_books" and p.get("p_dry_run") is False]
     assert committed == [{"p_keep_days": 7, "p_before": THROUGH,
                           "p_expected_rows": 40, "p_dry_run": False}]
     ok = [d for status, d in logged if status == "ok"]

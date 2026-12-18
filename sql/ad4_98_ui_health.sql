@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 321 of them - and for each MISSING one names the
+-- and function the app reads - 323 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -246,8 +246,8 @@ with expected(rel, owner, used_by) as (values
     ('v_learning_state', 'ad4_40_synthesis.sql', ''),
     ('v_learning_status', 'supabase/migrations/20261004200000_the_page_reads_the_contract.sql', '(PredictionLineup)'),
     ('v_market_settlement_gaps', 'ad4_87_market_settlement_gaps.sql', ''),
-    ('v_mirror_book_kept', 'supabase/migrations/20260923200000_what_the_archive_never_takes.sql', ''),
-    ('v_mirror_edge_latest', 'supabase/migrations/20260923200000_what_the_archive_never_takes.sql', ''),
+    ('v_mirror_book_kept', 'ad4_books_prices_edges_history.sql', ''),
+    ('v_mirror_edge_latest', 'ad4_books_prices_edges_history.sql', ''),
     ('v_model_disagreement', 'ad4_25_model_forecast.sql', '(CityCards), (Reasoning)'),
     ('v_model_forecast_current', 'ad4_25_model_forecast.sql', ''),
     ('v_model_forecast_skill', 'ad4_25_model_forecast.sql', '(ModelAnalytics)'),
@@ -282,8 +282,10 @@ with expected(rel, owner, used_by) as (values
     ('v_provisional_settings', 'ad4_39_freshness.sql', '(Provenance)'),
     ('v_prunable_band_probabilities', 'ad4_96_prune_band_probabilities.sql', ''),
     ('v_prunable_book_redundancy', 'ad4_79_prune_book_redundancy.sql', ''),
+    ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_city_correlation', 'ad4_prune_city_correlation.sql', ''),
     ('v_prunable_edge_history', 'ad4_80_prune_edge_history.sql', ''),
+    ('v_prunable_edges', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_ingest_log', 'ad4_ingest_log_archive.sql', ''),
     ('v_prunable_model_skill', 'ad4_model_skill_archive.sql', ''),
     ('v_prunable_prediction_checkpoints', 'ad4_checkpoint_archive.sql', ''),
@@ -589,8 +591,8 @@ begin
     ('v_learning_state', 'ad4_40_synthesis.sql', ''),
     ('v_learning_status', 'supabase/migrations/20261004200000_the_page_reads_the_contract.sql', '(PredictionLineup)'),
     ('v_market_settlement_gaps', 'ad4_87_market_settlement_gaps.sql', ''),
-    ('v_mirror_book_kept', 'supabase/migrations/20260923200000_what_the_archive_never_takes.sql', ''),
-    ('v_mirror_edge_latest', 'supabase/migrations/20260923200000_what_the_archive_never_takes.sql', ''),
+    ('v_mirror_book_kept', 'ad4_books_prices_edges_history.sql', ''),
+    ('v_mirror_edge_latest', 'ad4_books_prices_edges_history.sql', ''),
     ('v_model_disagreement', 'ad4_25_model_forecast.sql', '(CityCards), (Reasoning)'),
     ('v_model_forecast_current', 'ad4_25_model_forecast.sql', ''),
     ('v_model_forecast_skill', 'ad4_25_model_forecast.sql', '(ModelAnalytics)'),
@@ -625,8 +627,10 @@ begin
     ('v_provisional_settings', 'ad4_39_freshness.sql', '(Provenance)'),
     ('v_prunable_band_probabilities', 'ad4_96_prune_band_probabilities.sql', ''),
     ('v_prunable_book_redundancy', 'ad4_79_prune_book_redundancy.sql', ''),
+    ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_city_correlation', 'ad4_prune_city_correlation.sql', ''),
     ('v_prunable_edge_history', 'ad4_80_prune_edge_history.sql', ''),
+    ('v_prunable_edges', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_ingest_log', 'ad4_ingest_log_archive.sql', ''),
     ('v_prunable_model_skill', 'ad4_model_skill_archive.sql', ''),
     ('v_prunable_prediction_checkpoints', 'ad4_checkpoint_archive.sql', ''),
