@@ -2911,7 +2911,7 @@ list: `docs/PTW_FITTED_WEATHER.md`.
   - `tests/test_ptw.py`: 47 pass and 1 skips without the engine; 48 pass with
     the real engine mounted.
   - `tests/database/ptw-fitted-weather.cjs`: passes.
-  - Full Python suite under 3.11: 6,419 passed, 21 skipped.
+  - Full Python suite under 3.11: 6,455 passed, 21 skipped, after merging main.
 - **Not done:**
   - Fitted μ/σ parity needs PolyTherm's raw training files.
   - Historical cycle availability for a backfill is unverified.

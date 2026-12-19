@@ -133,8 +133,8 @@ In CI, `tests/test_ptw.py` runs the runner against a public stand-in engine
   the engine, and 48 passing with it mounted.
 - **Database contracts:** `tests/database/ptw-fitted-weather.cjs` passes. So
   does the whole database suite with every migration applied.
-- **Full Python suite:** under Python 3.11 (CI's version), 6,419 passed and 21
-  were skipped.
+- **Full Python suite:** under Python 3.11 (CI's version), 6,455 passed and 21
+  were skipped, after merging main.
 
 ## Not verified or blocked
 
