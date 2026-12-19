@@ -261,6 +261,10 @@ TABLES = {
 # Every public table the mirror does NOT copy, and why. A table in neither
 # TABLES nor here fails tests/test_every_table_has_a_home.py.
 NOT_MIRRORED = {
+    "ptw_inputs": "PolyTherm fitted-weather inputs (ad4-ptw-d1eve-v1). Append-only, service-only, never pruned. Not mirrored yet because production applies migrations by hand and the mirror fails on a table it cannot read; it moves to TABLES (append on recorded_at) in the PR that wires the runner into the tick, after the migration is applied.",
+    "ptw_fits": "PolyTherm fitted-weather fitted states (ad4-ptw-d1eve-v1). Append-only, service-only, never pruned. Not mirrored yet for the same reason as ptw_inputs; moves to TABLES (append on recorded_at) with the tick wiring.",
+    "ptw_scores": "PolyTherm fitted-weather forecasts scored against confirmed venue winners (ptw_score()). Append-only, service-only, never pruned. Not mirrored yet for the same reason as ptw_inputs; moves to TABLES (append on scored_at) with the tick wiring.",
+    "ptw_forecasts": "PolyTherm fitted-weather d1_eve forecasts (ad4-ptw-d1eve-v1). Append-only, service-only, never pruned. Not mirrored yet for the same reason as ptw_inputs; moves to TABLES (append on frozen_at) with the tick wiring.",
     "derived_forecast_latest_days": "Every (city, day) derived_forecast_latest has held, for backtest_readiness once the archive moves the frozen forecasts out; rebuildable from the mirror's copy of derived_forecast_latest and the archive's forecast_latest files. Never pruned.",
     "checkpoint_call_summary": "Every prediction_checkpoints call without its ladder and book (23 Dec), written only by the copy trigger beside checkpoint_call_record; rebuildable from the mirror's copies of prediction_checkpoints and checkpoint_call_record, which carry every column it holds. Append-only, never pruned.",
     "checkpoint_call_market_top": "The favourite's quote of each checkpoint_call_record row the archive removed (23 Dec), written by its prune for v_checkpoint_calls; rebuildable from the archive's call_record files and v_checkpoint_outcome. Append-only, never pruned.",

@@ -1999,6 +1999,10 @@ export const VIEW_TABLES: Record<string, string[]> = {
   "v_prunable_variant_shadow": [
     "decisions"
   ],
+  "v_ptw_coverage": [
+    "cities",
+    "markets"
+  ],
   "v_risk_budget_health": [
     "paper_trades",
     "paper_accounts"
