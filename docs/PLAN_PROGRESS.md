@@ -2999,5 +2999,6 @@ the app only.
   `main` too, on the last digits of floats. CI runs Python 3.11.
 - **Not yet verified:**
   - a scheduled run's saved decisions and report rows;
-  - the archive engine branch's merge;
+  - the engine's load in a scheduled tick (archive PR #1 merged 19 Dec,
+    4e5e831a; its manifest SHA-256 matches the pin);
   - the PTW fit (it needs 7 dates of inputs).

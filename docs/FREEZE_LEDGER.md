@@ -34,9 +34,10 @@ The PolyTherm engine reaches the job only through the verified private mount
 (`private_capture_prepare.py --with-ptw-engine`). `AD4_PTW_ENGINE_ROOT` is
 set only when `engines/polytherm_weather/MANIFEST.json` is in the archive's
 default branch, and `scripts/ptw/engine.py` then checks it against the pinned
-SHA-256. Until the archive's engine branch is merged, every `ptw_run.py`
-command except `score` refuses and logs `skipped`. FreezeLedger then keeps
-ArbDesk4's call for every city.
+SHA-256. The engine reached the archive's default branch on 19 Dec (archive
+PR #1, merge 4e5e831a; the merged manifest's SHA-256 matches the pin). If it is
+ever missing, every `ptw_run.py` command except `score` refuses and logs
+`skipped`, and FreezeLedger keeps ArbDesk4's call for every city.
 
 The job's timeout went from 10 to 20 minutes for the six step timeouts
 (10 minutes between them). Their run time is not measured yet. The tick's
@@ -296,9 +297,8 @@ npm test --prefix tests/database        # includes freeze-ledger.cjs
   migrations are applied and the tick is wired (19 Dec); the first scheduled
   runs are still to be checked.
 - The run time of the six tick steps (not measured).
-- PolyTherm in the tick: the engine is on the private archive's
-  `claude/festive-ride-zkebbu` branch, which is not merged into its default
-  branch. Until it is, `ptw_run.py` refuses.
+- PolyTherm in the tick: the engine is merged into the archive's default
+  branch (19 Dec), but its load in a scheduled tick is not yet checked.
 - The PolyTherm fit needs 60 rows and 7 dates of inputs. Forward inputs alone
   reach 7 dates after about 9 days. A backfill's availability on Open-Meteo's
   single-runs API is unverified.
