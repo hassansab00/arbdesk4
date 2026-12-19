@@ -27,6 +27,7 @@ import early_city_adaptation as early
 import predictive_regression
 import ensemble_early
 import checkpoint_history
+import city_validation_share as share_mod
 
 JOB = 'P7.10_city_prediction_validation'
 HORIZONS = tuple(dict.fromkeys(('day_ahead', *CHECKPOINTS)))
@@ -36,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORT_BATCH_BYTES = 512 * 1024  # request-memory bound, not a statistical parameter
 REPORT_BATCH_ROWS = 25
 REPORT_FINGERPRINT = '_payload_sha256'
+TRIM_READY_RPC = 'city_validation_trim_ready'
 
 
 def touch_reports(groups):
@@ -72,42 +74,89 @@ def touch_reports(groups):
     return touched
 
 
-def publish_reports(rows, prior=(), detail=None):
+def sharing_ready():
+    """Whether the database's view puts shared report parts back.
+
+    public.city_validation_trim_ready() exists once
+    sql/ad4_city_validation_trim.sql is applied. Until then a trimmed row
+    would reach the browser with parts missing, so the writer stores every
+    report whole; any failure to ask means the same.
+    """
+    from common import rpc
+    return rpc(TRIM_READY_RPC, timeout=15) is True
+
+
+def _fingerprint(stored):
+    return hashlib.sha256(json.dumps(stored,sort_keys=True,separators=(',',':'),
+        ensure_ascii=False,allow_nan=False).encode()).hexdigest()
+
+
+def publish_reports(rows, prior=(), detail=None, share=False):
     """Keep every derived report; bound each idempotent write by UTF-8 bytes.
 
     A report holds nested evidence, so a row-count-only batch can send many
     megabytes in one request. Reject an oversized single report explicitly;
     never truncate its evidence or apply this writer to original facts.
+
+    With share, a non-served report stores only what differs from the served
+    report of the same city and checkpoint (city_validation_share), and the
+    view puts the rest back. So a city and checkpoint's rows are written
+    together: if any of them changed, all of them go in one request (one
+    statement, one transaction), and if the served row in the table is newer
+    than this run's, none of them is written. The fingerprint is of the
+    stored form, so a row is only touched when the table already holds
+    exactly what this run would store. A group too big for one request is
+    written with every report whole, the non-served rows first.
     """
     previous = {(r['city_key'],r['checkpoint'],r['scope']):r for r in prior}
-    groups,changed,skipped={},[],0
+    grouped={}
     for original in rows:
         report=original['report']
         if not isinstance(report,dict):raise ValueError('validation report must be an object')
-        payload={k:v for k,v in report.items() if k!=REPORT_FINGERPRINT}
-        fingerprint=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':'),
-            ensure_ascii=False,allow_nan=False).encode()).hexdigest()
-        old=previous.get(tuple(original.get(k) for k in ('city_key','checkpoint','scope')))
-        if (old and old.get('as_of') and original.get('as_of')
-                and cal.timestamp(old['as_of'])>cal.timestamp(original['as_of'])):
-            skipped+=1
+        if share_mod.SHARED_KEY in report:
+            raise ValueError('a validation report cannot already name shared parts')
+        grouped.setdefault((original.get('city_key'),original.get('checkpoint')),[]).append(original)
+    groups,changed,skipped,shared_rows,whole_groups={},[],0,0,0
+    unshared_bytes=0
+    for members in grouped.values():
+        olds=[previous.get(tuple(m.get(k) for k in ('city_key','checkpoint','scope'))) for m in members]
+        if any(old and old.get('as_of') and m.get('as_of')
+               and cal.timestamp(old['as_of'])>cal.timestamp(m['as_of']) for old,m in zip(olds,members)):
+            skipped+=len(members)
             continue
-        if (old and old.get('payload_fingerprint')==fingerprint and old.get('as_of')
-                and original.get('as_of') and cal.timestamp(old['as_of'])<=cal.timestamp(original['as_of'])):
-            key=(original['checkpoint'],original['scope'],old['as_of'],original['as_of'])
-            groups.setdefault(key,set()).add(original['city_key'])
-        else:
-            changed.append(dict(original,report=dict(payload,**{REPORT_FINGERPRINT:fingerprint})))
+        payloads=[{k:v for k,v in m['report'].items() if k!=REPORT_FINGERPRINT} for m in members]
+        served=next((p for m,p in zip(members,payloads) if m.get('scope')=='served'),None) if share else None
+        stored=[p if m.get('scope')=='served' else share_mod.stored_report(p,served)
+                for m,p in zip(members,payloads)]
+        prints=[_fingerprint(s) for s in stored]
+        if all(old and old.get('payload_fingerprint')==fp and old.get('as_of') and m.get('as_of')
+               and cal.timestamp(old['as_of'])<=cal.timestamp(m['as_of'])
+               for old,m,fp in zip(olds,members,prints)):
+            for old,m in zip(olds,members):
+                groups.setdefault((m['checkpoint'],m['scope'],old['as_of'],m['as_of']),set()).add(m['city_key'])
+            continue
+        out=[dict(m,report=dict(s,**{REPORT_FINGERPRINT:fp})) for m,s,fp in zip(members,stored,prints)]
+        whole=[dict(m,report=dict(p,**{REPORT_FINGERPRINT:_fingerprint(p)})) for m,p in zip(members,payloads)]
+        unshared_bytes+=sum(len(json.dumps(r).encode('utf-8')) for r in whole)
+        if any(share_mod.SHARED_KEY in r['report'] for r in out):
+            if (2+sum(len(json.dumps(r).encode('utf-8')) for r in out)+2*(len(out)-1)<=REPORT_BATCH_BYTES
+                    and len(out)<=REPORT_BATCH_ROWS):
+                changed.append(out)
+                shared_rows+=sum(share_mod.SHARED_KEY in r['report'] for r in out)
+                continue
+            whole_groups+=1
+            out=sorted(whole,key=lambda r:r.get('scope')=='served')
+        changed.extend([row] for row in out)
     batches, batch, size = [], [], 2
-    for row in changed:
-        row_size = len(json.dumps(row).encode('utf-8'))
-        if row_size + 2 > REPORT_BATCH_BYTES:
+    for unit in changed:
+        unit_size = sum(len(json.dumps(row).encode('utf-8')) for row in unit)+2*(len(unit)-1)
+        if unit_size + 2 > REPORT_BATCH_BYTES:
             raise ValueError('city validation report exceeds its request byte budget')
-        added = row_size + (2 if batch else 0)
-        if batch and (len(batch) >= REPORT_BATCH_ROWS or size + added > REPORT_BATCH_BYTES):
+        added = unit_size + (2 if batch else 0)
+        if batch and (len(batch)+len(unit) > REPORT_BATCH_ROWS or size + added > REPORT_BATCH_BYTES):
             batches.append(batch)
-            batch, size, added = [], 2, row_size
-        batch.append(row)
+            batch, size, added = [], 2, unit_size
+        batch.extend(unit)
         size += added
     if batch:
         batches.append(batch)
@@ -118,7 +167,9 @@ def publish_reports(rows, prior=(), detail=None):
         detail.update(report_payload_rows=written,report_freshness_rows=touched,
                       report_write_batches=len(batches),report_touch_batches=len(groups),
                       report_newer_rows_preserved=skipped,
-                      report_payload_bytes=sum(len(json.dumps(b).encode('utf-8')) for b in batches))
+                      report_payload_bytes=sum(len(json.dumps(b).encode('utf-8')) for b in batches),
+                      report_sharing='on' if share else 'off',report_shared_rows=shared_rows,
+                      report_whole_groups=whole_groups,report_unshared_row_bytes=unshared_bytes)
     return written+touched
 
 
@@ -700,7 +751,12 @@ def run(score_only=False, now=None):
             and r['report']['regression']['flags']]
     detail['regression_watch']=dict(policy=predictive_regression.POLICY,attention_cells=len(alerts),alerts=alerts)
     detail['prepare_seconds']=round(publishing-started-detail['load_seconds'],3)
-    n=publish_reports(data,prior_reports,detail)
+    try:
+        share=sharing_ready()
+    except Exception as exc:  # never a reason to fail the run: store whole reports
+        share=False
+        detail['report_sharing_error']=type(exc).__name__
+    n=publish_reports(data,prior_reports,detail,share=share)
     detail['publish_seconds']=round(time.monotonic()-publishing,3)
     log_run(JOB,'attention' if alerts else 'ok',n,detail)
     print(json.dumps(dict(rows=n,**detail)),flush=True)

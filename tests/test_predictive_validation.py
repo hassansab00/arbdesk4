@@ -309,6 +309,8 @@ def test_repeat_runs_replace_derived_answers_and_preserve_original_calls(tmp_pat
                 if row['as_of']==old_asof:row['as_of']=new_asof;n+=1
         return n
     monkeypatch.setattr(v,'touch_reports',touch)
+    # The database's view merges shared parts back (city_validation_trim).
+    monkeypatch.setattr(v,'sharing_ready',lambda:True)
     # The suite loads common under several identities; patch the globals of
     # the actual bound writer rather than a separately imported module.
     wire=v.upsert_replace.__globals__
@@ -334,6 +336,17 @@ def test_repeat_runs_replace_derived_answers_and_preserve_original_calls(tmp_pat
     assert all(s['as_of']=='2026-10-18' for s in saved['derived_wx_city_calibration'].values())
     assert saved['derived_city_prediction_validation'][key]['report']['model_selection']['fit_at']==selection_fit
     assert set(saved)=={'derived_city_prediction_validation','derived_wx_city_calibration'}
+    import city_validation_share as share
+    table=saved['derived_city_prediction_validation']
+    for (city,checkpoint,scope),row in table.items():
+        served=table[city,checkpoint,'served']['report']
+        if scope=='served':
+            assert share.SHARED_KEY not in row['report']
+            continue
+        merged=share.merged_report(row['report'],served)
+        assert share.SHARED_KEY not in merged and merged['scope']==scope
+        assert share.canonical(merged['model_selection'])==share.canonical(served['model_selection'])
+    assert any(share.SHARED_KEY in r['report'] for r in table.values())
     assert all('merge-duplicates' in mode for _,mode in modes)
     assert original==preserved
     assert len(list((tmp_path/'data/eval/wxpredict/city_calibration').glob('*.json')))==2
@@ -464,7 +477,7 @@ def test_nightly_projected_inputs_reach_the_real_seven_source_learner(tmp_path,m
     written=[]
     def save(table,rows,*args,**kwargs):written.extend(copy.deepcopy(rows));return len(rows)
     monkeypatch.setattr(v,'upsert_replace',save)
-    monkeypatch.setattr(v,'publish_reports',lambda *a:0)
+    monkeypatch.setattr(v,'publish_reports',lambda *a,**kw:0)
     monkeypatch.setattr(v,'log_run',lambda *a:None)
     detail=v.run(now=NOW)
     learned=[r['state'] for r in written if r['state'].get('policy')==ensemble.POLICY]

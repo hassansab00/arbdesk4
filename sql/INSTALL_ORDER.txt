@@ -306,3 +306,11 @@ ad4_forecast_history_2.sql
 # exemption) and ad4_forecast_history_2.sql: it re-states request_reclaim with
 # checkpoint_call_record added to their list, and seeds its job_sla row (ad4_91).
 ad4_call_record_history.sql
+
+# A city validation report stores once the parts its scopes repeat: a
+# non-served report keeps only what differs from the served report of the same
+# city and checkpoint, and v_city_prediction_validation puts the rest back,
+# the same text as before (scripts/city_validation_share.py) (24 Dec). The
+# table and view come from migration 20261017170738 (frozen city learning); a
+# database without them does nothing.
+ad4_city_validation_trim.sql
