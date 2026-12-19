@@ -33,16 +33,17 @@ import mirror_to_repo as mirror  # noqa: E402
 UTC = dt.timezone.utc
 MIRRORED = sorted(n for n, s in ao.TABLES.items() if s.get("mirror_first"))
 # Copied a day at a time by a timestamp, or by the cutoff's own date column
-# once its days close (mirror_to_repo "closed"; 22 Dec).
+# once its days close (mirror_to_repo "closed"; 19 Dec).
 BY_DATE = sorted(n for n in MIRRORED if ao.TABLES[n].get("mirrored_by_date"))
 BY_DAY = sorted(set(MIRRORED) - set(BY_DATE))
 
 
 def test_the_datasets_the_mirror_copies_by_day_are_marked():
-    assert MIRRORED == ["checkpoint_rows", "correlation", "forecast_features", "forecast_models", "forecast_variables",
-                        "hit_forecasts", "job_log", "live_capture", "model_payloads", "model_predictions",
-                        "model_skill", "probabilities", "s10_shadow", "trades", "variant_shadow"]
-    assert BY_DATE == ["hit_forecasts"]
+    assert MIRRORED == ["band_day_volume", "books", "checkpoint_rows", "correlation", "forecast_features", "forecast_latest",
+                        "forecast_models", "forecast_skill", "forecast_variables", "hit_forecasts",
+                        "job_log", "live_capture", "model_payloads", "model_predictions", "model_skill", "probabilities",
+                        "resolution_attempts", "s10_shadow", "trades", "variant_shadow", "verdicts"]
+    assert BY_DATE == ["band_day_volume", "forecast_latest", "hit_forecasts"]
     assert ao.TABLES["trades"]["mirrored_on"] == "ingested_at"
 
 
@@ -61,6 +62,9 @@ REFUSES_UNMIRRORED = {
     "variant_shadow": ("ad4_variant_shadow_archive.sql", "decided_at"),
     "checkpoint_rows": ("ad4_checkpoint_archive.sql", "decided_at"),
     "s10_shadow": ("ad4_s10_shadow_archive.sql", "decided_at"),
+    "resolution_attempts": ("ad4_forecast_history_easy.sql", "captured_at"),
+    "forecast_skill": ("ad4_forecast_history_easy.sql", "computed_at"),
+    "verdicts": ("ad4_settlement_history.sql", "recorded_at"),
     "model_predictions": ("ad4_forecast_history_2.sql", "predicted_at"),
 }
 
@@ -83,6 +87,15 @@ def test_the_mirror_copies_that_table_by_the_column_the_prune_bounds(name):
     """If the mirror copied by another column, the bound would protect
     nothing."""
     spec = ao.TABLES[name]
+    if spec.get("mirror_table") == "book_snapshots_full":
+        # THE RAW-BOOK MIRROR (21 Dec): every book, a whole UTC day by
+        # observed_at, before the retirement runs (private_raw_books). The
+        # prune refuses any book observed since the start of yesterday.
+        import private_raw_books as raw
+        assert "observed_at" in raw.FIELDS
+        sql = (ROOT / "sql" / "ad4_books_prices_edges_history.sql").read_text(encoding="utf-8")
+        assert "observed_at >= v_unmirrored" in sql
+        return
     m = mirror.TABLES[spec["table"]]
     assert m["kind"] == "append", f"{spec['table']} is not mirrored a day at a time"
     if spec.get("mirrored_on"):
@@ -207,15 +220,33 @@ def test_the_probe_asks_for_one_row_older_than_the_cutoff(monkeypatch):
     assert ("captured_at", f"lt.{cutoff.isoformat()}") in params and ("limit", "1") in params
 
 
+def test_the_books_mirror_check_reads_the_raw_book_mirror(tmp_path, monkeypatch):
+    """book_snapshots' own mirror entry copies only the kept books, 16 days
+    late; the raw-book mirror copies every book through last midnight. The
+    books dataset waits on that one (21 Dec)."""
+    manifest = tmp_path / ao.MIRROR_MANIFEST
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(json.dumps({"tables": {
+        "book_snapshots": {"through": "2026-12-02"},
+        "book_snapshots_full": {"through": "2026-12-21T00:00:00+00:00"}}}))
+    monkeypatch.setenv("AD4_PRIVATE_ARCHIVE_ROOT", str(tmp_path))
+    spec = ao.TABLES["books"]
+    assert spec["mirror_table"] == "book_snapshots_full"
+    have = ao.mirrored_through(spec.get("mirror_table") or spec["table"])
+    assert have == dt.datetime(2026, 12, 21, tzinfo=UTC)
+    now = dt.datetime(2026, 12, 21, 2, 40, tzinfo=UTC)
+    assert have >= ao.mirror_needs(spec, ao.cutoff_for(spec, 3, now), now)
+
+
 def test_a_closed_tables_date_reads_as_the_midnight_after_it(monkeypatch, tmp_path):
     """mirror_to_repo writes a closed table's `through` as a date: every row
     dated on or before it. Read as a naive datetime it could not even be
     compared with the midnight a prune needs."""
     (tmp_path / "data" / "mirror").mkdir(parents=True)
     (tmp_path / "data" / "mirror" / "manifest.json").write_text(json.dumps(
-        {"tables": {"derived_hit_forecasts": {"kind": "closed", "through": "2026-11-10"}}}))
+        {"tables": {"derived_forecast_latest": {"kind": "closed", "through": "2026-11-10"}}}))
     monkeypatch.setattr(ao, "_root", lambda: str(tmp_path))
-    assert ao.mirrored_through("derived_hit_forecasts") == dt.datetime(2026, 11, 11, tzinfo=UTC)
+    assert ao.mirrored_through("derived_forecast_latest") == dt.datetime(2026, 11, 11, tzinfo=UTC)
 
 
 @pytest.mark.parametrize("name", BY_DATE)

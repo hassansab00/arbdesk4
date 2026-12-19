@@ -231,7 +231,9 @@ def test_the_jobs_that_read_it_mount_it():
     assert pr.retirable(["model_predictions", "hit_forecasts", "s10_shadow", "forecasts"]) == {
         "model_predictions": None, "hit_forecasts": None, "s10_shadow": None, "forecasts": None}
     daily = (ROOT / ".github" / "workflows" / "pipeline_daily.yml").read_text()
-    assert "probabilities,resolution,model_predictions,hit_forecasts" in daily
+    line = next(l for l in daily.splitlines() if "private_capture_prepare.py" in l)
+    mounted = line.split("--with-history", 1)[1].split()[0].split(",")
+    assert {"model_predictions", "hit_forecasts"} <= set(mounted)
 
 
 def test_the_export_carries_every_column_the_view_has():

@@ -222,7 +222,11 @@ const SKILL = t => `select m.city_key, m.lead_days, count(*)::int as n_days,
     assert.equal((await one(`select public.request_reclaim($1) r`, [t])).r.ok, true);
   await assert.rejects(db.query(`select public.request_reclaim('derived_model_forecast_scored')`), /not a table the archive prunes/);
   const list = text => { const b = text.slice(text.indexOf('v_allowed constant text[] := array[')); return b.slice(0, b.indexOf('];')).match(/'(\w+)'/g); };
-  assert.deepEqual(list(sql), list(read('sql/ad4_66_reclaim_archived_tables.sql')));
+  // ad4_66 is the newest list; a later dataset adds to its end. Every table
+  // allowed here is still allowed there, and derived_hit_forecasts with them.
+  const ours = list(sql), ad4_66 = list(read('sql/ad4_66_reclaim_archived_tables.sql'));
+  assert.deepEqual(ad4_66.slice(0, ours.length), ours);
+  assert.ok(ours.includes("'derived_hit_forecasts'"));
   assert.deepEqual((await rows(`select job from job_sla order by job`)).map(r => r.job),
     ['archive_hit_forecasts', 'archive_model_predictions']);
   for (const t of ['derived_model_forecast', 'derived_hit_forecasts'])

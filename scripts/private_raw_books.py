@@ -3,6 +3,14 @@
 Source fingerprints reconcile every closed UTC day; only changed days download
 payloads. Before/after manifests must agree. Prior revisions stay in private Git.
 This never deletes source records or claims recovery of already-retired history.
+
+A day the books archive has retired (at or before the newest logged books
+prune, ingest_log job archive_books, `archived_through`) keeps the revision
+preserved before the prune took its rows: since 21 Dec the prune can take a
+whole day (sql/ad4_books_prices_edges_history.sql), and the rows it took are
+in data/archive/books. Such a day's source may shrink or vanish; it may not
+grow or show a key outside the preserved range. A day after the cut that
+vanishes still refuses.
 """
 import copy
 import csv
@@ -15,7 +23,8 @@ from pathlib import Path
 import re
 
 from archive_files import publish_immutable
-from common import rpc
+from common import rest, rpc
+_LIVE_RPC = rpc                    # the database itself, not a test's source
 import private_archive_read as reader
 import private_archive_snapshot as archive
 
@@ -91,8 +100,19 @@ def window_blob(window, call):
     return gzip.compress(out.getvalue().encode(), mtime=0)
 
 
-def export(root, manifest, today, *, call=None):
-    call = call or rpc
+def retired_through():
+    """The newest logged books prune's `archived_through` day, or None."""
+    log = rest('ingest_log', [('select', 'detail'), ('job', 'eq.archive_books'), ('status', 'eq.ok'),
+                              ('detail->>archived_through', 'not.is.null'),
+                              ('order', 'finished_at.desc'), ('limit', '1')])
+    return str(log[0]['detail']['archived_through'])[:10] if log else None
+
+
+def export(root, manifest, today, *, call=None, retired=None):
+    if call is None:
+        call = rpc
+        if retired is None and call is _LIVE_RPC:
+            retired = retired_through()
     root = Path(root).resolve()
     before = source_manifest(call, today)
     prior = manifest['tables'].get(DATASET, {})
@@ -100,20 +120,38 @@ def export(root, manifest, today, *, call=None):
     selected, staged, total = [], [], 0
     commit = archive.git(root, 'rev-parse', 'HEAD')
     source_days = {w['day'] for w in before['windows']}
+    # A day the books archive retired keeps the revision preserved before its
+    # rows left; they are in data/archive/books.
+    frozen = {day for day in prior_windows if retired is not None and day <= retired}
+    kept_windows = {}
+
+    def keep(window):
+        existing = next((f for f in prior.get('files', []) if f.get('source_day') == window['day']), None)
+        if existing is None:
+            raise ValueError('Raw book source fingerprint has no registered file')
+        if existing.get('rows') != window['rows'] or existing.get('source_sha256') != window['source_sha256']:
+            raise ValueError('Raw book file differs from its registered source window')
+        relative = f'data/mirror/{DATASET}/' + existing['file']
+        reader.verify_file(root / relative, root=root, commit=commit)
+        selected.append(existing)
+        kept_windows[window['day']] = copy.deepcopy(window)
+
     # A missing source window cannot erase an earlier preserved window. This
     # exporter never authorizes or assumes any independent retention action.
-    if set(prior_windows) - source_days:
+    if set(prior_windows) - source_days - frozen:
         raise ValueError('A previously preserved raw source window disappeared')
+    for day in sorted(frozen - source_days):
+        keep(prior_windows[day])
     for window in before['windows']:
+        if window['day'] in frozen and prior_windows[window['day']] != window:
+            was = prior_windows[window['day']]
+            if (window['rows'] > was['rows'] or window['first_id'] < was['first_id']
+                    or window['last_id'] > was['last_id']):
+                raise ValueError('A retired raw book day gained rows outside its preserved window')
+            keep(was)
+            continue
         if prior_windows.get(window['day']) == window:
-            existing = next((f for f in prior.get('files', []) if f.get('source_day') == window['day']), None)
-            if existing is None:
-                raise ValueError('Raw book source fingerprint has no registered file')
-            if existing.get('rows') != window['rows'] or existing.get('source_sha256') != window['source_sha256']:
-                raise ValueError('Raw book file differs from its registered source window')
-            relative = f'data/mirror/{DATASET}/' + existing['file']
-            reader.verify_file(root / relative, root=root, commit=commit)
-            selected.append(existing)
+            keep(window)
             continue
         blob = window_blob(window, call)
         filename = f'raw-books-{window["day"]}-{window["source_sha256"]}.csv.gz'
@@ -130,16 +168,19 @@ def export(root, manifest, today, *, call=None):
         selected.append(dict(file=filename, rows=window['rows'], sha256=sha(blob), source_day=window['day'],
             source_sha256=window['source_sha256'], **{'from':window['day']+'T00:00:00+00:00','to':upper}))
         staged.append((relative, blob))
+        kept_windows[window['day']] = copy.deepcopy(window)
         total += window['rows']
     after = source_manifest(call, today)
     if before != after:
         raise ValueError('Raw book source changed during preservation; prior snapshot retained')
     for relative, blob in staged:
         publish_immutable(archive.checked_path(root, relative), blob)
+    selected.sort(key=lambda f: f['source_day'])
     manifest['tables'][DATASET] = dict(kind='append', policy=POLICY,
         through=str(today)+'T00:00:00+00:00', files=selected,
-        source_windows={w['day']:copy.deepcopy(w) for w in before['windows']},
-        coverage='all retained dated raw rows before cutoff; excludes already-retired history',
+        source_windows=dict(sorted(kept_windows.items())),
+        coverage='all retained dated raw rows before cutoff; a day the books archive retired keeps '
+                 'its last revision preserved before the prune; excludes already-retired history',
         live_retirement_allowed=False)
     return total, 'reconciled full retained raw windows'
 

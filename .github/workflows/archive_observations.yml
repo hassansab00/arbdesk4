@@ -28,7 +28,7 @@ on:
       table:
         description: 'Which archive to run'
         type: choice
-        options: ['all', 'book_evidence', 'books', 'checkpoint_rows', 'correlation', 'decisions', 'edges', 'forecast_features', 'forecast_models', 'forecast_variables', 'forecasts', 'hit_forecasts', 'job_log', 'ladders', 'live_capture', 'model_payloads', 'model_predictions', 'model_skill', 'observations', 'probabilities', 'research', 'resolution', 's10_shadow', 'scheduler_runs', 'signal_inputs', 'trades', 'variant_shadow']
+        options: ['all', 'band_day_volume', 'book_evidence', 'books', 'checkpoint_rows', 'correlation', 'decisions', 'edges', 'forecast_features', 'forecast_latest', 'forecast_models', 'forecast_skill', 'forecast_variables', 'forecasts', 'hit_forecasts', 'job_log', 'ladders', 'live_capture', 'model_payloads', 'model_predictions', 'model_skill', 'observations', 'probabilities', 'research', 'resolution', 'resolution_attempts', 's10_shadow', 'scheduler_runs', 'signal_inputs', 'trades', 'variant_shadow', 'verdicts']
         default: 'all'
       archive_only:
         description: 'Recovery run: archive and mirror only; skip model-data enrichment and scoring'

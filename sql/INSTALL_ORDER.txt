@@ -259,12 +259,38 @@ ad4_s10_shadow_archive.sql
 # re-states. Needs the sealed-part registry of 20261213 and continuity v2.
 ad4_original_side_retire_sealed.sql
 
+# Four forecast-history tables keep a recent window and send older rows
+# through the verified archive: band-day volume 16 days, outcome-collection
+# attempts 15, frozen forecasts 46, superseded forecast skill 14 (19 Dec).
+# After ad4_70_archive_exemption.sql (the attempts are append-only),
+# ad4_97_evidence_cache.sql and ad4_s10_shadow_archive.sql: it re-states
+# request_reclaim with these four allowed and backtest_readiness with the
+# days derived_forecast_latest held, and seeds their job_sla rows (ad4_91).
+ad4_forecast_history_easy.sql
+# Settlement history to the archive (20 Dec): venue verdicts older than the
+# keep leave resolution_verdicts once counted in resolution_verdict_tallies,
+# and the two resolution views read both; mv_venue_band_resolution keeps the
+# bands its reader reads. After ad4_68_prediction_ladder_outcomes.sql (the
+# stored copy it rebuilds), ad4_70_archive_exemption.sql (the delete runs
+# under the archive exemption) and ad4_s10_shadow_archive.sql (it re-states
+# request_reclaim with resolution_verdicts allowed). Needs the ledger of
+# 20260924030000; without it the prune refuses. Seeds its job_sla row (ad4_91).
+ad4_settlement_history.sql
+
+# Order books and edges leave through the verified archive; the rows a reader
+# still needs stay: cited books, each market's first book, a live band's newest
+# book, ladders not archived yet, unfrozen marks and unbanked bands' last
+# pricing (21 Dec). After ad4_79/ad4_80 (whose views and prunes it replaces as
+# the archive's), ad4_70 (the archive exemption) and ad4_18 (fact_band_outcome).
+ad4_books_prices_edges_history.sql
+
 # The weather model's forward predictions keep 3 days and the hit
 # tournament's frozen forecasts 41; older rows leave through the verified
 # archive, model_promotion and hit_tournament read them back from it
 # (scripts/forecast_history.py), and v_model_forecast_skill keeps every row
 # through derived_model_forecast_scored (22 Dec). After ad4_25, ad4_88,
-# ad4_89 (it re-states v_model_forecast_skill_live) and ad4_s10_shadow_archive.sql:
-# it re-states request_reclaim with derived_hit_forecasts allowed, and seeds
+# ad4_89 (it re-states v_model_forecast_skill_live), ad4_s10_shadow_archive.sql,
+# ad4_forecast_history_easy.sql and ad4_settlement_history.sql: it re-states
+# request_reclaim with derived_hit_forecasts added to their list, and seeds
 # its job_sla rows (ad4_91).
 ad4_forecast_history_2.sql

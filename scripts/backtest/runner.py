@@ -27,6 +27,7 @@ from collections import defaultdict
 from common import rest, rest_all, insert, rpc, _cfg, _headers
 import requests
 import book_history
+import skill_history
 import paper_engine
 import regime
 from strategies import StrategyConfig
@@ -265,8 +266,9 @@ def run(run_id, deadline=None):
                 return _pause(run_id, completed_through, portfolio, signal_counts,
                               len(dates), total_dates)
 
-            # Not banked if the nightly books prune ran while it was read.
+            # Not banked if the nightly books or skill prune ran while it was read.
             book_history.confirm_cut(rest)
+            skill_history.confirm_cut(rest)
             if day_trades:
                 insert("backtest_trades", [{**t, "run_id": run_id} for t in day_trades])
             _merge_counts(signal_counts, metrics.signal_frequency(day_signals))
@@ -321,13 +323,12 @@ def _simulate_date(markets, cities_meta, tz_of, start, end, evaluation_lead_days
         if not forecast_rows:
             continue
         lead_days = min(r["lead_days"] for r in forecast_rows)
-        skill_rows = rest("derived_forecast_skill", [
-            ("select", "mae_c,bias_c,n_days,computed_at,evidence_scope"), ("city_key", f"eq.{city_key}"),
-            ("lead_days", f"eq.{lead_days}"), ("computed_at", f"lte.{as_of.isoformat()}"),
-            ("evidence_scope", "eq.verified_outcomes_v1"),
-            ("order", "computed_at.desc"), ("limit", "1"),
-        ])
-        skill_row = skill_rows[0] if skill_rows else None
+        # The skill row standing at as_of, AS IF NOTHING HAD BEEN PRUNED
+        # (19 Dec): the forecast_skill archive moves superseded rows older than
+        # 14 days out, and skill_history reads them back from
+        # data/archive/forecast_skill below the cut.
+        skill_row = skill_history.as_of(city_key, lead_days, as_of,
+                                        scope="verified_outcomes_v1", rest_fn=rest)
 
         # The rows this city-day was just read for, rather than a second
         # request for the identical set - see regime.classify's docstring.
