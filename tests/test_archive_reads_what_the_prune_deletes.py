@@ -102,6 +102,14 @@ EXPORT_SOURCE = {
     "checkpoint_rows": "v_prunable_prediction_checkpoints",
     # S10's shadow calls, every column (17 Dec)
     "s10_shadow": "v_prunable_s10_shadow",
+    # four forecast-history tables (19 Dec): two composite keys joined into
+    # one to page on, every column, and the superseded skill rows only
+    "band_day_volume": "v_prunable_band_day_volume",
+    "resolution_attempts": "v_prunable_resolution_attempts",
+    "forecast_latest": "v_prunable_forecast_latest",
+    "forecast_skill": "v_prunable_forecast_skill",
+    # the settlement ledger's rows the tallies can stand in for (20 Dec)
+    "verdicts": "v_prunable_resolution_verdicts",
     # pg_cron's run history with each job's name joined in (16 Dec)
     "scheduler_runs": "v_prunable_scheduler_runs",
     "observations": "weather_observations",
@@ -192,6 +200,11 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_prediction_checkpoints": "ad4_checkpoint_archive.sql",
         "v_prunable_scheduler_runs": "ad4_scheduler_run_archive.sql",
         "v_prunable_s10_shadow": "ad4_s10_shadow_archive.sql",
+        "v_prunable_band_day_volume": "ad4_forecast_history_easy.sql",
+        "v_prunable_resolution_attempts": "ad4_forecast_history_easy.sql",
+        "v_prunable_forecast_latest": "ad4_forecast_history_easy.sql",
+        "v_prunable_forecast_skill": "ad4_forecast_history_easy.sql",
+        "v_prunable_resolution_verdicts": "ad4_settlement_history.sql",
         "v_prunable_books":               "ad4_books_prices_edges_history.sql",
         "v_prunable_edges":               "ad4_books_prices_edges_history.sql",
         "v_unarchived_ladders":           "../supabase/migrations/20261007190000_a_decided_bands_last_ladder_goes_to_the_repo.sql",

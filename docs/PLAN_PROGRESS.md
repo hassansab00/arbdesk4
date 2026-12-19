@@ -2612,6 +2612,88 @@ compacting frees little. The calibration and settlement views read every
 verdict and join each to its band, which is whole-history too, so verdicts
 move with bands and their readers, not alone.
 
+### Four forecast-history tables keep a recent window; older rows read from the private archive (19 Dec 2026)
+
+Hassan, 15 Dec: "Supabase keeps recent data only, full history in the private
+archive, the platform reads history from the archive"; 18 Dec: all history out
+of Supabase before 28 Dec. Four more tables become archive datasets
+(`scripts/archive_observations.py`, run nightly by `archive_observations.yml`
+through `scripts/private_retirement.py`), each with a service-role
+`v_prunable_<x>` view carrying every column and a guarded
+`prune_<x>(p_keep_days, p_dry_run, p_before, p_expected_rows)`
+(`sql/ad4_forecast_history_easy.sql`, migration
+`20261219100000_forecast_history_easy.sql`). Every prune refuses under its
+floor, without an explicit dry run, without the archive's exact count for a
+commit, while a signed manifest names it, and while a doomed row may not be in
+the mirror yet; it locks the table and rolls back if it deletes another count.
+
+| Dataset | Table | Keep (floor) | Readers checked, and the table's own guard |
+| --- | --- | --- | --- |
+| `band_day_volume` | `derived_band_day_volume` | 16 days by `trade_date` | No page or job reads it; `refresh_derived` writes it from `trades_observed` (kept 1 day). The trade backfill reaches a band-day 14 days old (7 days before first sight, carried 7 after), and a pruned band-day would be re-created short, so 16, and the prune refuses while `trades_observed` holds a trade dated before the cutoff or a doomed band-day was recomputed since yesterday's UTC midnight. |
+| `resolution_attempts` | `weather_resolution_attempts` | 15 days by `for_date` | `weather_outcomes` reads the attempts of its `--days` window (14 by default, 3 intraday). Append-only: the delete runs under the archive exemption. |
+| `forecast_latest` | `derived_forecast_latest` | 46 days by `for_date` | The convergence views read `v_forecast_latest` from `current_date-45`; `freeze_forecast_latest` rewrites only the days `weather_forecasts` holds (3), and the prune refuses while it holds a day before the cutoff. `backtest_readiness` asks whether any older day has a frozen forecast: the new `derived_forecast_latest_days` keeps every (city, day) that left, and the redefined function reads it, so its answer is unchanged (proven in `tests/database/forecast-history-easy.cjs`). |
+| `forecast_skill` | `derived_forecast_skill` | 14 days by `computed_at`, and the newest row per city, lead and evidence scope always | Every database reader takes the newest row per city and lead; `signal_engine` reads 14 days. The backtest's row standing at an instant now comes through `scripts/skill_history.py`: the database first, the private archive's `forecast_skill` files below the cut, refusing if the cut's file is not mounted or the cut moved mid-run. `backtest.yml` and `pipeline_daily.yml` mount it (`--with-history ...,forecast_skill`). |
+
+The two date-closed mirrors (`derived_band_day_volume` after 9 days,
+`derived_forecast_latest` after 40) record `through` as a date; the archive now
+reads that as the midnight after it and requires the day before the cutoff
+(`mirrored_by_date`). `request_reclaim` and `sql/ad4_66_reclaim_archived_tables.sql`
+allow the four tables; `job_sla` has `archive_band_day_volume`,
+`archive_resolution_attempts`, `archive_forecast_latest`, `archive_forecast_skill`.
+
+What shows less after this: the `/databank` inventory's "Forecast skill" row
+count counts the rows the database still holds (as "City correlation" already
+does); the proprietary export and `v_weather_resolution_collection_health`
+count only the attempts the database holds; a manual `pipeline_daily` run with
+`outcome_days` above 15 sees only the attempts still in the database.
+
+Not applied live: the migration waits for its own approval. Sizes freed: not
+measured.
+
+### Three rewrite rounds before 28 Dec (19 Dec 2026)
+Hassan, 18 Dec: all history to the private archive and the database under 425 MiB before 28 Dec. Removal deletes rows only after their verified archive copy, and autovacuum makes that space reusable, but the free plan counts the files, which shrink only when a table is rewritten (`20261215090000`: 2,366.8 MiB on 15 Dec to 1,353.0 MiB on 16 Dec, both storage receipts). `20261219110000_rewrite_rounds_before_28_dec.sql` schedules one-off `VACUUM (FULL, ANALYZE)` jobs for every table of 1 MiB or more in `public` and `arbdesk_private` when it applies, biggest first, in three rounds after nightly removal runs: 20, 24 and 27 Dec from 04:50 UTC. Slots are three minutes apart and never in minutes 30-49. A round already past or within the hour is skipped, so a late apply keeps the rounds left. Each round logs `storage_pressure()` to `ingest_log` as `rewrite_rounds`, and a cleanup at 27 Dec 23:50 UTC unschedules every job, itself included. It deletes no row and changes no value; while a table is rewritten its reads and writes wait for it. Routine maintenance stays autovacuum only. Space freed: not measured until the first round's receipt. Not applied live.
+
+### Settlement history to the archive (20 Dec 2026)
+
+`sql/ad4_settlement_history.sql` (migration `20261220100000`) moves old rows
+of the venue's verdict ledger (`resolution_verdicts`) to the private archive
+while every reader keeps the same answers.
+
+Who reads the ledger: the band and market settlement views
+(`v_venue_band_resolution`, `v_venue_market_resolution`, and through them the
+calibration, scorecard and settlement views), the stored copy of the band view
+(`mv_venue_band_resolution`), `paper_settlement._proven` and the confirmation
+queue through it, the evidence prune (only for proofs still in
+`paper_resolution_evidence`), the nightly restore of verdicts, and the mirror.
+No page or script reads a single old verdict row; they read what each band and
+market settled to and how many verdicts said so.
+
+So before a verdict leaves, `prune_resolution_verdicts` writes it into
+`resolution_verdict_tallies`: one row per condition, token pair and winner,
+with every capture time it stood for. The two settlement views read the ledger
+and the tallies together and give the same rows as before; a test runs them
+against a copy that keeps every row. `v_proven_conditions` (ledger plus
+tallies) replaces the ledger in `_proven`. A trigger drops a re-offered
+verdict that is already tallied, so the nightly restore cannot count it twice.
+
+The prune keeps 14 days (it refuses fewer than 7), takes only rows some band
+carries, never one whose proof is still in `paper_resolution_evidence`, never
+the newest verdict (the freshness check reads it), and it refuses to run
+while a row the mirror has not copied would go. It has the usual guards: an explicit dry run, the exact row
+count, refusal of a signed dataset, one run at a time, and a rollback if the
+rows deleted or tallied differ from the count. The archive job's `verdicts`
+dataset exports through `v_prunable_resolution_verdicts` first.
+
+`mv_venue_band_resolution` now stores only bands of markets that resolved in
+the last 50 days. Its one reader, the prediction ladder, reads 45.
+
+Left whole, on purpose: `bands` (most of the platform joins to it, and the
+tallies point at it), `markets` with its rules text (old rules are read again
+by the rule checks, the sealed original-side packets and the settlement
+agreement), and `fact_band_outcome` (already the compact settled record, with
+many readers). How much space this frees is not measured; it will be read
+after the first nights it runs.
+
 ### Order book, price and edge history to the archive (21 Dec 2026)
 
 Hassan, 18 Dec: everything to the archive repositories before 28 Dec, with no

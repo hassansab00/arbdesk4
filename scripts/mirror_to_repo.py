@@ -257,6 +257,7 @@ TABLES = {
 # Every public table the mirror does NOT copy, and why. A table in neither
 # TABLES nor here fails tests/test_every_table_has_a_home.py.
 NOT_MIRRORED = {
+    "derived_forecast_latest_days": "Every (city, day) derived_forecast_latest has held, for backtest_readiness once the archive moves the frozen forecasts out; rebuildable from the mirror's copy of derived_forecast_latest and the archive's forecast_latest files. Never pruned.",
     "checkpoint_call_record": "A narrowed copy of every prediction_checkpoints call, written only by its insert trigger; prediction_checkpoints is mirrored whole, so every row here is rebuildable from the mirror. Append-only, no pruning.",
     "arbdesk_private.private_evaluation_preservation": "Private control receipts derived from verified committed evaluation snapshots; retained without pruning and never in public mirrors. Rebuild by registering a fully restored private bundle; not a retirement authorization.",
     "arbdesk_private.private_original_side_sealed_parts": "Private registry of sealed original-side archive parts (hash, week, per-table row counts and digests), verified against live rows at registration. Append-only, service-only, no pruning; never in public mirrors and not a retirement authorization.",
@@ -302,6 +303,7 @@ NOT_MIRRORED = {
     "derived_city_prediction_validation": "Rebuildable summary of mirrored immutable calls, outcomes and day reviews; no unique research content.",
     "research_captures": "JSON copies of six mirrored tables; the archive exports it at 2 days",
     "paper_resolution_evidence": "archived at 1 day once its verdict is in resolution_verdicts and no settlement cites it",
+    "resolution_verdict_tallies": "The capture times of the venue verdicts that left resolution_verdicts through the archive (20 Dec), counted per verdict triple and winner; rebuildable from the mirror's copy of resolution_verdicts and the archive's verdicts files, which hold every row it counts. Never pruned.",
     "live_weather": "one row per city, overwritten every run; its readings are weather_observations",
     "book_ladder_cache": "a cache of book_snapshots, rebuilt by trigger",
     "archive_daily_city_presence": "rebuildable from data/archive; the prune's own coverage proof",

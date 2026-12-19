@@ -92,7 +92,7 @@ jobs:
         timeout-minutes: 2
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_TRAINING_ROOT" --with-training --with-history forecasts,forecast_models,observations,books,ladders,probabilities,resolution --with-checkpoints s10_shadow_checkpoints --github-env
+        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_TRAINING_ROOT" --with-training --with-history forecasts,forecast_models,observations,books,ladders,probabilities,resolution,forecast_skill --with-checkpoints s10_shadow_checkpoints --github-env
 
       # 1. Yesterday's Open-Meteo runs, so skill has something to score.
       #    A BACKFILL over a date range is not this - it is forecasts.yml,

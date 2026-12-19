@@ -212,13 +212,19 @@ def _candidate_bands(position_band_ids, days_back, settled_conditions=frozenset(
 
 
 def _proven(conditions, chunk=50):
-    """The subset of `conditions` resolution_verdicts already holds a verdict for."""
+    """The subset of `conditions` the venue has already given a verdict for.
+
+    v_proven_conditions is the ledger's conditions and those of the verdicts
+    that left it through the archive, counted in resolution_verdict_tallies
+    (sql/ad4_settlement_history.sql, 20 Dec): a verdict that left is still
+    proven, and is not fetched from the venue again.
+    """
     conditions=sorted(conditions)
     out=set()
     for i in range(0,len(conditions),chunk):
         part=conditions[i:i+chunk]
         out|={str(e['condition_id']) for e in rest_all(
-            'resolution_verdicts',{'select':'condition_id','condition_id':'in.('+','.join(part)+')'},
+            'v_proven_conditions',{'select':'condition_id','condition_id':'in.('+','.join(part)+')'},
             order='condition_id.asc')}
     return out
 
@@ -234,7 +240,8 @@ def cycle(budget_seconds=60, days_back=180, max_new_evidence=100, holdings_only=
     # WHAT HAS BEEN PROVEN, FROM THE LEDGER (plan v2 P4.5). The evidence table
     # loses every proof the archive prunes, so reading it here made the sweep
     # spend its budget fetching again what it had already proven and pruned.
-    # resolution_verdicts keeps every verdict ever captured.
+    # resolution_verdicts keeps every verdict ever captured, the old ones as
+    # tallies once the archive has them (v_proven_conditions reads both).
     #
     # ONLY FOR THE CONDITIONS THIS RUN WOULD ASK ABOUT (plan v2.2 P4.7). It
     # read every verdict ever captured - 20,062 rows on 26 Sep, forty pages -
