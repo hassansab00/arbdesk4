@@ -2931,3 +2931,32 @@ list: `docs/PTW_FITTED_WEATHER.md`.
     says why.
 
   The model is not running until a scheduled run has a verified save.
+
+### FreezeLedger daily paper YES/NO picks, part 2 (19 Dec 2026)
+
+Outside the plan, at Hassan's request (19 Dec). Spec, the replay, the 19 Dec
+audit, a sample card, the run commands and the verified/blocked list:
+`docs/FREEZE_LEDGER.md`.
+
+- **The strategy** is `scripts/freeze_ledger/` and
+  `scripts/freeze_ledger_run.py`. It decides each city once at its `d1_eve`
+  freeze, from both direct books, on two ledgers (qualified and fallback),
+  then settles from the venue's winning token and writes the 23:00 and 08:00
+  Beirut reports. Paper only.
+- **The record** (`20261224120000_freeze_ledger.sql`) enforces the window,
+  the slots, the $5 day, the $30 bankroll and the settlement arithmetic in the
+  database as well.
+- **The page** is `/freeze-ledger`: daily trade cards with potential and
+  settled P&L, and every trade date listed. The route needs an owner session.
+- **Calibration:** `fl-cal-v1` is a candidate and promotion stays blocked.
+  - The archive replay covered 3,433 first `d1_eve` calls, 25 Sep - 18 Dec.
+  - v0's cold-start prior was not conservative. Of the 102 calls in the
+    0.7-0.8 P(NO) bin, 95 used it; that bin settled NO 0.686 against a mean of
+    0.784. So v1 blocks a cold start.
+  - On the 3,332 remaining calls: YES 0.286 → 0.397, NO 0.515 → 0.603.
+- **Quote coverage:** only 12 of 3,433 archived calls have both direct books
+  inside the window, so replay P&L is blocked. The All-City NO comparison is
+  blocked too: there is no archived record to compare with.
+- **Not running:** the migration is not applied and the runner is not in the
+  tick (needs Hassan's approval). It is not running until a scheduled paper
+  dry run has a verified save and delivery receipt.

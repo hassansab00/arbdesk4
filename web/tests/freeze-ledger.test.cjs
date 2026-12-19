@@ -1,0 +1,95 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const auth=require('../.route-test/lib/operatorAuth.js');
+const route=require('../.route-test/app/api/freeze-ledger/route.js');
+const lib=require('../.route-test/lib/freezeLedger.js');
+const site='https://desk.example',owner='f0000000-0000-0000-0000-000000000001',token='b'.repeat(64);
+const request=(url='/api/freeze-ledger',authorized=false)=>new Request(site+url,{headers:authorized?{cookie:'ad4-original-side-owner='+token}:{}});
+
+const decision=(city,date,status,extra={})=>({decision_id:`${city}-${date}`,city_key:city,target_date:date,station:'WMKK',
+ freeze_at:`${date}T10:00:00Z`,decided_at:`${date}T10:01:00Z`,status,reason:status==='Blocked'?'contradicted: station 34°C above 32°C':'edge 0.08',
+ model:'ad4-d1_eve',bucket:'32°C',side:status==='Blocked'?null:'YES',edge:0.08,edge_yes:0.08,edge_no:-0.2,calibration_version:'fl-cal-v0',
+ calibration_promoted:false,observation_note:null,...extra});
+const entry=(city,date,extra={})=>({entry_id:`e-${city}-${date}`,ledger:'qualified',city_key:city,target_date:date,slot:1,side:'YES',bucket:'32°C',
+ station:'WMKK',model:'ad4-d1_eve',reason:'edge 0.08',p_conservative:'0.40',stake:'2.50',shares:'8.21',cost:'2.49',fee:'0.03448',
+ cost_per_share:'0.3033',payout_if_win:'8.21',profit_if_win:'5.72',loss_if_lose:'-2.49',edge:'0.0867',entered_at:`${date}T10:02:00Z`,
+ freeze_at:`${date}T10:00:00Z`,payout_per_share:null,pnl:null,settled_at:null,state:'open',calibration_version:'fl-cal-v0',
+ calibration_promoted:false,...extra});
+
+// A read-only stand-in for the service client: records every table and filter, and refuses any write.
+function fakeClient(tables,{fail}={}){
+ const seen=[];
+ const builder=(table)=>{const q={table,filters:[]};seen.push(q);
+  const chain={select(){return chain;},eq(c,v){q.filters.push(['eq',c,v]);return chain;},gte(c,v){q.filters.push(['gte',c,v]);return chain;},
+   lte(c,v){q.filters.push(['lte',c,v]);return chain;},order(){return chain;},limit(){return chain;},
+   range(a,b){q.range=[a,b];return chain;},
+   insert(){throw Error('write');},update(){throw Error('write');},upsert(){throw Error('write');},delete(){throw Error('write');},
+   then(res,rej){const rows=tables[table]??[],page=q.range?rows.slice(q.range[0],q.range[1]+1):rows;
+    return Promise.resolve(fail===table?{data:null,error:{message:'boom'}}:{data:page,error:null}).then(res,rej);}};
+  return chain;};
+ return {seen,client:{from:builder,rpc:async(name,args)=>{seen.push({rpc:name});
+  return name==='verify_original_side_session'&&args.p_token===token?{data:owner,error:null}:{data:null,error:{message:'no'}};}}};
+}
+async function withClient(fake,fn){const prior=auth.serviceClient;auth.serviceClient=()=>fake.client;try{return await fn();}finally{auth.serviceClient=prior;}}
+
+test('no owner session, no FreezeLedger, in either sign-in mode',async()=>{
+ const fake=fakeClient({});
+ await withClient(fake,async()=>{for(const mode of [undefined,'required']){
+  if(mode)process.env.OPERATOR_SIGN_IN=mode;else delete process.env.OPERATOR_SIGN_IN;
+  const response=await route.GET(request());assert.equal(response.status,401);
+  assert.equal(response.headers.get('cache-control'),'private, no-store, max-age=0');
+  const forged=await route.GET(new Request(site+'/api/freeze-ledger',{headers:{cookie:'ad4-original-side-owner='+'c'.repeat(64)}}));
+  assert.equal(forged.status,401);
+ }});
+ delete process.env.OPERATOR_SIGN_IN;
+ assert.ok(fake.seen.every(q=>q.rpc==='verify_original_side_session'),'no table is read before the owner is known');
+});
+
+test('the owner reads the ledger for the asked window, read-only and policy-scoped',async()=>{
+ const tables={freeze_ledger_decisions:[decision('kuala_lumpur','2026-12-19','Qualified'),decision('wellington','2026-12-19','Blocked'),
+  decision('tokyo','2026-12-18','Fallback')],
+  v_freeze_ledger_book:[entry('kuala_lumpur','2026-12-19'),entry('tokyo','2026-12-18',{ledger:'fallback',state:'won',payout_per_share:'1',pnl:'5.72',settled_at:'2026-12-19T12:00:00Z'})],
+  v_freeze_ledger_balance:[{ledger:'qualified',bankroll_start:'30.00',realized_pnl:'0',open_cost:'2.49',available:'27.51',entries:1,won:0,lost:0,open:1}],
+  freeze_ledger_reports:[],v_ptw_accuracy:[{win:'all',split:'all',n:0,hits:0}]};
+ const fake=fakeClient(tables);
+ const response=await withClient(fake,()=>route.GET(request('/api/freeze-ledger?days=3&to=2026-12-20',true)));
+ assert.equal(response.status,200);const body=await response.json();
+ assert.deepEqual(body.days.map(d=>d.date),['2026-12-20','2026-12-19','2026-12-18'],'every date, newest first, including empty ones');
+ assert.equal(body.days[0].recorded,false);
+ const day=body.days[1];
+ assert.deepEqual(day.counts,{Qualified:1,Fallback:0,Unpriced:0,Blocked:1});
+ assert.equal(day.cards.length,1);assert.equal(day.cards[0].profitIfWin,5.72);assert.equal(day.cards[0].lossIfLose,-2.49);
+ assert.equal(day.cards[0].conservativeExpectation,Math.round((8.21*0.40-2.49)*100)/100);
+ assert.equal(day.potentialProfit,5.72);assert.equal(day.potentialLoss,-2.49);assert.equal(day.spent,2.49);
+ assert.equal(body.days[2].realized,5.72);assert.equal(body.days[2].cards[0].state,'won');assert.equal(body.days[2].potentialProfit,0);
+ assert.equal(body.promoted,false);
+ for(const q of fake.seen.filter(q=>q.table&&q.table!=='v_ptw_accuracy'))
+  assert.ok(q.filters.some(([op,c,v])=>op==='eq'&&c==='policy_version'&&v==='freeze-ledger-v1'),`${q.table} is policy-scoped`);
+ const window=fake.seen.find(q=>q.table==='freeze_ledger_decisions').filters;
+ assert.deepEqual(window.filter(f=>f[0]!=='eq'),[['gte','target_date','2026-12-18'],['lte','target_date','2026-12-20']]);
+});
+
+test('a bad window is refused, and a failed read is a 503 with nothing substituted',async()=>{
+ const fake=fakeClient({});
+ await withClient(fake,async()=>{
+  for(const q of ['days=0','days=61','days=2.5','days=x','to=2026-13-40','to=yesterday'])
+   assert.equal((await route.GET(request('/api/freeze-ledger?'+q,true))).status,400,q);
+ });
+ const broken=fakeClient({},{fail:'v_freeze_ledger_book'});
+ const response=await withClient(broken,()=>route.GET(request('/api/freeze-ledger',true)));
+ assert.equal(response.status,503);assert.match((await response.json()).error,/Nothing was substituted/);
+});
+
+test('the window defaults to 14 trade dates ending tomorrow (UTC)',()=>{
+ const span=lib.window(new URLSearchParams(),new Date('2026-12-19T22:00:00Z'));
+ assert.deepEqual(span,{from:'2026-12-07',to:'2026-12-20'});
+ assert.equal(lib.dateRange('2026-12-07','2026-12-20').length,14);
+});
+
+test('more decisions than one PostgREST page are all read, in pages',async()=>{
+ const many=[];for(let i=0;i<2350;i++)many.push(decision('c'+i,'2026-12-19','Blocked'));
+ const fake=fakeClient({freeze_ledger_decisions:many});
+ const response=await withClient(fake,()=>route.GET(request('/api/freeze-ledger?days=1&to=2026-12-19',true)));
+ const body=await response.json();
+ assert.equal(body.days[0].decisions.length,2350);assert.equal(body.truncated,false);
+ assert.deepEqual(fake.seen.filter(q=>q.table==='freeze_ledger_decisions').map(q=>q.range),[[0,999],[1000,1999],[2000,2999]]);
+});

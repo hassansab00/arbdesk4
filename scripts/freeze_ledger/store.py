@@ -1,0 +1,98 @@
+"""Supabase reads and append-only writes for FreezeLedger (service role)."""
+from common import insert, rest, rest_all
+
+from ptw.store import Store as PtwStore, _in
+
+DECISION_COLUMNS = ('policy_version', 'calibration_version', 'calibration_promoted', 'city_key', 'target_date',
+                    'station', 'freeze_at', 'status', 'reason', 'model', 'selection', 'call', 'market_id', 'band_id',
+                    'bucket', 'side', 'calibration', 'quotes', 'edge_yes', 'edge_no', 'edge', 'observation_note')
+ENTRY_COLUMNS = ('decision_id', 'ledger', 'policy_version', 'city_key', 'target_date', 'slot', 'side', 'band_id',
+                 'token_id', 'stake', 'shares', 'cost', 'fee', 'cost_per_share', 'payout_if_win', 'profit_if_win',
+                 'loss_if_lose', 'edge', 'snapshot_id')
+
+
+class Store(PtwStore):
+    def ad4_calls(self, dates):
+        rows = rest_all('prediction_checkpoints', {
+            'select': 'checkpoint_id,city_key,target_date,decided_at,engine_version,top_band_id,top_prob,inputs_ok,'
+                      'block_reason', 'checkpoint': 'eq.d1_eve', 'target_date': _in(dates)}, order='checkpoint_id')
+        out = {}
+        for r in rows:
+            out.setdefault((r['city_key'], str(r['target_date'])), []).append(r)
+        return out
+
+    def ptw_forecasts(self, dates):
+        rows = rest_all('ptw_forecasts', {
+            'select': 'forecast_id,city_key,target_date,model,model_version,pick_band_id,pick_prob,block_reason,'
+                      'frozen_at', 'target_date': _in(dates)}, order='forecast_id')
+        return {(r['city_key'], str(r['target_date'])): r for r in rows}
+
+    def ptw_scores(self):
+        return rest_all('ptw_scores', {'select': 'city_key,target_date,settled_at,hit,ad4_hit,log_loss,ad4_log_loss'},
+                        order='forecast_id')
+
+    def ad4_outcomes(self):
+        return rest_all('fact_checkpoint_outcome', {'select': 'checkpoint_id,city_key,target_date,decided_at,hit,settled_at',
+                                                     'checkpoint': 'eq.d1_eve'}, order='checkpoint_id')
+
+    def market_state(self, dates):
+        rows = rest_all('markets', {'select': 'market_id,closed', 'resolution_date': _in(dates)}, order='market_id')
+        return {r['market_id']: bool(r.get('closed')) for r in rows}
+
+    def correlation(self):
+        rows = rest_all('derived_city_correlation', {'select': 'city_a,city_b,err_corr,n_days,computed_at'},
+                        order='computed_at.desc')
+        out = {}
+        for r in rows:
+            key = (r['city_a'], r['city_b'])
+            if key not in out:
+                out[key] = (None if r['err_corr'] is None else float(r['err_corr']), r['n_days'])
+        return out
+
+    def decided(self, policy, dates):
+        rows = rest('freeze_ledger_decisions', {'select': 'city_key,target_date', 'policy_version': f'eq.{policy}',
+                                                'target_date': _in(dates)})
+        return {(r['city_key'], str(r['target_date'])) for r in rows}
+
+    def decisions(self, policy, first, last):
+        return rest_all('freeze_ledger_decisions', [('select', '*'), ('policy_version', f'eq.{policy}'),
+                                                    ('target_date', f'gte.{first}'), ('target_date', f'lte.{last}')],
+                        order='decision_id')
+
+    def book(self, policy):
+        return rest_all('v_freeze_ledger_book', {'select': '*', 'policy_version': f'eq.{policy}'}, order='entry_id')
+
+    def balances(self, policy):
+        return rest('v_freeze_ledger_balance', {'select': '*', 'policy_version': f'eq.{policy}'})
+
+    def band_resolution(self, band_ids):
+        out = {}
+        ids = list(band_ids)
+        for i in range(0, len(ids), 100):
+            for r in rest_all('v_venue_band_resolution', {
+                    'select': 'band_id,resolution_state,winning_token,confirmed_at',
+                    'band_id': _in(ids[i:i + 100])}, order='band_id'):
+                out[str(r['band_id'])] = r
+        return out
+
+    def reports(self, policy, kinds_dates):
+        rows = rest('freeze_ledger_reports', {'select': 'kind,report_date', 'policy_version': f'eq.{policy}'})
+        return {(r['kind'], str(r['report_date'])) for r in rows}
+
+    def save_decision(self, row):
+        body = {k: row.get(k) for k in DECISION_COLUMNS}
+        body['detail'] = {k: v for k, v in row.items() if k not in DECISION_COLUMNS and k not in ('books',)}
+        insert('freeze_ledger_decisions', [body])
+        got = rest('freeze_ledger_decisions', {'select': 'decision_id', 'city_key': f'eq.{row["city_key"]}',
+                                               'target_date': f'eq.{row["target_date"]}',
+                                               'policy_version': f'eq.{row["policy_version"]}'})
+        return got[0]['decision_id']
+
+    def save_entry(self, entry):
+        insert('freeze_ledger_entries', [{k: entry.get(k) for k in ENTRY_COLUMNS}])
+
+    def save_settlement(self, row):
+        insert('freeze_ledger_settlements', [row])
+
+    def save_report(self, row):
+        insert('freeze_ledger_reports', [row])

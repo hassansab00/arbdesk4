@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 344 of them - and for each MISSING one names the
+-- and function the app reads - 350 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -96,6 +96,10 @@ with expected(rel, owner, used_by) as (values
     ('focus_obs_stations', 'supabase/migrations/20261011180000_reports_the_minute_they_arrive.sql', ''),
     ('focus_set_universes', 'supabase/migrations/20261006180000_each_city_has_a_daily_status.sql', '/predictive'),
     ('focus_sets', 'supabase/migrations/20261006150000_the_focus_set_is_recorded.sql', '/predictive'),
+    ('freeze_ledger_decisions', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
+    ('freeze_ledger_entries', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
+    ('freeze_ledger_reports', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
+    ('freeze_ledger_settlements', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
     ('ingest_log', 'ad4_00_preflight.sql', '(PaperPipelineStatus), (PipelineStatus)'),
     ('job_sla', 'supabase/migrations/20261009200000_the_watchdog_knows_when_each_job_last_worked.sql', ''),
     ('ledger', 'ad4_00_preflight.sql', ''),
@@ -243,6 +247,8 @@ with expected(rel, owner, used_by) as (values
     ('v_forecast_postprocess_applied', 'ad4_83_forecast_postprocess.sql', ''),
     ('v_forecast_postprocess_health', 'ad4_83_forecast_postprocess.sql', ''),
     ('v_forecast_variables_export', 'ad4_prune_forecast_payloads.sql', ''),
+    ('v_freeze_ledger_balance', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
+    ('v_freeze_ledger_book', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
     ('v_hit_forecasts', 'ad4_88_hit_tournament.sql', ''),
     ('v_hit_forecasts_live', 'ad4_88_hit_tournament.sql', ''),
     ('v_hit_ladders', 'ad4_88_hit_tournament.sql', ''),
@@ -462,6 +468,10 @@ begin
     ('focus_obs_stations', 'supabase/migrations/20261011180000_reports_the_minute_they_arrive.sql', ''),
     ('focus_set_universes', 'supabase/migrations/20261006180000_each_city_has_a_daily_status.sql', '/predictive'),
     ('focus_sets', 'supabase/migrations/20261006150000_the_focus_set_is_recorded.sql', '/predictive'),
+    ('freeze_ledger_decisions', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
+    ('freeze_ledger_entries', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
+    ('freeze_ledger_reports', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
+    ('freeze_ledger_settlements', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
     ('ingest_log', 'ad4_00_preflight.sql', '(PaperPipelineStatus), (PipelineStatus)'),
     ('job_sla', 'supabase/migrations/20261009200000_the_watchdog_knows_when_each_job_last_worked.sql', ''),
     ('ledger', 'ad4_00_preflight.sql', ''),
@@ -609,6 +619,8 @@ begin
     ('v_forecast_postprocess_applied', 'ad4_83_forecast_postprocess.sql', ''),
     ('v_forecast_postprocess_health', 'ad4_83_forecast_postprocess.sql', ''),
     ('v_forecast_variables_export', 'ad4_prune_forecast_payloads.sql', ''),
+    ('v_freeze_ledger_balance', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
+    ('v_freeze_ledger_book', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
     ('v_hit_forecasts', 'ad4_88_hit_tournament.sql', ''),
     ('v_hit_forecasts_live', 'ad4_88_hit_tournament.sql', ''),
     ('v_hit_ladders', 'ad4_88_hit_tournament.sql', ''),
