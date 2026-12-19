@@ -531,6 +531,36 @@ TABLES = {
         # NOT MEASURED: neither the row count nor the size is read here.
         "bytes_per_row": None,
     },
+    # FORECAST HISTORY PART 3 (24 Dec; Hassan, 15 Dec: "Supabase keeps recent
+    # data only, full history in the private archive"; 18 Dec: all history out
+    # of Supabase before 28 Dec). The readers, read one by one, are in
+    # sql/ad4_forecast_history_3.sql and docs/PLAN_PROGRESS.md (24 Dec).
+    #
+    # The Data Bank's per-day city presence, by day. 91: v_archive_daily reads
+    # the last 90 days. v_archive_by_city, which counts every observed day,
+    # adds the days the prune removes (archive_city_presence_pruned, written in
+    # the same transaction); prune_trades reads the presence of the trades it
+    # deletes, and prune_city_presence refuses while trades_observed holds a
+    # trade dated before the cutoff. The table is not mirrored: this file is
+    # its copy. A late reading can write a row for a day already archived, and
+    # a later night exports it again, so the file name carries its content.
+    "city_presence": {
+        "table": "archive_daily_city_presence",
+        "read_from": "v_prunable_city_presence",
+        "pk": "presence_key",
+        "pk_joins": ["dataset", "day", "city_key"],
+        "cutoff_col": "day",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_city_presence",
+        "tag": "city-presence-archive",
+        "columns": ["dataset", "day", "city_key"],
+        "keep_days": 91,
+        "min_keep_days": 91,
+        "needs_feature_cache": False,
+        # NOT MEASURED: neither the row count nor the size is read here.
+        "bytes_per_row": None,
+        "content_addressed": True,
+    },
     "observations": {
         "table": "weather_observations",
         "pk": "obs_id",

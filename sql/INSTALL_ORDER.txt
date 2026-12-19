@@ -307,6 +307,24 @@ ad4_forecast_history_2.sql
 # checkpoint_call_record added to their list, and seeds its job_sla row (ad4_91).
 ad4_call_record_history.sql
 
+# The Data Bank's per-day city presence keeps 91 days; older rows leave through
+# the verified archive (dataset city_presence), and v_archive_by_city counts the
+# days the archive removed through archive_city_presence_pruned, which the prune
+# writes (24 Dec). After ad4_35 (whose v_archive_by_city body does not read the
+# presence table and is left as it is), ad4_65 (prune_trades reads presence) and
+# ad4_call_record_history.sql: it re-states request_reclaim with
+# archive_daily_city_presence added to their list, and seeds its job_sla row
+# (ad4_91).
+ad4_forecast_history_3.sql
+
+# A city validation report stores once the parts its scopes repeat: a
+# non-served report keeps only what differs from the served report of the same
+# city and checkpoint, and v_city_prediction_validation puts the rest back,
+# the same text as before (scripts/city_validation_share.py) (24 Dec). The
+# table and view come from migration 20261017170738 (frozen city learning); a
+# database without them does nothing.
+ad4_city_validation_trim.sql
+
 # Old markets' rules text leaves through the verified archive (dataset
 # market_rules) once no database reader reads it again; the market row stays
 # and market_rules_archived keeps each text's sha256 and length. Exact duplicate

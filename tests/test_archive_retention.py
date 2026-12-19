@@ -243,6 +243,11 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # offers; strategy_learn reads every ladder through the archive
               # (call_record_history). 7, the window of prediction_checkpoints
               "call_record": 7,
+              # the Data Bank's per-day city presence (24 Dec): v_archive_daily
+              # reads 90 days; v_archive_by_city adds the days the prune
+              # removed (archive_city_presence_pruned); prune_trades reads the
+              # presence of trades kept a day
+              "city_presence": 91,
               # old markets' rules text (25 Dec): weather_outcomes revisits 14
               # days, the mirror copies a market 9 days after its date; every
               # database reader of an older text is done before it is offered

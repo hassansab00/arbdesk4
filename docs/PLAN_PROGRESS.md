@@ -2893,6 +2893,124 @@ Left out of this part, and why:
   self-reference (`supersedes_evidence_id`), and `temperature_export`, which
   returns the evidence rows whole. Its size is not measured.
 
+### Forecast history part 3: the Data Bank's city presence to the archive (24 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
+Three tables were looked at for this part; one moves, two are left out for
+the reasons below. `sql/ad4_forecast_history_3.sql` (migration
+`20261224100000`).
+
+**The Data Bank's per-day city presence** (`archive_daily_city_presence`,
+archive dataset `city_presence`) keeps 91 days by `day`. It holds one row per
+dataset, UTC day and city that a station observation, forecast, order book or
+trade arrived for, written by the insert triggers on those four tables, and was
+never pruned. Its readers, one by one (every script, tool, page, n8n template,
+`sql/` file and migration that names it):
+
+* `v_archive_daily` (the body in `20260912213000`) reads the last 90 days;
+  the body in `sql/ad4_35` does not read the table at all. 91 keeps every day
+  either reads.
+* `v_archive_by_city` (the body in `20260913091000`; the Data Bank page reads
+  it as anon) counts every observed day per city (`obs_days`, and from it
+  `readings_per_day` and the verdict). A new table,
+  `archive_city_presence_pruned`, holds per dataset and city how many rows the
+  archive removed and the day before which every row was counted; the prune
+  writes it in the same transaction as the delete. Where the live body reads
+  the presence table, the migration rebuilds it to count the rows held from
+  that day on plus the removed ones, and refuses unless it returns exactly
+  what the old body returned (EXCEPT ALL both ways) with the same options.
+  `sql/ad4_35`'s body counts days from the readings themselves and is left as
+  it is. Which of the two bodies is live is not read from here; the migration
+  handles both. A row the trigger writes again for a day already counted is
+  not counted twice, and the next prune takes it without counting it again.
+* `prune_trades` reads the presence rows of the trade city-days it deletes
+  (trades keep one day). `prune_city_presence` refuses while
+  `trades_observed` holds a trade dated before its cutoff.
+
+The prune has the usual guards: a floor of 91, an explicit dry run, the
+archive's exact count for a commit, refusal under a signed manifest, a
+two-second lock limit and a lock, and a count check that rolls back. The table
+is not mirrored (the archive's file is its copy) and carries no append-only
+guard, so there is no mirror refusal and no archive exemption. It joins
+`request_reclaim`'s list (and `ad4_66`'s), gets routine autovacuum and a
+job_sla row (`archive_city_presence`). No Python job reads it, so no reader
+mounts the dataset. Space freed: not measured.
+
+Left out of this part, and why:
+
+* **`fact_forecast_outcome`**. The browser and the database read it in SQL
+  over long windows: `v_prediction_scorecard_all` (the Predictive page's
+  scorecard) and `v_prediction_scorecard` aggregate every row of the last 365
+  days per city, model and lead (count, mean, standard deviation, maximum,
+  first and last day); `v_synthesis_findings` reads 180 days; the
+  convergence views read 45; `v_databank_coverage`, `v_learning_state`, the
+  outcome-evidence health views and the market settlement gaps read every
+  row; the Python readers (`forecast_postprocess` over 365 days of
+  `v_verified_fact_forecast_outcome`, `databank`, `weather_outcomes`,
+  `data_integrity`, the proprietary export) could read the archive, the views
+  cannot. A rolling 365-day window needs the table's own grain (one row per
+  city, day, model and lead), so no smaller summary serves it. Moving it needs
+  those pages to read a stored result that a nightly job computes from the
+  database plus the archive. Not done in this part.
+* **`derived_edge_marks`**. Each band's frozen eve and day YES price, read by
+  `v_hit_ladders` (the hit tournament's market prices, 120 days) and by
+  `v_city_hit_history_live`, whose stored copy `mv_city_hit_history`
+  is rebuilt whole twice an hour (`refresh_page_cache`) and read by the
+  Predictive page (a city's record, up to 400 days) and `web/lib/frozenCalls.ts`
+  over all history, and by the edge engine over 30 days. A
+  removed mark falls back to `edges`, which no longer holds old bands, so
+  every old day's market side would change at the next refresh. The marks
+  table is already the smallest input those views need (a narrower copy keeps
+  the same key and price). Moving it needs the hit history's past days kept
+  as stored rows that are no longer recomputed, which stops later corrections
+  to an old day's outcome or labels from reaching the page. That is a decision
+  for Hassan, not done in this part.
+
+### City validation reports store repeated parts once (24 Dec 2026)
+
+Hassan, 18 Dec: the database under 425 MiB before 28 Dec without losing
+history. `derived_city_prediction_validation` holds no history (one current
+report per city, checkpoint and scope, rebuilt by
+`scripts/predictive_validation.py`); it was 30.1 MiB with about 1,128 rows on
+19 Dec, and the noon reports' weight (141 rows, 7,103.3 KiB of compact JSON)
+is in the section of 18 Dec above.
+
+A non-served report (`wxrd3`, `wxrd3_raw`) now stores only the top-level parts
+that differ from the served report of the same city and checkpoint. A part
+that is a non-empty object or array with exactly the served report's JSON
+text is left out and named in `_shared_with_served`
+(`scripts/city_validation_share.py`); the served report is stored whole.
+`v_city_prediction_validation` puts the named parts back from the served row
+(`sql/ad4_city_validation_trim.sql`, migration
+`20261224110000_city_validation_trim.sql`), so every reader of the view (the
+city accuracy table, the frozen learning status, the city guide) gets the same
+text as before. The table's direct readers read served rows only
+(`predictive_validation.py`'s fingerprints and model selection,
+`predictive_primary.py`, `predictive_regression_audit()`), so they are
+unchanged. JSON text decides, not value equality: `1` and `1.0` are not shared.
+
+The migration trims the rows already in the table, in place, with writers
+locked out (5 s lock limit), and refuses unless the view returns exactly the
+text it returned before, row for row (`EXCEPT ALL` both ways on
+`report::text`); it prints the stored report bytes before and after. The
+writer trims only once `city_validation_trim_ready()` answers, so code and
+database can arrive in either order. A city and checkpoint's rows are written
+together in one request, a group whose served row in the table is newer is
+left alone, and a group too big for one request is written whole, non-served
+rows first. The run log's `report_payload_bytes` (sent) and
+`report_unshared_row_bytes` (the same rows whole) show the saving per run, and
+the storage receipt's `city_validation_report_weight` now reads the stored
+rows, not the view.
+
+Saving, an estimate from the 18 Dec noon weights, not measured: `learning`
+(929.9 KiB) and `model_selection` (250.1) are built from the city's fitted
+state, not the scope's calls, so storing them once saves at least 786.7 KiB
+of the 7,103.3 (11.1%). Where every served call of a city is a WXPredict call
+the whole `wxrd3` report repeats served; if that held for every city, the
+saving would be up to 2,753.3 KiB in all (38.8%). Which cities it holds for, the other seven
+checkpoints and the size on disk after the 24 and 27 Dec rewrites are not
+measured; the next nightly receipt and the rewrite rounds' receipts say.
+
 ### Settlement identity tables: old markets' rules text to the archive (25 Dec 2026)
 
 Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).

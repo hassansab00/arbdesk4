@@ -1940,6 +1940,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
   "v_prunable_city_correlation": [
     "derived_city_correlation"
   ],
+  "v_prunable_city_presence": [
+    "trades_observed"
+  ],
   "v_prunable_edge_history": [
     "edges",
     "bands",

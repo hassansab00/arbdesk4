@@ -114,7 +114,11 @@ def read_outside():
     return out
 
 
-REPORT_WEIGHT_VIEW = 'v_city_prediction_validation'  # read only
+# The stored rows, not the view: since 24 Dec a non-served report stores only
+# what differs from its served report and the view puts the rest back
+# (sql/ad4_city_validation_trim.sql), so the view would weigh what the table
+# no longer stores. Read only; anon, authenticated and service_role may read it.
+REPORT_WEIGHT_TABLE = 'derived_city_prediction_validation'
 REPORT_WEIGHT_CHECKPOINT = 'noon'   # one checkpoint of eight: 48 cities x 3 scopes
 REPORT_WEIGHT_ROWS = 400
 REPORT_WEIGHT_KEYS = 12
@@ -126,7 +130,9 @@ def report_weight(rows, checkpoint=REPORT_WEIGHT_CHECKPOINT):
     derived_city_prediction_validation is rebuilt every night, so it is trimmed
     rather than archived; a trim has to be planned from which parts of the
     report are big. Sizes are compact JSON text before Postgres compresses it,
-    so they say which parts are big, not exactly what the table stores.
+    so they say which parts are big, not exactly what the table stores. The
+    rows are the stored ones, so a non-served report's parts that its served
+    report holds for it (named in _shared_with_served) weigh nothing here.
     """
     by_key, by_scope, total = {}, {}, 0
     for row in rows or []:
@@ -151,7 +157,7 @@ def report_weight(rows, checkpoint=REPORT_WEIGHT_CHECKPOINT):
 def read_report_weight():
     """One bounded GET of one checkpoint's reports, like the breakdown."""
     import common
-    response = common._get(f"{common._cfg()['url']}/rest/v1/{REPORT_WEIGHT_VIEW}",
+    response = common._get(f"{common._cfg()['url']}/rest/v1/{REPORT_WEIGHT_TABLE}",
                            headers=common._headers(), timeout=BREAKDOWN_TIMEOUT_S,
                            params={'select': 'scope,report',
                                    'checkpoint': f'eq.{REPORT_WEIGHT_CHECKPOINT}',
