@@ -170,6 +170,12 @@ SQL_RECORD = {
 }
 
 MIGRATION_RECORD = {
+    "supabase/migrations/20261224120000_freeze_ledger.sql":
+        "Clock lookup for one FreezeLedger decision's own city (its d1_eve freeze), not city enumeration; the roster is chosen by the runner.",
+    "supabase/migrations/20261224110000_ptw_accuracy.sql":
+        "Coverage counts city-days of active cities from the first PolyTherm fitted-weather forecast on; scoring reads no city list.",
+    "supabase/migrations/20261224100000_ptw_fitted_weather.sql":
+        "Clock lookup for one PolyTherm fitted-weather forecast's own city (its d1_eve window), not city enumeration; the roster is chosen by the runner.",
     "supabase/migrations/20261201082020_temperature_score_reuse_canonical_bands.sql":
         "Reuses canonical geometry for original closed research calls, including retired cities; historical scoring is not filtered by the active capture roster.",
     "supabase/migrations/20261112133331_original_side_ladder_encoding.sql":

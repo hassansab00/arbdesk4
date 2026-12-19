@@ -8,6 +8,7 @@ const TABS = [
   { href: "/board", label: "Board" },
   { href: "/opportunities", label: "Opportunities" },
   { href: "/paper-trades", label: "Paper Trades" },
+  { href: "/freeze-ledger", label: "FreezeLedger" },
   { href: "/predictive", label: "Predictive" },
   { href: "/strategies", label: "Strategies" },
   { href: "/clusters", label: "City Clusters" },

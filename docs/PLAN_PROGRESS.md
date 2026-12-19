@@ -2892,3 +2892,71 @@ Left out of this part, and why:
   `v_verified_weather_outcomes` and its readers, the table's
   self-reference (`supersedes_evidence_id`), and `temperature_export`, which
   returns the evidence rows whole. Its size is not measured.
+### PolyTherm fitted weather inside ArbDesk4, part 1 of the FreezeLedger work (19 Dec 2026)
+
+Outside the plan, at Hassan's request (19 Dec): PolyTherm's fitted weather
+model rebuilt inside ArbDesk4 with its runner and record, ahead of the
+FreezeLedger daily YES/NO picks. Spec, run commands and the verified/blocked
+list: `docs/PTW_FITTED_WEATHER.md`.
+
+- **The engine** is in the private archive repository. It is loaded only
+  through a hash-pinned manifest (`scripts/ptw/engine.py`).
+- **The runner** is public (`scripts/ptw/`, `scripts/ptw_run.py`). It fits once
+  a day from verified venue winners available before the cutoff (D−32 to D−2),
+  and freezes each city at its own `d1_eve` from the cycles available then.
+- **The record** is three append-only, service-only tables
+  (`20261224100000_ptw_fitted_weather.sql`). The forecast row is refused
+  outside the city's 75-minute window.
+- **Tests:**
+  - `tests/test_ptw.py`: 49 pass and 1 skips without the engine; 50 pass with
+    the real engine mounted.
+  - `tests/database/ptw-fitted-weather.cjs` and `ptw-accuracy.cjs`: pass.
+  - Full Python suite under 3.11: 6,457 passed, 21 skipped.
+- **Accuracy against settlement** (`20261224110000_ptw_accuracy.sql`):
+  - `ptw_score()` scores each made forecast once its venue winner is
+    confirmed, exactly as `fact_checkpoint_outcome` scores ArbDesk4's calls.
+  - Each score sits beside ArbDesk4's `d1_eve` call and the market favourite
+    for the same city-day.
+  - `v_ptw_accuracy` reports hit rate with its Wilson interval, within one
+    bucket, bucket distance, log loss and Brier, over 7 days, 30 days and
+    all time, split by city, unit and model.
+  - `v_ptw_reliability` and `v_ptw_coverage` complete the record. There are
+    no numbers until forecasts run.
+- **Not done:**
+  - Fitted μ/σ parity needs PolyTherm's raw training files.
+  - Historical cycle availability for a backfill is unverified.
+  - The migration is not applied.
+  - The runner is not in the tick.
+  - The PTW tables are not mirrored yet; each table's `NOT_MIRRORED` entry
+    says why.
+
+  The model is not running until a scheduled run has a verified save.
+
+### FreezeLedger daily paper YES/NO picks, part 2 (19 Dec 2026)
+
+Outside the plan, at Hassan's request (19 Dec). Spec, the replay, the 19 Dec
+audit, a sample card, the run commands and the verified/blocked list:
+`docs/FREEZE_LEDGER.md`.
+
+- **The strategy** is `scripts/freeze_ledger/` and
+  `scripts/freeze_ledger_run.py`. It decides each city once at its `d1_eve`
+  freeze, from both direct books, on two ledgers (qualified and fallback),
+  then settles from the venue's winning token and writes the 23:00 and 08:00
+  Beirut reports. Paper only.
+- **The record** (`20261224120000_freeze_ledger.sql`) enforces the window,
+  the slots, the $5 day, the $30 bankroll and the settlement arithmetic in the
+  database as well.
+- **The page** is `/freeze-ledger`: daily trade cards with potential and
+  settled P&L, and every trade date listed. The route needs an owner session.
+- **Calibration:** `fl-cal-v1` is a candidate and promotion stays blocked.
+  - The archive replay covered 3,433 first `d1_eve` calls, 25 Sep - 18 Dec.
+  - v0's cold-start prior was not conservative. Of the 102 calls in the
+    0.7-0.8 P(NO) bin, 95 used it; that bin settled NO 0.686 against a mean of
+    0.784. So v1 blocks a cold start.
+  - On the 3,332 remaining calls: YES 0.286 → 0.397, NO 0.515 → 0.603.
+- **Quote coverage:** only 12 of 3,433 archived calls have both direct books
+  inside the window, so replay P&L is blocked. The All-City NO comparison is
+  blocked too: there is no archived record to compare with.
+- **Not running:** the migration is not applied and the runner is not in the
+  tick (needs Hassan's approval). It is not running until a scheduled paper
+  dry run has a verified save and delivery receipt.
