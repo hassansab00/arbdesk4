@@ -438,7 +438,10 @@ def test_the_freeze_clock_is_the_tick_d1_eve_clock():
     import re
     src = (pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'tick.py').read_text()
     assert re.search(r'"d1_eve":\s*\(-1,\s*18,\s*0\)', src) and policy.FREEZE_LOCAL == (-1, 18, 0)
-    mig = next((pathlib.Path(__file__).resolve().parents[1] / 'supabase' / 'migrations').glob('*_freeze_ledger.sql'))
+    # Named exactly: a glob's first match follows directory order, and
+    # 20261224130000_the_tick_has_room_for_freeze_ledger.sql matches too (CI on #602).
+    mig = (pathlib.Path(__file__).resolve().parents[1] / 'supabase' / 'migrations'
+           / '20261224120000_freeze_ledger.sql')
     text = mig.read_text()
     for rule in ("interval '75 minutes'", 'spent + new.cost > 5.00', '30.00 + coalesce(sum(s.pnl), 0)'):
         assert rule in text
