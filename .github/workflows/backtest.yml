@@ -47,7 +47,7 @@ jobs:
         timeout-minutes: 3
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_ARCHIVE_READ_ROOT" --history-only --with-history forecasts,forecast_models,books,ladders --github-env
+        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_ARCHIVE_READ_ROOT" --history-only --with-history forecasts,forecast_models,books,ladders,forecast_skill --github-env
       # This job owns its whole 120 minutes, unlike pipeline_daily's 30-minute
       # step, so the runner gets a budget to match. An explicit backtest is
       # something somebody asked for and it should be allowed to finish.
