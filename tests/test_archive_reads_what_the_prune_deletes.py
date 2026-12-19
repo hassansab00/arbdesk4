@@ -116,6 +116,9 @@ EXPORT_SOURCE = {
     # the call record's banked calls whose full row has left
     # prediction_checkpoints (23 Dec), every column
     "call_record": "v_prunable_call_record",
+    # old markets' rules text whose readers are done, with its sha256; the
+    # market rows stay (25 Dec)
+    "market_rules": "v_prunable_market_rules",
     "hit_forecasts": "v_prunable_hit_forecasts",
     # pg_cron's run history with each job's name joined in (16 Dec)
     "scheduler_runs": "v_prunable_scheduler_runs",
@@ -216,6 +219,7 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_edges":               "ad4_books_prices_edges_history.sql",
         "v_prunable_model_predictions": "ad4_forecast_history_2.sql",
         "v_prunable_call_record": "ad4_call_record_history.sql",
+        "v_prunable_market_rules": "ad4_bands_markets_history.sql",
         "v_prunable_hit_forecasts": "ad4_forecast_history_2.sql",
         "v_unarchived_ladders":           "../supabase/migrations/20261007190000_a_decided_bands_last_ladder_goes_to_the_repo.sql",
         "v_forecast_features_export":     "ad4_93_prune_forecast_features.sql",

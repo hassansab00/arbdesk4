@@ -325,6 +325,45 @@ TABLES = {
                                   "call by it; the archived ladder rejoins its call by it",
         "content_addressed": True,
     },
+    # OLD MARKETS' RULES TEXT (25 Dec; Hassan, 15 Dec: "Supabase keeps recent
+    # data only, full history in the private archive"; 18 Dec: all history out
+    # of Supabase before 28 Dec). The market row stays (foreign keys and every
+    # settlement view read it); only rules_text is cleared, and only for a
+    # closed market no database reader reads it for again: the city-day's
+    # newest weather evidence is verified (weather_outcomes skips it), every
+    # temperature call on it is scored, and every original-side call reaching
+    # it has a rule receipt by its freeze. Every reader, one by one, is in
+    # sql/ad4_bands_markets_history.sql and docs/PLAN_PROGRESS.md (25 Dec).
+    # market_rules_archived keeps each cleared text's sha256 and length. The
+    # mirror copies every market whole 9 days after its date (mirror_to_repo
+    # "markets", closed by resolution_date); research reads it there. A market
+    # can become clearable later inside an archived date range (a late score or
+    # verified evidence), so the file name carries its content.
+    "market_rules": {
+        "table": "markets",
+        "read_from": "v_prunable_market_rules",
+        "pk": "market_id",
+        "cutoff_col": "resolution_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_market_rules",
+        "tag": "market-rules-archive",
+        "columns": ["market_id", "city_key", "resolution_date", "event_slug", "rules_text",
+                    "rules_fetched_at", "rules_changed_at", "rules_sha256"],
+        # 30, wanted and floor: weather_outcomes revisits 14 days, the mirror
+        # copies a market 9 days after its date; prune_market_rules refuses
+        # under 30.
+        "keep_days": 30,
+        "min_keep_days": 30,
+        "mirror_first": True,
+        "mirrored_by_date": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 13.5 MiB on 18 Dec is the table with its indexes;
+        # identity_tables_receipt() reads what the text takes.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the market row stays in Postgres, and market_id is how the archived "
+                                  "text rejoins it (and market_rules_archived's sha256 checks it)",
+        "content_addressed": True,
+    },
     # FOUR FORECAST-HISTORY TABLES (19 Dec; Hassan, 15 Dec: "Supabase keeps
     # recent data only, full history in the private archive"; 18 Dec: move
     # all history out of Supabase before 28 Dec). Their readers, read one by

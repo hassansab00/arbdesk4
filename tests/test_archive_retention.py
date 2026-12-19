@@ -242,7 +242,11 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # banking and the checkpoint prune read calls the view never
               # offers; strategy_learn reads every ladder through the archive
               # (call_record_history). 7, the window of prediction_checkpoints
-              "call_record": 7}
+              "call_record": 7,
+              # old markets' rules text (25 Dec): weather_outcomes revisits 14
+              # days, the mirror copies a market 9 days after its date; every
+              # database reader of an older text is done before it is offered
+              "market_rules": 30}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")
