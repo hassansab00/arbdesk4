@@ -82,7 +82,10 @@ def test_the_reclaim_allow_list_is_ad4_66s():
     ad4_66 = (ROOT / "sql" / "ad4_66_reclaim_archived_tables.sql").read_text()
     theirs = ad4_66[ad4_66.index("v_allowed constant text[] := array["):]
     theirs = theirs[:theirs.index("];")]
-    assert re.findall(r"'(\w+)'", ours) == re.findall(r"'(\w+)'", theirs)
+    ours, theirs = re.findall(r"'(\w+)'", ours), re.findall(r"'(\w+)'", theirs)
+    # ad4_66 is the newest list; a later dataset (settlement history, 20 Dec)
+    # adds to its end. Every table allowed here is still allowed there.
+    assert theirs[:len(ours)] == ours
 
 
 def test_nothing_with_data_is_dropped():

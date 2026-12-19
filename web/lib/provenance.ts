@@ -1072,13 +1072,14 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "edges",
     "band_probabilities",
     "cities",
+    "markets",
     "bands",
     "paper_resolution_evidence",
     "resolution_verdicts",
-    "markets",
     "fact_band_outcome"
   ],
   "mv_venue_band_resolution": [
+    "markets",
     "bands",
     "paper_resolution_evidence",
     "resolution_verdicts"
@@ -1859,20 +1860,20 @@ export const VIEW_TABLES: Record<string, string[]> = {
   "v_prediction_ladder_bands": [
     "band_probabilities",
     "cities",
+    "markets",
     "bands",
     "paper_resolution_evidence",
     "resolution_verdicts",
-    "markets",
     "fact_band_outcome"
   ],
   "v_prediction_ladder_live": [
     "edges",
     "band_probabilities",
     "cities",
+    "markets",
     "bands",
     "paper_resolution_evidence",
     "resolution_verdicts",
-    "markets",
     "fact_band_outcome"
   ],
   "v_prediction_lineup": [
@@ -1897,6 +1898,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "band_probabilities",
     "cities",
     "fact_band_outcome"
+  ],
+  "v_proven_conditions": [
+    "resolution_verdicts"
   ],
   "v_provisional_settings": [
     "live_capture"
@@ -1951,6 +1955,11 @@ export const VIEW_TABLES: Record<string, string[]> = {
   ],
   "v_prunable_resolution_evidence": [
     "paper_position_settlements",
+    "paper_resolution_evidence",
+    "resolution_verdicts"
+  ],
+  "v_prunable_resolution_verdicts": [
+    "bands",
     "paper_resolution_evidence",
     "resolution_verdicts"
   ],

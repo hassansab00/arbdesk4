@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 326 of them - and for each MISSING one names the
+-- and function the app reads - 329 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -123,6 +123,7 @@ with expected(rel, owner, used_by) as (values
     ('proprietary_data_quality_flags', 'supabase/migrations/20260912200000_proprietary_data_safeguards.sql', ''),
     ('public', 'ad4_00_preflight.sql', ''),
     ('research_captures', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
+    ('resolution_verdict_tallies', 'ad4_settlement_history.sql', ''),
     ('resolution_verdicts', 'supabase/migrations/20260924030000_the_verdicts_are_kept.sql', ''),
     ('s10_day1_inputs', 'supabase/migrations/20260927090000_s10_shadow_observe.sql', ''),
     ('s10_shadow_checkpoints', 'supabase/migrations/20260927090000_s10_shadow_observe.sql', ''),
@@ -280,6 +281,7 @@ with expected(rel, owner, used_by) as (values
     ('v_prediction_scorecard_all', 'ad4_62_settled_history_ungated.sql', '/predictive'),
     ('v_priceable_markets', 'supabase/migrations/20260923180000_a_priceable_market_is_one_whose_local_day_has_not_ended.sql', ''),
     ('v_probability_reliability', 'ad4_75_probability_reliability.sql', '/opportunities'),
+    ('v_proven_conditions', 'ad4_settlement_history.sql', ''),
     ('v_provisional_settings', 'ad4_39_freshness.sql', '(Provenance)'),
     ('v_prunable_band_day_volume', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_band_probabilities', 'ad4_96_prune_band_probabilities.sql', ''),
@@ -293,6 +295,7 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_prediction_checkpoints', 'ad4_checkpoint_archive.sql', ''),
     ('v_prunable_resolution_attempts', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_resolution_evidence', 'ad4_74_prune_resolution_evidence.sql', ''),
+    ('v_prunable_resolution_verdicts', 'ad4_settlement_history.sql', ''),
     ('v_prunable_s10_shadow', 'ad4_s10_shadow_archive.sql', ''),
     ('v_prunable_scheduler_runs', 'ad4_scheduler_run_archive.sql', ''),
     ('v_prunable_variant_shadow', 'ad4_checkpoint_tables_keep_a_week.sql', ''),
@@ -322,8 +325,8 @@ with expected(rel, owner, used_by) as (values
     ('v_trajectory_evidence', 'ad4_86_trajectory.sql', ''),
     ('v_trajectory_health', 'ad4_86_trajectory.sql', ''),
     ('v_unarchived_ladders', 'supabase/migrations/20260927100000_a_ladder_is_archived_before_it_is_pruned.sql', ''),
-    ('v_venue_band_resolution', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', ''),
-    ('v_venue_market_resolution', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', ''),
+    ('v_venue_band_resolution', 'ad4_settlement_history.sql', ''),
+    ('v_venue_market_resolution', 'ad4_settlement_history.sql', ''),
     ('v_venue_truth', 'supabase/migrations/20260928120000_the_venue_is_the_truth.sql', ''),
     ('v_verified_fact_band_outcome', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', '(ModelAnalytics)'),
     ('v_verified_fact_forecast_outcome', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', ''),
@@ -471,6 +474,7 @@ begin
     ('proprietary_data_quality_flags', 'supabase/migrations/20260912200000_proprietary_data_safeguards.sql', ''),
     ('public', 'ad4_00_preflight.sql', ''),
     ('research_captures', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
+    ('resolution_verdict_tallies', 'ad4_settlement_history.sql', ''),
     ('resolution_verdicts', 'supabase/migrations/20260924030000_the_verdicts_are_kept.sql', ''),
     ('s10_day1_inputs', 'supabase/migrations/20260927090000_s10_shadow_observe.sql', ''),
     ('s10_shadow_checkpoints', 'supabase/migrations/20260927090000_s10_shadow_observe.sql', ''),
@@ -628,6 +632,7 @@ begin
     ('v_prediction_scorecard_all', 'ad4_62_settled_history_ungated.sql', '/predictive'),
     ('v_priceable_markets', 'supabase/migrations/20260923180000_a_priceable_market_is_one_whose_local_day_has_not_ended.sql', ''),
     ('v_probability_reliability', 'ad4_75_probability_reliability.sql', '/opportunities'),
+    ('v_proven_conditions', 'ad4_settlement_history.sql', ''),
     ('v_provisional_settings', 'ad4_39_freshness.sql', '(Provenance)'),
     ('v_prunable_band_day_volume', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_band_probabilities', 'ad4_96_prune_band_probabilities.sql', ''),
@@ -641,6 +646,7 @@ begin
     ('v_prunable_prediction_checkpoints', 'ad4_checkpoint_archive.sql', ''),
     ('v_prunable_resolution_attempts', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_resolution_evidence', 'ad4_74_prune_resolution_evidence.sql', ''),
+    ('v_prunable_resolution_verdicts', 'ad4_settlement_history.sql', ''),
     ('v_prunable_s10_shadow', 'ad4_s10_shadow_archive.sql', ''),
     ('v_prunable_scheduler_runs', 'ad4_scheduler_run_archive.sql', ''),
     ('v_prunable_variant_shadow', 'ad4_checkpoint_tables_keep_a_week.sql', ''),
@@ -670,8 +676,8 @@ begin
     ('v_trajectory_evidence', 'ad4_86_trajectory.sql', ''),
     ('v_trajectory_health', 'ad4_86_trajectory.sql', ''),
     ('v_unarchived_ladders', 'supabase/migrations/20260927100000_a_ladder_is_archived_before_it_is_pruned.sql', ''),
-    ('v_venue_band_resolution', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', ''),
-    ('v_venue_market_resolution', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', ''),
+    ('v_venue_band_resolution', 'ad4_settlement_history.sql', ''),
+    ('v_venue_market_resolution', 'ad4_settlement_history.sql', ''),
     ('v_venue_truth', 'supabase/migrations/20260928120000_the_venue_is_the_truth.sql', ''),
     ('v_verified_fact_band_outcome', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', '(ModelAnalytics)'),
     ('v_verified_fact_forecast_outcome', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', ''),

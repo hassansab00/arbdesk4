@@ -184,7 +184,7 @@ def world(monkeypatch):
             wanted = pairs["market_id"][4:-1].split(",")
             return [{k: v for k, v in b.items() if not k.startswith("_")}
                     for b in state["bands"] if b["market_id"] in wanted]
-        if path == "resolution_verdicts":
+        if path == "v_proven_conditions":
             wanted = pairs["condition_id"][4:-1].split(",")
             return [{"condition_id": c} for c in wanted if c in state["proven"]]
         raise AssertionError(path)

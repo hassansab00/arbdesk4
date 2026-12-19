@@ -108,6 +108,8 @@ EXPORT_SOURCE = {
     "resolution_attempts": "v_prunable_resolution_attempts",
     "forecast_latest": "v_prunable_forecast_latest",
     "forecast_skill": "v_prunable_forecast_skill",
+    # the settlement ledger's rows the tallies can stand in for (20 Dec)
+    "verdicts": "v_prunable_resolution_verdicts",
     # pg_cron's run history with each job's name joined in (16 Dec)
     "scheduler_runs": "v_prunable_scheduler_runs",
     "observations": "weather_observations",
@@ -200,6 +202,7 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_resolution_attempts": "ad4_forecast_history_easy.sql",
         "v_prunable_forecast_latest": "ad4_forecast_history_easy.sql",
         "v_prunable_forecast_skill": "ad4_forecast_history_easy.sql",
+        "v_prunable_resolution_verdicts": "ad4_settlement_history.sql",
         "v_prunable_book_redundancy":     "ad4_79_prune_book_redundancy.sql",
         "v_prunable_edge_history":        "ad4_80_prune_edge_history.sql",
         "v_unarchived_ladders":           "../supabase/migrations/20261007190000_a_decided_bands_last_ladder_goes_to_the_repo.sql",
