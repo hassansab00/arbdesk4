@@ -67,6 +67,12 @@ SCRIPT_RAW_READS = {
                                 "each print to its band (P0.4's mapping); no bounds",
     "scripts/live_capture.py": "bands: the YES token of every open bucket, for its CLOB book "
                                "(the 2-hourly snapshot's scope, P0.3); no bounds",
+    "scripts/freeze_ledger/store.py": "markets: market_id and closed only, which v_canonical_markets does "
+                                      "not carry (a closed market is blocked); the ladder and its bounds come "
+                                      "from v_canonical_bands through ptw.store",
+    "scripts/ptw/store.py": "markets: resolution_verified_at only, which v_canonical_markets "
+                            "does not carry (when each PolyTherm training label became available); "
+                            "the ladder and its bounds come from v_canonical_bands",
     "scripts/engine_shadow.py": "bands: band -> market id of what a ledger holds; markets: city "
                                 "and date of those, for the city-day and same-date rooms; no bounds "
                                 "(the ladder's bands come from the tick's v_canonical_bands read)",

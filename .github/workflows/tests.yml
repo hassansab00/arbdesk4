@@ -44,7 +44,12 @@ concurrency:
 jobs:
   pytest:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 25, from 15 on 19 Dec: the suite had outgrown it. This job on main took
+    # 10m42s, 15m00s and 12m42s on 19 Dec, and PR #596's runs were cancelled
+    # at 15 minutes with pytest at 98% (19:10:24Z, cancelled 19:10:42Z). The
+    # repo is public, so the minutes are not billed; MAX_JOB_MINUTES still
+    # bounds a hang. The slowest tests are listed in the PR to be sped up.
+    timeout-minutes: 25
     steps:
       # The merge commit and its two parents, so the scope step can read the
       # pull request's diff against its base (the first parent).
