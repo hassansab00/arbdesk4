@@ -3002,3 +3002,22 @@ the app only.
   - the engine's load in a scheduled tick (archive PR #1 merged 19 Dec,
     4e5e831a; its manifest SHA-256 matches the pin);
   - the PTW fit (it needs 7 dates of inputs).
+
+### PolyTherm fitted weather catches up its training days, part 4 (19 Dec 2026)
+
+- `ptw_run.py catchup`: the tick's fit step first backfills up to 2 of the
+  newest missing days of tomorrow's training window, starting no new day after
+  40 s, then fits.
+  - A day the single-runs API does not serve is saved incomplete and never
+    asked for again.
+  - The fit step's 3 minutes now hold both backstops (70 s and 100 s). No
+    timeout or schedule changes.
+- **Not verified:** how many past days the API serves. This container is over
+  Open-Meteo's daily limit; the tick's runners are not.
+- **The first scheduled tick on #600 (21:36Z, run 50542726149) worked:**
+  - It saved 49 decisions, including one Fallback paper entry (Buenos Aires,
+    NO 33°C, $4.997), and the two in-app reports.
+  - The six steps took 90 s of a 3 min 30 s job.
+  - The fit refused, with no training history yet.
+
+  Details are in `docs/FREEZE_LEDGER.md`.
