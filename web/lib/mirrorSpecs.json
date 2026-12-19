@@ -251,6 +251,22 @@
     "kind": "snapshot",
     "time_column": null
   },
+  "freeze_ledger_decisions": {
+    "kind": "append",
+    "time_column": "decided_at"
+  },
+  "freeze_ledger_entries": {
+    "kind": "append",
+    "time_column": "entered_at"
+  },
+  "freeze_ledger_reports": {
+    "kind": "append",
+    "time_column": "built_at"
+  },
+  "freeze_ledger_settlements": {
+    "kind": "append",
+    "time_column": "settled_at"
+  },
   "ingest_log": {
     "kind": "append",
     "time_column": "logged_at"
@@ -330,6 +346,22 @@
   "proprietary_data_quality_flags": {
     "kind": "append",
     "time_column": "detected_at"
+  },
+  "ptw_fits": {
+    "kind": "append",
+    "time_column": "recorded_at"
+  },
+  "ptw_forecasts": {
+    "kind": "append",
+    "time_column": "frozen_at"
+  },
+  "ptw_inputs": {
+    "kind": "append",
+    "time_column": "recorded_at"
+  },
+  "ptw_scores": {
+    "kind": "append",
+    "time_column": "scored_at"
   },
   "resolution_verdicts": {
     "kind": "append",

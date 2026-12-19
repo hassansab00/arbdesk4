@@ -7,9 +7,44 @@ its a no"). It is separate from All-City NO, ThermEdge and PolyTherm's 12-city
 job, and it changes none of them.
 
 **Paper only.** Nothing in `scripts/freeze_ledger/` places an order, and no
-signing credential exists for it. **It is not running.** The migration is
-not applied, and the runner is not in the tick. It is not running until a
-scheduled paper dry run has a verified save and a verified delivery receipt.
+signing credential exists for it. **Wired, not yet verified running.** Hassan
+approved the migrations and the tick wiring on 19 Dec. The three migrations
+(`ptw_fitted_weather`, `ptw_accuracy`, `freeze_ledger`) were applied to
+production that day, and the tick runs the runners every hour (below). It is
+not called running until a scheduled tick has a verified save and an in-app
+report receipt (`freeze_ledger_reports`, read at `/freeze-ledger`).
+
+## In the hourly tick
+
+`.github/workflows/tick.yml`, straight after `Checkpoints`, one step each,
+in this order:
+
+1. `ptw_run.py fit`: once per target date.
+2. `ptw_run.py infer`: the PolyTherm d1_eve forecasts of the cities due this hour.
+3. `freeze_ledger_run.py decide`: one decision per due city, and the entries.
+4. `ptw_run.py score`: skipped on a rehearsal, because it writes.
+5. `freeze_ledger_run.py settle`.
+6. `freeze_ledger_run.py report`.
+
+Each step has its own backstop (`timeout`) inside a step timeout, never fails
+the job alone, and a failure is reported by `Report research stage
+failures`. A rehearsal (`dry_run`) passes `--dry-run` and writes nothing.
+
+The PolyTherm engine reaches the job only through the verified private mount
+(`private_capture_prepare.py --with-ptw-engine`). `AD4_PTW_ENGINE_ROOT` is
+set only when `engines/polytherm_weather/MANIFEST.json` is in the archive's
+default branch, and `scripts/ptw/engine.py` then checks it against the pinned
+SHA-256. Until the archive's engine branch is merged, every `ptw_run.py`
+command except `score` refuses and logs `skipped`. FreezeLedger then keeps
+ArbDesk4's call for every city.
+
+The job's timeout went from 10 to 20 minutes for the six step timeouts
+(10 minutes between them). Their run time is not measured yet. The tick's
+arrival windows in `clock_expected_jobs` went from 20 to 30 minutes to match
+(`20261224130000_the_tick_has_room_for_freeze_ledger.sql`, applied 19 Dec).
+
+The eight tables are now in the repository mirror (`mirror_to_repo.TABLES`):
+`freeze_ledger_*` and `ptw_*`.
 
 ## The flow, per city and trade date D
 
@@ -257,12 +292,20 @@ npm test --prefix tests/database        # includes freeze-ledger.cjs
 
 **Not verified or blocked:**
 
-- Applying the migration, and the tick wiring: decide, settle and report in
-  the scheduled tick. Both need Hassan's approval (rule 7 budget, rule 6).
-- A scheduled paper dry run with a verified save and delivery receipt.
+- A scheduled tick with a verified save and an in-app report receipt. The
+  migrations are applied and the tick is wired (19 Dec); the first scheduled
+  runs are still to be checked.
+- The run time of the six tick steps (not measured).
+- PolyTherm in the tick: the engine is on the private archive's
+  `claude/festive-ride-zkebbu` branch, which is not merged into its default
+  branch. Until it is, `ptw_run.py` refuses.
+- The PolyTherm fit needs 60 rows and 7 dates of inputs. Forward inputs alone
+  reach 7 dates after about 9 days. A backfill's availability on Open-Meteo's
+  single-runs API is unverified.
 - Model selection on the record: no PolyTherm fitted-weather forecast has been
   scored yet, so every city keeps the ArbDesk4 incumbent.
 - Replay P&L and the All-City NO comparison, for the gaps above.
 - Promoting `fl-cal-v1`.
-- Delivery of the 23:00 and 08:00 reports outside the database: no channel is
-  wired, and email workflows stay disabled.
+- Delivery of the 23:00 and 08:00 reports outside the app. Hassan, 19 Dec:
+  "Just report in app". Reports are read at `/freeze-ledger`. No other
+  channel is wired, and email workflows stay disabled.

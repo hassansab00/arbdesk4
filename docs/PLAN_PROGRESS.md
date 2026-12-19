@@ -2960,3 +2960,44 @@ audit, a sample card, the run commands and the verified/blocked list:
 - **Not running:** the migration is not applied and the runner is not in the
   tick (needs Hassan's approval). It is not running until a scheduled paper
   dry run has a verified save and delivery receipt.
+
+### FreezeLedger and PolyTherm fitted weather in the tick, part 3 (19 Dec 2026)
+
+Hassan approved the migrations and the tick wiring, and asked for reports in
+the app only.
+
+- **Migrations applied to production (19 Dec):** `ptw_fitted_weather`,
+  `ptw_accuracy` and `freeze_ledger` (`list_migrations`: versions
+  20261219195358, 20261219195605 and 20261219195706).
+- **The tick** runs, after `Checkpoints`:
+  - PTW `fit` and `infer`;
+  - FreezeLedger `decide`;
+  - PTW `score`;
+  - FreezeLedger `settle` and `report`.
+
+  Each step is bounded and `continue-on-error`, and its failure is reported.
+  The job timeout went from 10 to 20 minutes; the steps' run time is not
+  measured.
+- **The engine mount:** `private_capture_prepare.py --with-ptw-engine` offers
+  `AD4_PTW_ENGINE_ROOT` only when the archive's default branch has the
+  engine's manifest.
+- **Arrival windows:** the tick's three `clock_expected_jobs` windows went
+  from 20 to 30 minutes, so each still covers the job timeout with ten minutes
+  to spare (`20261224130000_the_tick_has_room_for_freeze_ledger.sql`, applied
+  19 Dec).
+- **Mirror:** the eight tables moved from `NOT_MIRRORED` to `TABLES` and
+  `web/lib/mirrorSpecs.json`.
+- **History-reader analysis** (`private_retirement.py`): it now knows the
+  `ptw` and `freeze_ledger` packages by their qualified names.
+  - Before, `from ptw import engine` matched `scripts/backtest/engine.py`. That
+    made the tick look like a reader of `weather_history` and
+    `skill_history`.
+  - A test pins the fix.
+- **Pre-existing, not from this change:** in this container (Python 3.13),
+  `test_s12_sizing_falls_as_the_posterior_widens` and
+  `test_the_rewrite_is_bit_identical_to_the_code_before_it` fail on clean
+  `main` too, on the last digits of floats. CI runs Python 3.11.
+- **Not yet verified:**
+  - a scheduled run's saved decisions and report rows;
+  - the archive engine branch's merge;
+  - the PTW fit (it needs 7 dates of inputs).

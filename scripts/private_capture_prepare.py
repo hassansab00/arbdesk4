@@ -27,6 +27,18 @@ HISTORY = {'forecasts': 'weather_forecasts', 'forecast_models': 'weather_forecas
 # (skill_history, forecast_history and call_record_history refuse if a prune
 # is logged and its file is not mounted).
 NOT_YET_ARCHIVED = {'forecast_skill', 'model_predictions', 'hit_forecasts', 'call_record'}
+# The PolyTherm fitted-weather engine (scripts/ptw/engine.py). It is not a
+# data file with a row receipt: the engine verifies itself against the
+# MANIFEST.json SHA-256 that ArbDesk4 pins, and refuses anything else. Its
+# directory is mounted only on request, and its root is offered to the job
+# only if a manifest is there; without it every ptw_run.py command refuses.
+PTW_ENGINE = 'engines/polytherm_weather'
+
+
+def ptw_engine_root(root):
+    """The mounted engine's directory, or None when the archive has none."""
+    path = Path(root) / PTW_ENGINE
+    return str(path) if (path / 'MANIFEST.json').is_file() else None
 
 
 def unix(value):
@@ -148,7 +160,7 @@ def history_paths(root, commit, datasets):
 
 
 def prepare(root, token, now=None, include_training=False, include_models=False, include_research=False, history=(),
-            history_only=False, checkpoints=()):
+            history_only=False, checkpoints=(), include_ptw_engine=False):
     """Check out and verify a sparse private mount.
 
     `history_only` mounts the listed archive datasets and nothing else: no
@@ -156,7 +168,8 @@ def prepare(root, token, now=None, include_training=False, include_models=False,
     depend on the capture mirror being current, and its readers of live
     capture are not switched to the mirror.
     """
-    if history_only and (not history or include_training or include_models or include_research or checkpoints):
+    if history_only and (not history or include_training or include_models or include_research or checkpoints
+                         or include_ptw_engine):
         raise ValueError('A history-only mount lists its datasets and nothing else')
     root = Path(root).resolve()
     source = SOURCE_ROOT.resolve()
@@ -218,7 +231,8 @@ def prepare(root, token, now=None, include_training=False, include_models=False,
         paths.extend(checkpoint_paths(root, commit, list(checkpoints),
                                       (now - dt.timedelta(days=MIRROR_DAYS)).timestamp()))
     paths = sorted(set(paths))
-    git(root, 'sparse-checkout', 'set', '--no-cone', *['/' + p for p in [*METADATA, *paths]], env=env)
+    engine = ['/' + PTW_ENGINE + '/'] if include_ptw_engine else []
+    git(root, 'sparse-checkout', 'set', '--no-cone', *['/' + p for p in [*METADATA, *paths]], *engine, env=env)
     for path in paths:
         reader.verify_file(root / path, root=root, commit=commit)
     if include_research:
@@ -242,7 +256,8 @@ def prepare(root, token, now=None, include_training=False, include_models=False,
                 os.environ[k] = v
     return {'root': str(root), 'commit': commit, 'files': len(paths), 'rows': len(rows),
             'training': include_training, 'models': include_models, 'research': include_research,
-            'history': list(history), 'checkpoints': list(checkpoints)}
+            'history': list(history), 'checkpoints': list(checkpoints),
+            'ptw_engine': ptw_engine_root(root) if include_ptw_engine else None}
 
 
 def main():
@@ -255,6 +270,8 @@ def main():
     parser.add_argument('--with-history', default='', help='Complete comma-separated historical datasets, not a shortened window')
     parser.add_argument('--with-checkpoints', default='',
                         help='Comma-separated checkpoint tables whose recent private mirror files to mount')
+    parser.add_argument('--with-ptw-engine', action='store_true',
+                        help='Also mount engines/polytherm_weather; offered to the job only if its manifest exists')
     parser.add_argument('--history-only', action='store_true',
                         help='Mount only the --with-history datasets; set only the archive reader')
     args = parser.parse_args()
@@ -264,9 +281,11 @@ def main():
                          include_research=args.with_research,
                          history=args.with_history.split(',') if args.with_history else (),
                          history_only=args.history_only,
-                         checkpoints=args.with_checkpoints.split(',') if args.with_checkpoints else ())
+                         checkpoints=args.with_checkpoints.split(',') if args.with_checkpoints else (),
+                         include_ptw_engine=args.with_ptw_engine)
         if args.github_env:
-            if any('\n' in result[k] or '\r' in result[k] for k in ('root', 'commit')):
+            if any('\n' in (result.get(k) or '') or '\r' in (result.get(k) or '')
+                   for k in ('root', 'commit', 'ptw_engine')):
                 raise ValueError('Invalid environment path')
             with open(os.environ['GITHUB_ENV'], 'a') as fh:
                 if not result.get('history_only'):
@@ -277,12 +296,17 @@ def main():
                     fh.write('AD4_PRIVATE_ARCHIVE_READ_ROOT=' + result['root'] + '\nAD4_PRIVATE_ARCHIVE_READ_COMMIT=' + result['commit'] + '\n')
                 if result.get('checkpoints'):
                     fh.write('AD4_PRIVATE_CHECKPOINT_ROOT=' + result['root'] + '\nAD4_PRIVATE_CHECKPOINT_COMMIT=' + result['commit'] + '\n')
+                if result.get('ptw_engine'):
+                    fh.write('AD4_PTW_ENGINE_ROOT=' + result['ptw_engine'] + '\n')
                 for kind in ('models', 'research'):
                     if result[kind]:
                         name = 'MODEL' if kind == 'models' else 'RESEARCH'
                         fh.write('AD4_PRIVATE_' + name + '_ROOT=' + result['root'] + '\nAD4_PRIVATE_' + name + '_COMMIT=' + result['commit'] + '\n')
         # Internal object identifiers and row payloads stay out of public logs.
-        print(json.dumps({'ok': True, 'files_verified': result['files'], 'rows_checked': result['rows']}))
+        summary = {'ok': True, 'files_verified': result['files'], 'rows_checked': result['rows']}
+        if args.with_ptw_engine:
+            summary['ptw_engine_mounted'] = bool(result.get('ptw_engine'))
+        print(json.dumps(summary))
         return 0
     except (SnapshotError, reader.PrivateArchiveUnavailable, ValueError, KeyError, OSError, requests.RequestException, subprocess.SubprocessError):
         print(json.dumps({'ok': False, 'reason': 'Private capture preparation refused; no reader switch or retention change'}))

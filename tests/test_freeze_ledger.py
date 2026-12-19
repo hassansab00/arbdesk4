@@ -532,3 +532,104 @@ def test_the_trade_date_audit_prices_nothing_it_cannot_and_a_late_run_enters_not
     assert a['late_at_audit'] == 4 and a['a_run_now'].startswith('no entry')
     early = replay.audit(str(tmp_path), '2026-12-19', dt.datetime(2026, 12, 18, 9, 30, tzinfo=UTC).timestamp(), rows, cities)
     assert early['late_at_audit'] == 1 and not early['a_run_now'].startswith('no entry')   # only Wellington's window is over
+
+
+# ---------------------------------------------------------------------------
+# the tick wiring (19 Dec, approved by Hassan)
+# ---------------------------------------------------------------------------
+def _tick_steps():
+    import pathlib
+    import yaml
+    root = pathlib.Path(__file__).resolve().parents[1]
+    doc = yaml.safe_load((root / '.github' / 'workflows' / 'tick.yml').read_text())
+    return next(iter(doc['jobs'].values()))['steps']
+
+
+def test_the_tick_runs_ptw_then_freezeledger_right_after_the_checkpoints():
+    steps = _tick_steps()
+    ids = [s.get('id') for s in steps]
+    names = [s.get('name') for s in steps]
+    order = ['ptw_fit', 'ptw_infer', 'fl_decide', 'ptw_score', 'fl_settle', 'fl_report']
+    at = [ids.index(i) for i in order]
+    assert at == sorted(at) and at == list(range(at[0], at[0] + 6)), 'in this order, one after another'
+    assert at[0] == names.index('Checkpoints') + 1, 'decided inside the d1_eve window, before the slower stages'
+    commands = {'ptw_fit': 'ptw_run.py fit', 'ptw_infer': 'ptw_run.py infer', 'fl_decide': 'freeze_ledger_run.py decide',
+                'ptw_score': 'ptw_run.py score', 'fl_settle': 'freeze_ledger_run.py settle',
+                'fl_report': 'freeze_ledger_run.py report'}
+    for sid, command in commands.items():
+        s = steps[ids.index(sid)]
+        assert s['continue-on-error'] is True and '!cancelled()' in s['if']
+        assert 'timeout ' in s['run'] and command in s['run'] and int(s['timeout-minutes']) >= 1
+        backstop = int(s['run'].split('timeout ')[1].split()[0])
+        assert backstop < int(s['timeout-minutes']) * 60, 'the shell backstop ends the run before the step timeout'
+        if sid == 'ptw_score':
+            assert "dry_run != 'true'" in s['if'], 'score writes, so a rehearsal skips it'
+        else:
+            assert '--dry-run' in s['run'] and s['env']['TICK_DRY_RUN'] == '${{ github.event.inputs.dry_run }}'
+    report = next(s for s in steps if s.get('name') == 'Report research stage failures')
+    for sid in order:
+        assert f"steps.{sid}.outcome == 'failure'" in report['if'], 'a failed stage is reported, not hidden'
+
+
+def test_the_tick_offers_the_engine_only_through_the_verified_mount():
+    steps = _tick_steps()
+    prep = next(s for s in steps if s.get('name') == 'Prepare verified private weather captures')
+    assert '--with-ptw-engine' in prep['run']
+    assert all('AD4_PTW_ENGINE_ROOT' not in str(s.get('env', {})) for s in steps), 'set only by the mount'
+
+
+def test_the_tick_steps_pass_dry_run_and_at_as_arguments(tmp_path):
+    import os
+    import stat
+    import subprocess
+    steps = _tick_steps()
+    s = next(x for x in steps if x.get('id') == 'fl_decide')
+    fake = tmp_path / '.venv' / 'bin' / 'python'
+    fake.parent.mkdir(parents=True)
+    fake.write_text('#!/bin/bash\necho "$@"\n')
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    for dry, at, expect in (('true', '2026-12-19T15:36:00Z', 'scripts/freeze_ledger_run.py decide --dry-run --at 2026-12-19T15:36:00Z'),
+                            ('false', '', 'scripts/freeze_ledger_run.py decide'),
+                            ('', '', 'scripts/freeze_ledger_run.py decide')):
+        env = {**os.environ, 'TICK_DRY_RUN': dry, 'TICK_AT': at}
+        out = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', s['run']],
+                             cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30)
+        assert out.returncode == 0 and out.stdout.strip() == expect, out.stdout + out.stderr
+
+
+def test_the_ledger_and_forecast_tables_are_mirrored():
+    import mirror_to_repo as mirror
+    expected = {'freeze_ledger_decisions': 'decided_at', 'freeze_ledger_entries': 'entered_at',
+                'freeze_ledger_settlements': 'settled_at', 'freeze_ledger_reports': 'built_at',
+                'ptw_inputs': 'recorded_at', 'ptw_fits': 'recorded_at', 'ptw_forecasts': 'frozen_at',
+                'ptw_scores': 'scored_at'}
+    for table, time in expected.items():
+        assert mirror.TABLES[table] == {'kind': 'append', 'time': time, 'pk': mirror.TABLES[table]['pk']}
+        assert table not in mirror.NOT_MIRRORED
+
+
+def test_the_engine_root_is_offered_only_when_its_manifest_is_mounted(tmp_path, monkeypatch):
+    import sys
+    import private_capture_prepare as prep
+    assert prep.ptw_engine_root(tmp_path) is None
+    engine = tmp_path / 'engines' / 'polytherm_weather'
+    engine.mkdir(parents=True)
+    (engine / 'MANIFEST.json').write_text('{}')
+    assert prep.ptw_engine_root(tmp_path) == str(engine)
+    for mounted in (str(engine), None):
+        out = tmp_path / f'env-{bool(mounted)}'
+        monkeypatch.setenv('GITHUB_ENV', str(out))
+        seen = {}
+
+        def fake(*a, _m=mounted, **k):
+            seen.update(k)
+            return {'root': str(tmp_path), 'commit': 'c' * 40, 'files': 1, 'rows': 1, 'training': False,
+                    'models': False, 'research': False, 'history': [], 'checkpoints': [], 'ptw_engine': _m}
+        monkeypatch.setattr(prep, 'prepare', fake)
+        monkeypatch.setattr(sys, 'argv', ['private_capture_prepare.py', '--private-root', str(tmp_path / 'm'),
+                                          '--github-env', '--with-ptw-engine'])
+        assert prep.main() == 0
+        assert seen['include_ptw_engine'] is True
+        assert ('AD4_PTW_ENGINE_ROOT=' + str(engine) in out.read_text()) is bool(mounted)
+        if not mounted:
+            assert 'AD4_PTW_ENGINE_ROOT' not in out.read_text()
