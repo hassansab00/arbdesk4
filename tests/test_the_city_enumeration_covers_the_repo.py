@@ -169,6 +169,8 @@ SQL_RECORD = {
 }
 
 MIGRATION_RECORD = {
+    "supabase/migrations/20261223100000_ptw_fitted_weather.sql":
+        "Clock lookup for one PolyTherm fitted-weather forecast's own city (its d1_eve window), not city enumeration; the roster is chosen by the runner.",
     "supabase/migrations/20261201082020_temperature_score_reuse_canonical_bands.sql":
         "Reuses canonical geometry for original closed research calls, including retired cities; historical scoring is not filtered by the active capture roster.",
     "supabase/migrations/20261112133331_original_side_ladder_encoding.sql":

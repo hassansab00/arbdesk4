@@ -2804,3 +2804,34 @@ Left out of this part, and why:
   counts days over its whole history; two different definitions of that view
   exist in the repository, so which one is live is not known without reading
   the database. Its size is not measured.
+
+### PolyTherm fitted weather inside ArbDesk4, part 1 of the FreezeLedger work (19 Dec 2026)
+
+Outside the plan, at Hassan's request (19 Dec): PolyTherm's fitted weather
+model rebuilt inside ArbDesk4 with its runner and record, ahead of the
+FreezeLedger daily YES/NO picks. Spec, run commands and the verified/blocked
+list: `docs/PTW_FITTED_WEATHER.md`.
+
+- **The engine** is in the private archive repository. It is loaded only
+  through a hash-pinned manifest (`scripts/ptw/engine.py`).
+- **The runner** is public (`scripts/ptw/`, `scripts/ptw_run.py`). It fits once
+  a day from verified venue winners available before the cutoff (D−32 to D−2),
+  and freezes each city at its own `d1_eve` from the cycles available then.
+- **The record** is three append-only, service-only tables
+  (`20261223100000_ptw_fitted_weather.sql`). The forecast row is refused
+  outside the city's 75-minute window.
+- **Tests:**
+  - `tests/test_ptw.py`: 47 pass and 1 skips without the engine; 48 pass with
+    the real engine mounted.
+  - `tests/database/ptw-fitted-weather.cjs`: passes.
+  - Full Python suite under 3.11: 6,419 passed, 21 skipped.
+- **Not done:**
+  - Fitted μ/σ parity needs PolyTherm's raw training files.
+  - Historical cycle availability for a backfill is unverified.
+  - The migration is not applied.
+  - The runner is not in the tick.
+  - The PTW tables are not mirrored yet; each table's `NOT_MIRRORED` entry
+    says why.
+  - The accuracy record is the next PR.
+
+  The model is not running until a scheduled run has a verified save.

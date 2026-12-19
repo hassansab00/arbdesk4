@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 334 of them - and for each MISSING one names the
+-- and function the app reads - 337 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -122,6 +122,9 @@ with expected(rel, owner, used_by) as (values
     ('proprietary_data_corrections', 'supabase/migrations/20260912200000_proprietary_data_safeguards.sql', ''),
     ('proprietary_data_manifests', 'supabase/migrations/20260912200000_proprietary_data_safeguards.sql', ''),
     ('proprietary_data_quality_flags', 'supabase/migrations/20260912200000_proprietary_data_safeguards.sql', ''),
+    ('ptw_fits', 'supabase/migrations/20261223100000_ptw_fitted_weather.sql', ''),
+    ('ptw_forecasts', 'supabase/migrations/20261223100000_ptw_fitted_weather.sql', ''),
+    ('ptw_inputs', 'supabase/migrations/20261223100000_ptw_fitted_weather.sql', ''),
     ('public', 'ad4_00_preflight.sql', ''),
     ('research_captures', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
     ('resolution_verdict_tallies', 'ad4_settlement_history.sql', ''),
@@ -478,6 +481,9 @@ begin
     ('proprietary_data_corrections', 'supabase/migrations/20260912200000_proprietary_data_safeguards.sql', ''),
     ('proprietary_data_manifests', 'supabase/migrations/20260912200000_proprietary_data_safeguards.sql', ''),
     ('proprietary_data_quality_flags', 'supabase/migrations/20260912200000_proprietary_data_safeguards.sql', ''),
+    ('ptw_fits', 'supabase/migrations/20261223100000_ptw_fitted_weather.sql', ''),
+    ('ptw_forecasts', 'supabase/migrations/20261223100000_ptw_fitted_weather.sql', ''),
+    ('ptw_inputs', 'supabase/migrations/20261223100000_ptw_fitted_weather.sql', ''),
     ('public', 'ad4_00_preflight.sql', ''),
     ('research_captures', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
     ('resolution_verdict_tallies', 'ad4_settlement_history.sql', ''),

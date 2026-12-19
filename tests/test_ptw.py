@@ -1,0 +1,524 @@
+"""PolyTherm fitted weather in ArbDesk4: contract ladder, engine gate, runner and storage.
+
+The runner is exercised with tests/ptw_fake_engine.py (the PolyTherm engine
+itself is private). If AD4_PTW_ENGINE_ROOT points at the reviewed private
+engine, the last tests run the real model end to end.
+"""
+import datetime as dt
+import hashlib
+import json
+import math
+import os
+import pathlib
+import re
+import sys
+
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+
+import ptw_fake_engine as fake  # noqa: E402
+from ptw import contract, engine as engine_mod, runner, cycles  # noqa: E402
+
+
+# --------------------------------------------------------------------------
+# contract: labels, stored bounds, intervals
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize('label,expected', [
+    ('52°F to 53°F', (52, 53, False, False, 'F')),
+    ('52-53°F', (52, 53, False, False, 'F')),
+    ('52 to 53°F', (52, 53, False, False, 'F')),
+    ('52–53°F', (52, 53, False, False, 'F')),
+    ('11°C', (11, 11, False, False, 'C')),
+    ('−3°C', (-3, -3, False, False, 'C')),
+    ('-6°C or below', (None, -6, True, False, 'C')),
+    ('39°F or below', (None, 39, True, False, 'F')),
+    ('16°F or lower', (None, 16, True, False, 'F')),
+    ('58°F or higher', (58, None, False, True, 'F')),
+    ('49°F or above', (49, None, False, True, 'F')),
+    ('57 or higher', (57, None, False, True, None)),
+])
+def test_every_label_shape_reads(label, expected):
+    assert contract.parse_label(label) == expected
+
+
+@pytest.mark.parametrize('label', ['<29°F', '52°F to 53°C', '53-52°F', 'hot', ''])
+def test_unreadable_labels_are_refused(label):
+    with pytest.raises(contract.LadderRefused):
+        contract.parse_label(label)
+
+
+def band(i, label, lo, hi, open_low=False, open_high=False):
+    return {'band_id': f'b{i}', 'band_index': i, 'band_label': label, 'band_lo': lo, 'band_hi': hi,
+            'open_low': open_low, 'open_high': open_high, 'token_yes': f'y{i}', 'token_no': f'n{i}',
+            'condition_id': f'c{i}'}
+
+
+def new_f_ladder():
+    """The 19 Dec Fahrenheit form, stored the way ArbDesk4 stores it (hi exclusive)."""
+    out = [band(0, '49°F or below', None, 50, open_low=True)]
+    for i, a in enumerate(range(50, 60, 2), start=1):
+        out.append(band(i, f'{a}°F to {a + 1}°F', a, a + 2))
+    out.append(band(6, '60°F or higher', 60, None, open_high=True))
+    return out
+
+
+def test_new_fahrenheit_ladder_becomes_exact_c_intervals():
+    lad = contract.ladder(new_f_ladder(), 'F')
+    by = {b['bucket']: b for b in lad}
+    b = by['52°F to 53°F']
+    assert b['lowerC'] == pytest.approx((51.5 - 32) / 1.8) and b['upperC'] == pytest.approx((53.5 - 32) / 1.8)
+    # 53.5 F starts the next bucket
+    assert by['54°F to 55°F']['lowerC'] == pytest.approx(b['upperC'])
+    assert math.isinf(lad[0]['lowerC']) and lad[0]['upperC'] == pytest.approx((49.5 - 32) / 1.8)
+    assert math.isinf(lad[-1]['upperC']) and lad[-1]['lowerC'] == pytest.approx((59.5 - 32) / 1.8)
+
+
+def test_celsius_ladder_and_identity_are_kept():
+    rows = [band(0, '9°C or below', None, 10, open_low=True)] + \
+           [band(i, f'{t}°C', t, t + 1) for i, t in enumerate(range(10, 15), start=1)] + \
+           [band(6, '15°C or higher', 15, None, open_high=True)]
+    lad = contract.ladder(list(reversed(rows)), 'C')
+    assert [b['band_id'] for b in lad] == [f'b{i}' for i in range(7)]
+    assert (lad[1]['lowerC'], lad[1]['upperC']) == (9.5, 10.5)
+    assert lad[1]['token_yes'] == 'y1' and lad[1]['token_no'] == 'n1'
+
+
+def test_stored_bounds_that_disagree_with_the_label_refuse_the_ladder():
+    rows = new_f_ladder()
+    rows[2] = band(2, '52°F to 53°F', 52, 53)          # stored as if inclusive: wrong
+    with pytest.raises(contract.LadderRefused, match='disagree'):
+        contract.ladder(rows, 'F')
+
+
+def test_the_archived_legacy_or_lower_row_is_refused_not_guessed():
+    rows = [band(0, '16°F or lower', None, 16, open_low=True), band(1, '17-18°F', 17, 19),
+            band(2, '19°F or higher', 19, None, open_high=True)]
+    with pytest.raises(contract.LadderRefused):
+        contract.ladder(rows, 'F')
+
+
+def test_gaps_missing_tails_and_unit_conflicts_are_refused():
+    rows = new_f_ladder()
+    del rows[3]
+    with pytest.raises(contract.LadderRefused, match='gap'):
+        contract.ladder(rows, 'F')
+    with pytest.raises(contract.LadderRefused, match='low tail'):
+        contract.ladder(new_f_ladder()[1:], 'F')
+    with pytest.raises(contract.LadderRefused, match='unit'):
+        contract.ladder(new_f_ladder(), 'C')
+
+
+# --------------------------------------------------------------------------
+# engine gate
+# --------------------------------------------------------------------------
+def make_engine_dir(tmp_path, body="VERSION='polytherm-weather-v1.1-station-weights'\nINTERFACE=1\n"):
+    pkg = tmp_path / 'ptw_engine'
+    pkg.mkdir()
+    (pkg / '__init__.py').write_text(body)
+    files = {'ptw_engine/__init__.py': hashlib.sha256((pkg / '__init__.py').read_bytes()).hexdigest()}
+    manifest = {'engine': engine_mod.ENGINE_VERSION, 'interface': 1, 'sourcePin': engine_mod.SOURCE_PIN,
+                'files': files}
+    (tmp_path / 'MANIFEST.json').write_text(json.dumps(manifest))
+    return tmp_path, hashlib.sha256((tmp_path / 'MANIFEST.json').read_bytes()).hexdigest()
+
+
+def test_engine_refuses_when_not_mounted(monkeypatch):
+    monkeypatch.delenv(engine_mod.ROOT_VARIABLE, raising=False)
+    with pytest.raises(engine_mod.EngineUnavailable):
+        engine_mod.load()
+
+
+def test_engine_loads_only_the_reviewed_manifest(tmp_path):
+    root, digest = make_engine_dir(tmp_path)
+    assert engine_mod.load(root, digest).VERSION == engine_mod.ENGINE_VERSION
+    with pytest.raises(engine_mod.EngineUnavailable, match='reviewed'):
+        engine_mod.load(root, '0' * 64)
+
+
+def test_a_changed_or_extra_engine_file_is_refused(tmp_path):
+    root, digest = make_engine_dir(tmp_path)
+    (root / 'ptw_engine' / '__init__.py').write_text("VERSION='x'\n")
+    with pytest.raises(engine_mod.EngineUnavailable, match='differs'):
+        engine_mod.load(root, digest)
+
+
+def test_an_unlisted_module_is_refused(tmp_path):
+    root, digest = make_engine_dir(tmp_path)
+    (root / 'ptw_engine' / 'extra.py').write_text('')
+    with pytest.raises(engine_mod.EngineUnavailable, match='differ'):
+        engine_mod.load(root, digest)
+
+
+def test_the_pinned_manifest_hash_is_a_real_digest():
+    assert re.fullmatch(r'[0-9a-f]{64}', engine_mod.MANIFEST_SHA256)
+    assert engine_mod.MANIFEST_SHA256 != '0' * 64
+
+
+# --------------------------------------------------------------------------
+# clock
+# --------------------------------------------------------------------------
+def test_the_freeze_is_the_tick_d1_eve_clock():
+    src = (ROOT / 'scripts' / 'tick.py').read_text()
+    assert re.search(r'"d1_eve":\s*\(-1,\s*18,\s*0\)', src)
+    assert runner.FREEZE_LOCAL == (-1, 18, 0)
+    mig = next((ROOT / 'supabase' / 'migrations').glob('*_ptw_fitted_weather.sql')).read_text()
+    assert "target_date - 1 + time '18:00'" in mig and "interval '75 minutes'" in mig
+
+
+def test_freeze_is_city_local_across_dst():
+    # Kuala Lumpur, no DST: 18:00 MYT on 18 Dec = 10:00Z
+    local, utc = runner.freeze_time('2026-12-19', 'Asia/Kuala_Lumpur')
+    assert local == dt.datetime(2026, 12, 18, 18) and utc == dt.datetime(2026, 12, 18, 10, tzinfo=dt.timezone.utc)
+    # London across the October change: 18:00 BST on 24 Oct = 17:00Z; 18:00 GMT on 25 Oct = 18:00Z
+    assert runner.freeze_time('2026-10-25', 'Europe/London')[1].hour == 17
+    assert runner.freeze_time('2026-10-26', 'Europe/London')[1].hour == 18
+    # Lucknow's half-hour offset
+    assert runner.freeze_time('2026-12-19', 'Asia/Kolkata')[1] == dt.datetime(2026, 12, 18, 12, 30, tzinfo=dt.timezone.utc)
+
+
+def stations():
+    return [('kuala_lumpur', 3.13, 101.55, 'Asia/Kuala_Lumpur', 'WMKK'),
+            ('nyc', 40.78, -73.87, 'America/New_York', 'KLGA')]
+
+
+def test_due_only_inside_the_window_and_never_twice():
+    now = dt.datetime(2026, 12, 18, 10, 36, tzinfo=dt.timezone.utc)
+    todo = runner.due(now, stations(), ['2026-12-19', '2026-12-20'], set())
+    assert [(s[0], t) for s, t, _, _ in todo] == [('kuala_lumpur', '2026-12-19')]
+    assert runner.due(now, stations(), ['2026-12-19'], {('kuala_lumpur', '2026-12-19')}) == []
+    late = dt.datetime(2026, 12, 18, 11, 16, tzinfo=dt.timezone.utc)  # 76 minutes after the freeze
+    assert runner.due(late, stations(), ['2026-12-19'], set()) == []
+
+
+def test_a_late_dec_19_wake_makes_no_forecast():
+    now = dt.datetime(2026, 12, 19, 6, 0, tzinfo=dt.timezone.utc)
+    assert runner.due(now, stations(), ['2026-12-19'], set()) == []
+
+
+def test_roster_excludes_incomplete_cities_with_a_reason():
+    keep, excluded = runner.roster([
+        {'city_key': 'a', 'icao': 'AAAA', 'timezone': 'UTC', 'latitude': 1, 'longitude': 2, 'status': 'active'},
+        {'city_key': 'b', 'icao': '', 'timezone': 'UTC', 'latitude': 1, 'longitude': 2, 'status': 'active'},
+        {'city_key': 'c', 'icao': 'CCCC', 'timezone': 'Mars/Base', 'latitude': 1, 'longitude': 2, 'status': 'active'},
+        {'city_key': 'd', 'icao': 'DDDD', 'timezone': 'UTC', 'latitude': 1, 'longitude': 2, 'status': 'retired'}])
+    assert [s[0] for s in keep] == ['a']
+    assert {e['city_key'] for e in excluded} == {'b', 'c'}
+
+
+# --------------------------------------------------------------------------
+# cycles
+# --------------------------------------------------------------------------
+def test_cycles_fall_back_per_station_and_record_every_attempt():
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        n = url.count('%2C') // 2 + 1  # stations in the request
+        newest = 'run=2026-12-17T12%3A00' in url
+        return [{'ok': not newest, 'max': 30.0} for _ in range(n)] if n > 1 else {'ok': not newest, 'max': 30.0}
+
+    clock = iter([dt.datetime(2026, 12, 18, 10, 36, s, tzinfo=dt.timezone.utc) for s in range(60)])
+    sel, receipts = cycles.fetch_day(fake, [s[:4] for s in stations()], dt.date(2026, 12, 18), get,
+                                     clock=lambda: next(clock))
+    assert set(sel['nyc']) == set(fake.FAMILIES)
+    ifs = [r for r in receipts if r['family'] == 'ecmwf_ifs025' and r['city_key'] == 'nyc']
+    assert [r['accepted'] for r in ifs] == [False, True] and ifs[1]['fallback'] is True
+    assert all('key=' not in r['source_url'].lower() for r in receipts)
+
+
+def test_a_network_failure_is_a_refused_cycle_not_a_crash():
+    def get(url):
+        raise TimeoutError('slow')
+    sel, receipts = cycles.fetch_day(fake, [stations()[0][:4]], dt.date(2026, 12, 18), get)
+    assert sel == {'kuala_lumpur': {}} and receipts and not any(r['accepted'] for r in receipts)
+
+
+# --------------------------------------------------------------------------
+# labels, training, fit, forecast
+# --------------------------------------------------------------------------
+def c_bands(prefix=''):
+    rows = [band(0, '25°C or below', None, 26, open_low=True)] + \
+           [band(i, f'{t}°C', t, t + 1) for i, t in enumerate(range(26, 36), start=1)] + \
+           [band(11, '36°C or higher', 36, None, open_high=True)]
+    for r in rows:
+        r['band_id'] = prefix + r['band_id']
+    return rows
+
+
+def packets(maxima):
+    return {f: {'ok': True, 'max': m} for f, m in zip(fake.FAMILIES, maxima)}
+
+
+NOW = dt.datetime(2026, 12, 18, 10, 36, tzinfo=dt.timezone.utc)
+
+
+def history(days=33, cities=('kuala_lumpur', 'nyc')):
+    inputs, markets, bands_by, res = [], [], {}, {}
+    st = {s[0]: s for s in stations()}
+    for k in range(days):
+        d = dt.date(2026, 11, 15) + dt.timedelta(days=k)
+        for j, c in enumerate(cities):
+            mx = 30 + j + (k % 3)
+            inputs.append(dict(runner.input_row(fake, st[c], d, packets((mx, mx + 1, mx - 1)), [], 'forecast',
+                                                runner.FORWARD, NOW), input_id=f'i{c}{k}'))
+            mid = f'm{c}{k}'
+            markets.append({'market_id': mid, 'city_key': c, 'resolution_date': str(d), 'unit': 'C',
+                            'resolution_verified_at': (dt.datetime.combine(d + dt.timedelta(days=1), dt.time(8),
+                                                                           dt.timezone.utc)).isoformat()})
+            bands_by[mid] = c_bands(mid)
+            res[mid] = {'resolution_state': 'confirmed', 'winning_band_id': f'{mid}b{mx - 25}'}
+    return inputs, markets, bands_by, res
+
+
+def test_labels_need_a_unique_verified_winner_and_its_verification_time():
+    _, markets, bands_by, res = history(days=2)
+    res[markets[0]['market_id']] = {'resolution_state': 'disputed', 'winning_band_id': None}
+    markets[1] = dict(markets[1], resolution_verified_at=None)
+    labels, excluded = runner.labels(fake, markets, bands_by, res)
+    assert len(labels) == 2 and {e['reason'] for e in excluded} == {'no unique verified venue winner',
+                                                                     'verification time not recorded'}
+    lab = labels[('kuala_lumpur', '2026-11-16')]
+    assert (lab.lower_c, lab.upper_c) == (30.5, 31.5)
+
+
+def test_training_uses_d32_to_d2_and_only_labels_verified_before_the_cutoff():
+    inputs, markets, bands_by, res = history()
+    labels, _ = runner.labels(fake, markets, bands_by, res)
+    target = dt.date(2026, 12, 10)  # window 8 Nov .. 8 Dec
+    cutoff = dt.datetime(2026, 12, 5, 9, tzinfo=dt.timezone.utc).timestamp()
+    rows, excluded, mix = runner.training_rows(fake, inputs, labels, target, cutoff, {'kuala_lumpur', 'nyc'})
+    assert max(r.weather.target_date for r in rows) == '2026-12-04'   # verified 5 Dec 08:00Z, an hour before the cutoff
+    assert all(r.label.available_at < cutoff for r in rows) and mix == {runner.FORWARD: len(rows)}
+    assert any(e['reason'] == 'label verified after the fit cutoff' for e in excluded)
+    open_rows, _, _ = runner.training_rows(fake, inputs, labels, target, 1e12, {'kuala_lumpur', 'nyc'})
+    assert max(r.weather.target_date for r in open_rows) == '2026-12-08'          # D-2
+    late, _, _ = runner.training_rows(fake, inputs, labels, dt.date(2026, 12, 19), 1e12, {'kuala_lumpur', 'nyc'})
+    assert min(r.weather.target_date for r in late) == '2026-11-17'                # D-32
+
+
+def test_a_forward_input_beats_a_backfilled_one_for_the_same_day():
+    inputs, markets, bands_by, res = history(days=1, cities=('nyc',))
+    back = dict(inputs[0], cycle_policy=runner.BACKFILL, purpose='training_backfill', maxima_c={'x': 1})
+    labels, _ = runner.labels(fake, markets, bands_by, res)
+    rows, _, mix = runner.training_rows(fake, [back, inputs[0]], labels, dt.date(2026, 11, 25), 1e12, {'nyc'})
+    assert mix == {runner.FORWARD: 1}
+
+
+def fitted():
+    inputs, markets, bands_by, res = history()
+    labels, lx = runner.labels(fake, markets, bands_by, res)
+    record, model = runner.fit(fake, stations(), inputs, labels, lx, dt.date(2026, 12, 19),
+                               NOW.timestamp() - 3600, 'f' * 64)
+    record['fit_id'] = 'fit-1'
+    return record
+
+
+def test_fit_records_its_panel_and_refuses_thin_history():
+    record = fitted()
+    assert record['status'] == 'fitted' and record['rows'] == 62 and record['dates'] == 31   # 17 Nov .. 17 Dec, two cities
+    inputs, markets, bands_by, res = history(days=5)
+    labels, lx = runner.labels(fake, markets, bands_by, res)
+    thin, _ = runner.fit(fake, stations(), inputs, labels, lx, dt.date(2026, 12, 19), NOW.timestamp(), 'f' * 64)
+    assert thin['status'] == 'refused' and 'Insufficient' in thin['refusal']
+
+
+def kl_forecast(**over):
+    st = stations()[0]
+    saved = dict(runner.input_row(fake, st, dt.date(2026, 12, 19), packets((32.0, 33.0, 31.0)), [], 'forecast',
+                                  runner.FORWARD, NOW), input_id='in-1')
+    args = dict(station=st, target='2026-12-19', market={'market_id': 'mkl', 'unit': 'C'}, bands=c_bands(),
+                input_row_saved=saved, fit_record=fitted(), training=None, cutoff=NOW.timestamp(),
+                manifest_sha256='f' * 64)
+    args.update(over)
+    return runner.forecast(fake, **args)
+
+
+def test_a_d1_eve_forecast_has_the_full_ladder_and_a_modal_pick():
+    row = kl_forecast()
+    assert row['model'] == 'fitted-weather' and row['block_reason'] is None
+    assert abs(sum(row['probs'].values()) - 1) < 1e-9 and len(row['probs']) == 12
+    assert row['pick_band_id'] == max(row['probs'], key=row['probs'].get)
+    assert row['observed_max_c'] is None and 'not applicable' in row['observation_note']
+    assert row['local_freeze_time'] == '2026-12-18T18:00:00'
+    assert row['scheduled_at'] == '2026-12-18T10:00:00+00:00'
+
+
+def test_forecasts_that_cannot_be_made_say_why():
+    assert 'started' in kl_forecast(cutoff=dt.datetime(2026, 12, 18, 16, 1, tzinfo=dt.timezone.utc)
+                                    .timestamp())['block_reason']
+    assert 'single market' in kl_forecast(market=None)['block_reason']
+    assert 'ladder refused' in kl_forecast(bands=c_bands()[1:])['block_reason']
+    assert 'no fitted state' in kl_forecast(fit_record={'status': 'refused', 'refusal': 'thin'})['block_reason']
+    late_fit = dict(fitted(), fit_cutoff=(NOW + dt.timedelta(minutes=1)).isoformat())
+    assert 'not older' in kl_forecast(fit_record=late_fit)['block_reason']
+    for blocked in (kl_forecast(market=None), kl_forecast(bands=[])):
+        assert blocked['model'] == 'missing' and blocked['probs'] is None
+
+
+def test_a_missing_family_uses_the_subset_fallback_labelled_as_such():
+    st = stations()[0]
+    part = dict(runner.input_row(fake, st, dt.date(2026, 12, 19),
+                                 {f: {'ok': True, 'max': 32.0} for f in fake.FAMILIES[:2]}, [], 'forecast',
+                                 runner.FORWARD, NOW), input_id='in-2')
+    assert part['complete'] is False
+    assert 'training panel' in kl_forecast(input_row_saved=part)['block_reason']
+    row = kl_forecast(input_row_saved=part, training=['row'])
+    assert row['model'] == fake.SUBSET_VERSION and row['subset_families'] == list(fake.FAMILIES[:2])
+
+
+# --------------------------------------------------------------------------
+# storage reads no prices
+# --------------------------------------------------------------------------
+def test_the_store_and_runner_never_read_a_price():
+    for name in ('store.py', 'runner.py', 'cycles.py', 'contract.py'):
+        src = (ROOT / 'scripts' / 'ptw' / name).read_text()
+        code = '\n'.join(line for line in src.splitlines() if not line.lstrip().startswith('#'))
+        code = re.sub(r'""".*?"""', '', code, flags=re.S)
+        for word in ('best_ask', 'best_bid', 'book_snapshots', 'live_capture', 'price', 'favourite', 'quote'):
+            assert word not in code, (name, word)
+
+
+def test_forecast_columns_exist_in_the_migration():
+    from ptw import store
+    mig = next((ROOT / 'supabase' / 'migrations').glob('*_ptw_fitted_weather.sql')).read_text()
+    for col in store.FORECAST_COLUMNS + store.INPUT_COLUMNS + store.FIT_COLUMNS + ('detail',):
+        assert re.search(rf'^\s+{col}\s', mig, re.M), col
+
+
+# --------------------------------------------------------------------------
+# the real private engine, when it is mounted
+# --------------------------------------------------------------------------
+REAL = os.environ.get(engine_mod.ROOT_VARIABLE)
+
+
+@pytest.mark.skipif(not REAL, reason='private PolyTherm engine not mounted')
+def test_real_engine_end_to_end_with_the_runner():
+    eng = engine_mod.load(REAL)
+    import numpy as np
+    rng = np.random.default_rng(3)
+    st = {s[0]: s for s in stations()}
+    inputs, markets, bands_by, res = [], [], {}, {}
+    for k in range(33):
+        d = dt.date(2026, 11, 15) + dt.timedelta(days=k)
+        for j, c in enumerate(st):
+            truth = 30 + j + rng.normal(0, 1.5)
+            row = {'city_key': c, 'target_date': str(d), 'policy_version': runner.POLICY, 'cycle_policy': runner.FORWARD,
+                   'complete': True, 'maxima_c': dict(zip(eng.FAMILIES, (truth + .3, truth + .9, truth - .4))),
+                   'features': [float(x) for x in rng.normal(0, 1, 11)], 'peak_at': NOW.isoformat(),
+                   'source_hashes': ['a', 'b', 'c'], 'input_id': f'{c}{k}'}
+            inputs.append(row)
+            mid = f'm{c}{k}'
+            markets.append({'market_id': mid, 'city_key': c, 'resolution_date': str(d), 'unit': 'C',
+                            'resolution_verified_at': (NOW - dt.timedelta(days=2)).isoformat()})
+            bands_by[mid] = c_bands(mid)
+            res[mid] = {'resolution_state': 'confirmed',
+                        'winning_band_id': f'{mid}b{min(11, max(0, int(math.floor(truth + .5)) - 25))}'}
+    labels, lx = runner.labels(eng, markets, bands_by, res)
+    record, _ = runner.fit(eng, [s for s in stations()], inputs, labels, lx, dt.date(2026, 12, 19),
+                           NOW.timestamp() - 60, engine_mod.MANIFEST_SHA256)
+    assert record['status'] == 'fitted', record.get('refusal')
+    record = json.loads(json.dumps(record))
+    record['fit_id'] = 'f1'
+    saved = dict(inputs[0], target_date='2026-12-19', input_id='x')
+    row = runner.forecast(eng, station=st['kuala_lumpur'], target='2026-12-19', market={'market_id': 'm', 'unit': 'C'},
+                          bands=c_bands(), input_row_saved=saved, fit_record=record, training=None,
+                          cutoff=NOW.timestamp(), manifest_sha256=engine_mod.MANIFEST_SHA256)
+    assert row['model'] == 'fitted-weather' and abs(sum(row['probs'].values()) - 1) < 1e-9
+    assert row['pick_band_id'] == max(row['probs'], key=row['probs'].get)
+
+
+def test_a_label_is_available_only_once_the_verdict_and_the_stamp_both_exist():
+    _, markets, bands_by, res = history(days=1, cities=('nyc',))
+    mid = markets[0]['market_id']
+    res[mid] = dict(res[mid], confirmed_at='2026-11-17T09:00:00+00:00')   # verdict after the 16 Nov stamp
+    labels, _ = runner.labels(fake, markets, bands_by, res)
+    assert labels[('nyc', '2026-11-15')].available_at == dt.datetime(2026, 11, 17, 9, tzinfo=dt.timezone.utc).timestamp()
+
+
+# --------------------------------------------------------------------------
+# the command line, end to end on an in-memory store
+# --------------------------------------------------------------------------
+class MemoryStore:
+    def __init__(self):
+        inputs, markets, bands_by, res = history()
+        self._inputs = [dict(r, purpose='forecast') for r in inputs]
+        target = {'market_id': 'mkl19', 'city_key': 'kuala_lumpur', 'resolution_date': '2026-12-19', 'unit': 'C',
+                  'resolution_verified_at': None}
+        self._markets = markets + [target]
+        self._bands = dict(bands_by, mkl19=c_bands('mkl19'))
+        self._res = res
+        self.fits, self.forecasts, self.saved_inputs = [], [], []
+
+    def cities(self):
+        return [{'city_key': c, 'icao': icao, 'timezone': z, 'latitude': la, 'longitude': lo, 'status': 'active'}
+                for c, la, lo, z, icao in stations()]
+
+    def markets(self, dates):
+        return [dict(m) for m in self._markets if str(m['resolution_date']) in set(dates)]
+
+    def bands(self, ids):
+        return {i: self._bands[i] for i in ids if i in self._bands}
+
+    def resolutions(self, ids):
+        return {i: self._res[i] for i in ids if i in self._res}
+
+    def inputs(self, first, last):
+        return [r for r in self._inputs + self.saved_inputs if str(first) <= r['target_date'] <= str(last)]
+
+    def fit_for(self, policy, target):
+        return next((f for f in self.fits if f['fit_for_target'] == target), None)
+
+    def written(self, policy, dates):
+        return {(f['city_key'], f['target_date']) for f in self.forecasts}
+
+    def save_input(self, row):
+        saved = dict(row, input_id=f'saved{len(self.saved_inputs)}')
+        self.saved_inputs.append(saved)
+        return saved
+
+    def save_fit(self, record):
+        self.fits.append(json.loads(json.dumps(dict(record, fit_id='fit-cli'))))
+
+    def save_forecast(self, row):
+        self.forecasts.append(row)
+
+
+def test_the_command_line_fits_then_freezes_one_due_city(monkeypatch):
+    import argparse
+    import ptw_run
+    store = MemoryStore()
+    fit_args = argparse.Namespace(target='2026-12-19', at='2026-12-18T04:36:00Z', dry_run=False)
+    assert ptw_run.cmd_fit(fake, store, fit_args, 'f' * 64)['status'] == 'fitted'
+    assert ptw_run.cmd_fit(fake, store, fit_args, 'f' * 64)['status'] == 'exists'   # once a day
+    assert store.fits[0]['fit_cutoff'] == '2026-12-18T04:36:00+00:00'
+
+    def get(url):
+        n = url.count('%2C') // 2 + 1
+        return [{'ok': True, 'max': 32.0}] * n if n > 1 else {'ok': True, 'max': 32.0}
+
+    infer_args = argparse.Namespace(at='2026-12-18T10:36:00Z', dry_run=False)
+    out = ptw_run.cmd_infer(fake, store, infer_args, 'f' * 64, get=get)
+    assert out['due'] == 1 and [f['city_key'] for f in store.forecasts] == ['kuala_lumpur']
+    made = store.forecasts[0]
+    assert made['model'] == 'fitted-weather' and made['market_id'] == 'mkl19' and made['fit_id'] == 'fit-cli'
+    assert made['input_id'] == 'saved0' and abs(sum(made['probs'].values()) - 1) < 1e-9
+    assert ptw_run.cmd_infer(fake, store, infer_args, 'f' * 64, get=get)['due'] == 0   # never twice
+
+
+def test_the_command_line_refuses_without_the_engine(monkeypatch, capsys):
+    import ptw_run
+    monkeypatch.delenv(engine_mod.ROOT_VARIABLE, raising=False)
+    assert ptw_run.main(['infer', '--dry-run']) == 0
+    assert '"refused"' in capsys.readouterr().out
+
+
+def test_a_backfill_is_for_settled_past_days_only():
+    import argparse
+    import ptw_run
+    today = dt.datetime.now(dt.timezone.utc).date()
+    args = argparse.Namespace(first=str(today - dt.timedelta(days=3)), last=str(today - dt.timedelta(days=1)),
+                              dry_run=True)
+    with pytest.raises(SystemExit, match='past days'):
+        ptw_run.cmd_backfill(fake, MemoryStore(), args, 'f' * 64, get=lambda url: {})

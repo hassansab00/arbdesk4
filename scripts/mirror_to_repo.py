@@ -257,6 +257,9 @@ TABLES = {
 # Every public table the mirror does NOT copy, and why. A table in neither
 # TABLES nor here fails tests/test_every_table_has_a_home.py.
 NOT_MIRRORED = {
+    "ptw_inputs": "PolyTherm fitted-weather inputs (ad4-ptw-d1eve-v1). Append-only, service-only, never pruned. Not mirrored yet because production applies migrations by hand and the mirror fails on a table it cannot read; it moves to TABLES (append on recorded_at) in the PR that wires the runner into the tick, after the migration is applied.",
+    "ptw_fits": "PolyTherm fitted-weather fitted states (ad4-ptw-d1eve-v1). Append-only, service-only, never pruned. Not mirrored yet for the same reason as ptw_inputs; moves to TABLES (append on recorded_at) with the tick wiring.",
+    "ptw_forecasts": "PolyTherm fitted-weather d1_eve forecasts (ad4-ptw-d1eve-v1). Append-only, service-only, never pruned. Not mirrored yet for the same reason as ptw_inputs; moves to TABLES (append on frozen_at) with the tick wiring.",
     "derived_forecast_latest_days": "Every (city, day) derived_forecast_latest has held, for backtest_readiness once the archive moves the frozen forecasts out; rebuildable from the mirror's copy of derived_forecast_latest and the archive's forecast_latest files. Never pruned.",
     "checkpoint_call_record": "A narrowed copy of every prediction_checkpoints call, written only by its insert trigger; prediction_checkpoints is mirrored whole, so every row here is rebuildable from the mirror. Append-only, no pruning.",
     "arbdesk_private.private_evaluation_preservation": "Private control receipts derived from verified committed evaluation snapshots; retained without pruning and never in public mirrors. Rebuild by registering a fully restored private bundle; not a retirement authorization.",
