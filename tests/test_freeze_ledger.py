@@ -653,5 +653,18 @@ def test_the_fit_step_catches_up_first_and_reports_a_failed_catchup(tmp_path):
         out = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', s['run']],
                              cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30)
         calls = (tmp_path / 'calls.txt').read_text().splitlines()
-        assert calls == ['scripts/ptw_run.py catchup --days 2 --budget 40', 'scripts/ptw_run.py fit']
+        assert calls == ['scripts/ptw_run.py catchup --days 2 --budget 35', 'scripts/ptw_run.py fit']
         assert out.returncode == int(rc), 'the fit runs either way; a failed catch-up fails the step'
+
+
+def test_the_catchup_backstop_covers_its_budget_and_one_request():
+    """22:36Z, 19 Dec: the catch-up ran past its 70 s backstop (exit 124) and
+    saved nothing. No request starts after the budget, and one request lasts
+    at most CATCHUP_REQUEST_S, so the backstop must cover both, with room to
+    start up and save the last chunk."""
+    import re
+    import ptw_run
+    s = next(x for x in _tick_steps() if x.get('id') == 'ptw_fit')
+    backstop, budget = map(int, re.search(r'timeout (\d+) \S+ scripts/ptw_run\.py catchup .*--budget (\d+)',
+                                          s['run']).groups())
+    assert backstop >= budget + ptw_run.CATCHUP_REQUEST_S + 15

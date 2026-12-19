@@ -563,7 +563,21 @@ def test_the_accuracy_is_scored_the_way_arbdesk4_scores_its_calls():
 # --------------------------------------------------------------------------
 def _catchup_args(**k):
     import argparse
-    return argparse.Namespace(**{'at': '2026-12-19T21:36:00Z', 'days': 2, 'budget': 40.0, 'dry_run': False, **k})
+    return argparse.Namespace(**{'at': '2026-12-19T21:36:00Z', 'days': 2, 'budget': 35.0, 'chunk': 10,
+                                 'dry_run': False, **k})
+
+
+def _record_days(monkeypatch, tried):
+    import ptw_run
+
+    def fake_day(eng, st, group, day, have, get, dry, out, deadline=None, monotonic=None):
+        tried.append((str(day), len(group)))
+        return []
+    monkeypatch.setattr(ptw_run, '_backfill_day', fake_day)
+
+
+def _refused(url):
+    return {'error': True, 'status': 400, 'reason': 'run not available'}
 
 
 def test_catchup_takes_the_newest_missing_days_of_tomorrows_window(monkeypatch):
@@ -571,61 +585,77 @@ def test_catchup_takes_the_newest_missing_days_of_tomorrows_window(monkeypatch):
     store = MemoryStore()
     store._inputs = []
     tried = []
-    monkeypatch.setattr(ptw_run, '_backfill_day',
-                        lambda eng, st, stations, day, have, get, dry, out: tried.append(str(day)))
-    out = ptw_run.cmd_catchup(fake, store, _catchup_args(), 'f' * 64, get=lambda url: {})
+    _record_days(monkeypatch, tried)
+    out = ptw_run.cmd_catchup(fake, store, _catchup_args(chunk=1000), 'f' * 64, get=_refused)
     # tomorrow is 20 Dec: its window is 18 Nov..18 Dec, cut to settled days (..17 Dec)
     assert out['window'] == ['2026-11-18', '2026-12-17']
-    assert tried == ['2026-12-17', '2026-12-16'] and out['missing_days'] == 30 and out['left'] == 28
+    assert [d for d, _ in tried] == ['2026-12-17', '2026-12-16'] and out['missing_days'] == 30
 
 
-def test_catchup_skips_days_every_station_already_has(monkeypatch):
+def test_catchup_asks_only_for_the_stations_a_day_still_lacks(monkeypatch):
     import ptw_run
     store = MemoryStore()
     store._inputs = [{'city_key': s[0], 'target_date': '2026-12-17'} for s in stations()]
     store._inputs.append({'city_key': stations()[0][0], 'target_date': '2026-12-16'})
     tried = []
-    monkeypatch.setattr(ptw_run, '_backfill_day',
-                        lambda eng, st, stations, day, have, get, dry, out: tried.append(str(day)))
-    ptw_run.cmd_catchup(fake, store, _catchup_args(days=1), 'f' * 64, get=lambda url: {})
-    assert tried == ['2026-12-16'], 'a day one station still lacks is tried; a full day is not'
+    _record_days(monkeypatch, tried)
+    ptw_run.cmd_catchup(fake, store, _catchup_args(days=1, chunk=1000), 'f' * 64, get=_refused)
+    assert tried == [('2026-12-16', len(stations()) - 1)], 'a full day is skipped; a partial day asks the rest'
 
 
-def test_catchup_starts_no_new_day_after_its_budget(monkeypatch):
+def test_catchup_saves_each_chunk_and_leaves_a_cut_chunk_for_the_next_run():
+    """22:36Z, 19 Dec: one whole day ran past the step's 70 s backstop and the
+    kill saved nothing. The budget is now checked before every request; a
+    finished chunk is saved, a chunk the budget cut is not, and is asked again."""
     import ptw_run
     store = MemoryStore()
     store._inputs = []
-    clock = iter([0.0, 5.0, 50.0, 60.0])
-    tried = []
-    monkeypatch.setattr(ptw_run, '_backfill_day',
-                        lambda eng, st, stations, day, have, get, dry, out: tried.append(str(day)))
-    out = ptw_run.cmd_catchup(fake, store, _catchup_args(days=5), 'f' * 64, get=lambda url: {},
-                              monotonic=lambda: next(clock))
-    assert tried == ['2026-12-17'] and out['left'] == 29
+    n = len(stations())
+    assert n >= 2
+    t = [0.0]
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        t[0] += 10.0   # every request takes 10 s on this clock
+        return _refused(url)
+    per_chunk = sum(len(list(o)) for o in fake.CYCLES.values())   # requests for a chunk the API refuses
+    budget = per_chunk * 10.0 - 1    # room for one whole chunk, not two
+    out = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1, chunk=1, budget=budget), 'f' * 64, get=get,
+                              monotonic=lambda: t[0])
+    assert out['rows'] == 1 and len(store.saved_inputs) == 1, 'the first chunk saved, the cut one not'
+    assert out['stopped'].startswith('budget: 2026-12-17 cut at station 2')
+    assert out['requests'] == len(asked) and out['refusals']
+    # the next run, with time to spare: the cut station and the rest of the day, nothing twice
+    again = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1, chunk=1, budget=budget), 'f' * 64, get=get,
+                                monotonic=lambda: 0.0)
+    assert again['tried'] == ['2026-12-17'] and again['stopped'] is None and again['rows'] == n - 1
+    saved = [r['city_key'] for r in store.saved_inputs if r['target_date'] == '2026-12-17']
+    assert sorted(saved) == sorted(s[0] for s in stations())
 
 
 def test_catchup_saves_an_unserved_day_incomplete_so_it_is_never_asked_again():
     import ptw_run
     store = MemoryStore()
     store._inputs = []
-    asked = []
-
-    def get(url):
-        asked.append(url)
-        return {'error': True, 'status': 400, 'reason': 'run not available'}
-    out = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1), 'f' * 64, get=get)
-    assert out['rows'] == len(stations()) and out['complete'] == 0
+    out = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1), 'f' * 64, get=_refused)
+    assert out['rows'] == len(stations()) and out['complete'] == 0 and out['stopped'] is None
     assert all(r['purpose'] == 'training_backfill' and r['cycle_policy'] == runner.BACKFILL and not r['complete']
                for r in store.saved_inputs)
-    n = len(asked)
-    again = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1), 'f' * 64, get=get)
-    assert again['tried'] == ['2026-12-16'] and len(asked) > n, 'the next run moves on to an older day'
+    again = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1), 'f' * 64, get=_refused)
+    assert again['tried'] == ['2026-12-16'], 'the next run moves on to an older day'
 
 
 def test_catchup_dry_run_writes_nothing():
     import ptw_run
     store = MemoryStore()
     store._inputs = []
-    out = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1, dry_run=True), 'f' * 64,
-                              get=lambda url: {'error': True, 'status': 400})
+    out = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1, dry_run=True), 'f' * 64, get=_refused)
     assert out['rows'] == len(stations()) and store.saved_inputs == []
+
+
+def test_a_forward_fetch_has_no_deadline():
+    calls = []
+    cycles.fetch_day(fake, [s[:4] for s in stations()[:1]], dt.date(2026, 12, 17),
+                     lambda url: calls.append(url) or _refused(url), monotonic=lambda: 1e12)
+    assert calls, 'infer passes no deadline, so nothing is cut'

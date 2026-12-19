@@ -3021,3 +3021,20 @@ the app only.
   - The fit refused, with no training history yet.
 
   Details are in `docs/FREEZE_LEDGER.md`.
+
+### The catch-up is bounded per request, part 5 (19 Dec 2026)
+
+- **The 22:36Z tick failed** (run 50548717463, on 8b3ffb62). The catch-up was
+  killed by its 70 s backstop (exit 124) and saved nothing.
+  - Its 40 s budget was checked only between days, and one day is up to 9
+    batched requests at 25 s each.
+  - The rest of the tick succeeded, and the failure was reported as designed.
+- **Fix:**
+  - The budget (35 s) is checked before every request, and each request has
+    15 s.
+  - Stations go 10 to a chunk, and each chunk is saved when fetched. A cut
+    chunk is not saved, so it is asked for again.
+  - Each run prints its request count and time, so the next tick measures a
+    day's cost.
+  - A test pins the backstop at no less than the budget plus one request plus
+    15 s.
