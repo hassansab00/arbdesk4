@@ -1,0 +1,103 @@
+"use client";
+import {useEffect,useState} from 'react';
+import {operatorFetch} from '../lib/operator';
+import {useQuery} from '../lib/useQuery';
+import {fmtUsd,fmtPct,pnlColor} from '../lib/format';
+import {PrivateSideAccess} from './OriginalSideResults';
+import type {FlView,FlDay,FlCard,FlDecision,FlAccuracy} from '../lib/freezeLedger';
+
+const beirut=(v:string|null)=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Asia/Beirut',dateStyle:'medium',timeStyle:'short'})+' Beirut':'—';
+const num=(v:unknown)=>v===null||v===undefined||v===''?null:Number(v);
+const STATUS_TONE:Record<string,string>={Qualified:'text-good',Fallback:'text-accent',Unpriced:'text-muted',Blocked:'text-warn'};
+const STATE_TONE:Record<string,string>={open:'text-accent',won:'text-good',lost:'text-bad'};
+
+function TradeCard({c}:{c:FlCard}){
+ return <article className="rounded-lg border border-border bg-panel2 p-3 text-xs">
+  <header className="flex flex-wrap items-baseline justify-between gap-2">
+   <h4 className="text-sm font-semibold">{c.city.replace(/_/g,' ')} · <span className={c.side==='YES'?'text-good':'text-bad'}>{c.side}</span> {c.bucket??'—'}</h4>
+   <span className={`font-medium uppercase ${STATE_TONE[c.state]}`}>{c.state}</span>
+  </header>
+  <p className="mt-1 text-muted">{c.ledger==='qualified'?`Qualified ledger · slot ${c.slot}`:'Fallback ledger'} · {c.station??'station —'} · model {c.model??'—'}</p>
+  <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+   <dt className="text-muted">Stake</dt><dd>{fmtUsd(c.stake)}</dd>
+   <dt className="text-muted">Shares</dt><dd>{c.shares}</dd>
+   <dt className="text-muted">Cost incl. fee</dt><dd>{fmtUsd(c.cost)} <span className="text-muted">(fee {c.fee})</span></dd>
+   <dt className="text-muted">Cost a share</dt><dd>{(c.costPerShare*100).toFixed(2)}¢</dd>
+   <dt className="text-muted">Conservative p</dt><dd>{fmtPct(c.pConservative)}</dd>
+   <dt className="text-muted">Edge after fees + 1¢</dt><dd>{(c.edge*100).toFixed(2)}¢</dd>
+   <dt className="text-muted">If it wins</dt><dd className="text-good">{fmtUsd(c.profitIfWin,{signed:true})}</dd>
+   <dt className="text-muted">If it loses</dt><dd className="text-bad">{fmtUsd(c.lossIfLose,{signed:true})}</dd>
+   <dt className="text-muted">Conservative expectation</dt><dd className={pnlColor(c.conservativeExpectation)}>{fmtUsd(c.conservativeExpectation,{signed:true})}</dd>
+   <dt className="text-muted">Settled P&amp;L</dt><dd className={pnlColor(c.pnl)}>{c.pnl===null?'awaiting venue payout':fmtUsd(c.pnl,{signed:true})}</dd>
+  </dl>
+  <p className="mt-2 text-muted">{c.reason}</p>
+  <p className="mt-1 text-muted">Frozen {beirut(c.freezeAt)} · entered {beirut(c.enteredAt)}{c.settledAt?` · settled ${beirut(c.settledAt)}`:''} · calibration {c.calibration}</p>
+ </article>;
+}
+
+function DecisionRow({d}:{d:FlDecision}){
+ return <tr className="border-t border-border align-top">
+  <th scope="row" className="px-2 py-1 font-medium">{d.city_key.replace(/_/g,' ')}<div className="text-muted">{d.station??''}</div></th>
+  <td className={`px-2 ${STATUS_TONE[d.status]}`}>{d.status}</td>
+  <td className="px-2">{d.side?`${d.side} ${d.bucket??''}`:(d.bucket??'—')}</td>
+  <td className="px-2">{d.model??'—'}</td>
+  <td className="px-2">{num(d.edge_yes)===null?'—':(num(d.edge_yes)!*100).toFixed(1)+'¢'} / {num(d.edge_no)===null?'—':(num(d.edge_no)!*100).toFixed(1)+'¢'}</td>
+  <td className="px-2 text-muted">{d.reason}</td>
+ </tr>;
+}
+
+function Day({day}:{day:FlDay}){
+ return <section className="space-y-2 rounded-lg border border-border bg-panel p-4" aria-label={`Trade date ${day.date}`}>
+  <div className="flex flex-wrap items-baseline justify-between gap-2">
+   <h3 className="text-sm font-semibold">Trade date {day.date}</h3>
+   <p className="text-xs text-muted">{day.recorded?`${day.counts.Qualified} qualified · ${day.counts.Fallback} fallback · ${day.counts.Unpriced} unpriced · ${day.counts.Blocked} blocked`:'No decision rows recorded for this date.'}</p>
+  </div>
+  {day.cards.length>0&&<p className="text-xs">Spent {fmtUsd(day.spent)} of $5.00 a ledger · open {day.open} · potential <span className="text-good">{fmtUsd(day.potentialProfit,{signed:true})}</span> / <span className="text-bad">{fmtUsd(day.potentialLoss,{signed:true})}</span> · settled <span className={pnlColor(day.realized)}>{fmtUsd(day.realized,{signed:true})}</span></p>}
+  {day.cards.length>0?<div className="grid gap-2 md:grid-cols-2">{day.cards.map(c=><TradeCard key={c.entryId} c={c}/>)}</div>
+   :day.recorded&&<p className="text-xs text-muted">No paper entry on this date. Each city's reason is below.</p>}
+  {day.decisions.length>0&&<details className="text-xs"><summary className="cursor-pointer">Every city's decision ({day.decisions.length})</summary>
+   <div className="overflow-x-auto"><table className="mt-2 w-full min-w-[760px] text-left"><caption className="sr-only">FreezeLedger decisions for {day.date}</caption>
+    <thead><tr>{['City','Status','Pick','Model','Edge YES / NO','Reason'].map(h=><th key={h} className="px-2 py-1">{h}</th>)}</tr></thead>
+    <tbody>{day.decisions.map(d=><DecisionRow key={d.decision_id} d={d}/>)}</tbody></table></div></details>}
+ </section>;
+}
+
+function Accuracy({rows}:{rows:FlAccuracy[]}){
+ const pick=rows.filter(r=>r.split==='all'||String(r.split).startsWith('model:'));
+ if(!pick.length)return <p className="text-xs text-muted">No PolyTherm fitted-weather forecast has been scored against venue settlement yet.</p>;
+ return <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-xs"><caption className="sr-only">PolyTherm fitted weather accuracy against settlement</caption>
+  <thead><tr>{['Window','Split','Scored','Hit rate','Mean log loss','Uniform log loss','AD4 d1_eve hits on matched days'].map(h=><th key={h} className="px-2 py-1">{h}</th>)}</tr></thead>
+  <tbody>{pick.map(r=><tr key={`${r.win}-${r.split}`} className="border-t border-border"><td className="px-2 py-1">{r.win}</td><td className="px-2">{r.split}</td><td className="px-2">{r.n}</td>
+   <td className="px-2">{r.n?`${r.hits}/${r.n} (${fmtPct(r.hits/r.n)})`:'—'}</td><td className="px-2">{num(r.mean_log_loss)?.toFixed(3)??'—'}</td><td className="px-2">{num(r.uniform_log_loss)?.toFixed(3)??'—'}</td>
+   <td className="px-2">{r.ad4_matched?`AD4 ${r.ad4_hits}/${r.ad4_matched} · PTW ${r.ptw_hits_on_ad4_days}/${r.ad4_matched}`:'—'}</td></tr>)}</tbody></table></div>;
+}
+
+export default function FreezeLedgerView(){
+ const [days,setDays]=useState(14),[session,setSession]=useState(0);
+ useEffect(()=>{const refresh=()=>setSession(n=>n+1);window.addEventListener('ad4-private-evidence',refresh);return()=>window.removeEventListener('ad4-private-evidence',refresh);},[]);
+ const q=useQuery<FlView>(async()=>{
+  const response=await operatorFetch('/api/freeze-ledger?days='+days);const data=await response.json();
+  return response.ok?{data,error:null}:{data:null,error:{message:data.error||'FreezeLedger read failed.'}};
+ },[days,session],300000);
+ const data=q.data;
+ return <div className="space-y-4">
+  <section className="space-y-2 rounded-lg border border-border bg-panel p-4 text-xs">
+   <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">FreezeLedger · daily paper YES/NO picks at each city's d1_eve</h2><button className="text-accent" onClick={q.refresh}>Refresh</button></div>
+   <p className="text-muted">Paper only: no order is placed and no signing credential exists. Each city is frozen at 18:00 city-local the evening before its trade date. The model (ArbDesk4 d1_eve or PolyTherm fitted weather) is the one with more hits on at least 12 earlier matched settled calls for that city; otherwise ArbDesk4. Both direct books are captured within 120 s and an entry needs at least 6¢ a share over cost with fees and 1¢ slippage. $2.50 a slot, up to $5 for a single entry at the venue minimum, $5 a day, $30 bankroll per ledger counting open entries. The fallback ledger keeps a daily pick when nothing qualifies; it is recorded separately and does not count as the strategy's result.</p>
+   <label className="inline-flex items-center gap-2">Trade dates shown <select className="input" aria-label="FreezeLedger days shown" value={days} onChange={e=>setDays(Number(e.target.value))}>{[7,14,30,60].map(d=><option key={d} value={d}>{d}</option>)}</select></label>
+  </section>
+  {q.error?<PrivateSideAccess error={q.error} purpose="archive"/>:q.loading&&!data?<p className="text-xs text-muted">Loading FreezeLedger…</p>:data&&<>
+   <section className="grid gap-2 sm:grid-cols-2">{data.balances.map(b=><div key={b.ledger} className="rounded-lg border border-border bg-panel p-3 text-xs">
+    <h3 className="text-sm font-semibold capitalize">{b.ledger} ledger</h3>
+    <p className="mt-1">Available <strong>{fmtUsd(num(b.available))}</strong> of {fmtUsd(num(b.bankroll_start))} · settled <span className={pnlColor(num(b.realized_pnl))}>{fmtUsd(num(b.realized_pnl),{signed:true})}</span> · open at cost {fmtUsd(num(b.open_cost))}</p>
+    <p className="text-muted">{b.entries} entries · {b.won} won · {b.lost} lost · {b.open} open</p></div>)}</section>
+   {data.truncated&&<p role="alert" className="text-xs text-warn">More rows exist than this read returned, so some days below are incomplete. Choose fewer trade dates.</p>}
+   {!data.promoted&&<p role="status" className="text-xs text-warn">The conservative calibration on these cards is fl-cal-v1, a candidate. Its promotion is blocked until replay and live settled results support it.</p>}
+   <p className="text-xs text-muted">Trade dates {data.from} to {data.to} · read {beirut(data.capturedAt)} · reports: {data.reports.length?data.reports.slice(0,4).map(r=>`${r.kind} ${r.report_date}`).join(' · '):'none saved yet'}</p>
+   {data.days.map(day=><Day key={day.date} day={day}/>)}
+   <section className="space-y-2 rounded-lg border border-border bg-panel p-4"><h2 className="text-sm font-semibold">PolyTherm fitted weather · predictions against settlement</h2>
+    <p className="text-xs text-muted">Hit: the predicted bucket is the venue's winning bucket. Log loss and Brier over the whole ladder, against a uniform ladder. Compared with ArbDesk4's first d1_eve call on the same city and date.</p>
+    <Accuracy rows={data.accuracy}/></section>
+  </>}
+ </div>;
+}

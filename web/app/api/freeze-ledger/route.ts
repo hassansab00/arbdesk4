@@ -1,0 +1,63 @@
+import {NextResponse} from 'next/server';
+import * as auth from '../../../lib/operatorAuth';
+import {projectFreezeLedger,window,FREEZE_LEDGER_POLICY} from '../../../lib/freezeLedger';
+export const runtime='nodejs';
+export const dynamic='force-dynamic';
+export const maxDuration=30;
+const headers={'Cache-Control':'private, no-store, max-age=0',Vary:'Cookie, Authorization'};
+
+// FreezeLedger is private paper evidence (its picks come from the private PolyTherm engine and the private
+// AD4 calls), so it follows /api/polytherm: an owner session or the strict private operator, never the public
+// single-user mode. Read-only: this route writes nothing.
+async function owner(request:Request):Promise<string|null>{
+ try{
+  const cookie=request.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('ad4-original-side-owner='))?.slice('ad4-original-side-owner='.length);
+  if(cookie&&/^[a-f0-9]{64}$/.test(cookie)){
+   const client=auth.serviceClient();
+   if(client){const {data,error}=await client.rpc('verify_original_side_session',{p_token:cookie});if(!error&&typeof data==='string')return data;}
+  }
+  return await auth.privateOperatorOwner(request);
+ }catch{return null;}
+}
+
+// PostgREST returns at most 1,000 rows without saying it cut the answer, so the decisions (up to 60 trade dates
+// x every city) are read in pages until a short page; the book is at most 3 entries a day (180 in 60 days).
+const PAGE=1000,MAX_PAGES=10,BOOK_ROWS=500;
+type Page={data:unknown[]|null;error:unknown};
+async function everyRow(page:(from:number,to:number)=>PromiseLike<Page>):Promise<{rows:unknown[];error:unknown;truncated:boolean}>{
+ const rows:unknown[]=[];
+ for(let i=0;i<MAX_PAGES;i++){
+  const {data,error}=await page(i*PAGE,i*PAGE+PAGE-1);
+  if(error)return {rows,error,truncated:false};
+  rows.push(...(data??[]));
+  if((data??[]).length<PAGE)return {rows,error:null,truncated:false};
+ }
+ return {rows,error:null,truncated:true};
+}
+
+export async function GET(request:Request){
+ if(!await owner(request))return NextResponse.json({error:'Private owner session required for FreezeLedger.'},{status:401,headers});
+ const span=window(new URL(request.url).searchParams,new Date());
+ if('error' in span)return NextResponse.json({error:span.error},{status:400,headers});
+ const client=auth.serviceClient();
+ if(!client)return NextResponse.json({error:'FreezeLedger reader is not configured.'},{status:503,headers});
+ try{
+  const [decisions,book,balances,reports,accuracy]=await Promise.all([
+   everyRow((from,to)=>client.from('freeze_ledger_decisions').select('decision_id,city_key,target_date,station,freeze_at,decided_at,status,reason,model,bucket,side,edge,edge_yes,edge_no,calibration_version,calibration_promoted,observation_note,selection,calibration,quotes')
+    .eq('policy_version',FREEZE_LEDGER_POLICY).gte('target_date',span.from).lte('target_date',span.to)
+    .order('target_date',{ascending:false}).order('city_key').order('decision_id').range(from,to)),
+   client.from('v_freeze_ledger_book').select('*').eq('policy_version',FREEZE_LEDGER_POLICY).gte('target_date',span.from).lte('target_date',span.to)
+    .order('target_date',{ascending:false}).order('entry_id').limit(BOOK_ROWS),
+   client.from('v_freeze_ledger_balance').select('*').eq('policy_version',FREEZE_LEDGER_POLICY),
+   client.from('freeze_ledger_reports').select('kind,report_date,trade_date,built_at,payload_sha256').eq('policy_version',FREEZE_LEDGER_POLICY).order('report_date',{ascending:false}).limit(20),
+   client.from('v_ptw_accuracy').select('*'),
+  ]);
+  const failed=[decisions,book,balances,reports,accuracy].find(r=>r.error);
+  if(failed)return NextResponse.json({error:'FreezeLedger could not be read. Nothing was substituted.'},{status:503,headers});
+  const truncated=decisions.truncated||(book.data??[]).length>=BOOK_ROWS;
+  return NextResponse.json({...projectFreezeLedger({from:span.from,to:span.to,decisions:decisions.rows as never[],book:book.data??[],
+   balances:balances.data??[],reports:reports.data??[],accuracy:accuracy.data??[],capturedAt:new Date().toISOString()}),truncated},{headers});
+ }catch{
+  return NextResponse.json({error:'FreezeLedger could not be read. Nothing was substituted.'},{status:503,headers});
+ }
+}

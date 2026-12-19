@@ -1,0 +1,170 @@
+"""FreezeLedger runner (freeze-ledger-v1). Paper only: it never places an order.
+
+    python scripts/freeze_ledger_run.py decide [--at ISO-UTC] [--dry-run]
+    python scripts/freeze_ledger_run.py settle [--dry-run]
+    python scripts/freeze_ledger_run.py report [--at ISO-UTC] [--dry-run]
+
+`decide` takes every city whose 18:00-local d1_eve freeze fell in the last 75
+minutes: chooses its model on the record, locks the call's bucket, captures the
+bucket's YES and NO books, prices both at one batch instant, and writes one
+decision per city (Qualified, Fallback, Unpriced or Blocked) and the day's
+entries. A city whose window closed with no decision gets a Blocked row saying
+it was missed, at the time it is noticed. `settle` settles open entries from
+the venue's winning token. `report` writes the 23:00 and 08:00 Asia/Beirut
+reports once each.
+"""
+import argparse
+import datetime as dt
+import json
+import sys
+
+from freeze_ledger import build, calibration, decide, policy, reports
+
+
+def _now(at=None):
+    return dt.datetime.fromisoformat(at.replace('Z', '+00:00')) if at else dt.datetime.now(dt.timezone.utc)
+
+
+def capture(token_id, band_id, side, capture_book, persist):
+    """A direct book for one side, stamped when it arrived; a reason string if it cannot be had."""
+    requested = dt.datetime.now(dt.timezone.utc)
+    try:
+        book = capture_book({'token_id': token_id, 'band_id': band_id, 'side': side}, persist=persist)
+    except Exception as error:  # noqa: BLE001 - every failure is a recorded reason, never a guessed price
+        return f'book capture failed: {type(error).__name__}: {str(error)[:120]}'
+    book = dict(book, requested_at=requested.isoformat(), received_at=dt.datetime.now(dt.timezone.utc).isoformat(),
+                quote_kind='direct')
+    book.pop('raw_book', None)
+    book.pop('market_metadata', None)
+    return book
+
+
+def _rows_for_save(row):
+    out = dict(row)
+    out.update(policy_version=policy.VERSION, freeze_at=row['freeze_at'].isoformat()
+               if isinstance(row['freeze_at'], dt.datetime) else row['freeze_at'])
+    cal = row.get('calibration') or {}
+    out.update(calibration_version=cal.get('version'), calibration_promoted=bool(cal.get('promoted', False)))
+    for k in ('edge_yes', 'edge_no', 'edge'):
+        if out.get(k) is not None:
+            out[k] = str(out[k])
+    return out
+
+
+def cmd_decide(store, args, capture_book=None, budget=None, clock=None):
+    clock = clock or (lambda: _now(args.at) if args.at else dt.datetime.now(dt.timezone.utc))
+    now = clock()
+    sites = build.roster(store.cities())
+    targets = [str(now.date() + dt.timedelta(days=k)) for k in (0, 1, 2)]
+    decided = store.decided(policy.VERSION, targets)
+    due, missed = build.schedule(now, sites, targets, decided)
+    out = {'due': len(due), 'missed': len(missed), 'decisions': [], 'entries': []}
+    for city, target in missed:
+        row = {'city_key': city, 'target_date': target, 'station': sites[city]['icao'],
+               'freeze_at': build.freeze_at(target, sites[city]['zone']), 'status': 'Blocked',
+               'reason': 'missed: no run inside the city-local d1_eve window; recorded when noticed, not backdated'}
+        out['decisions'].append({'city': city, 'target': target, 'status': 'Blocked', 'reason': row['reason']})
+        if not args.dry_run:
+            store.save_decision(_rows_for_save(row))
+    if not due:
+        return out
+    dates = sorted({t for _, t in due})
+    ad4 = store.ad4_calls(dates)
+    ptw = store.ptw_forecasts(dates)
+    scores = [dict(r, settled_at=_unix(r['settled_at'])) for r in store.ptw_scores()]
+    ad4_outcomes = [dict(r, settled_at=_unix(r['settled_at']))
+                    for r in calibration.first_calls(store.ad4_outcomes())]
+    markets = {}
+    for m in store.markets(dates):
+        markets.setdefault((m['city_key'], str(m['resolution_date'])), []).append(m)
+    closed = store.market_state(dates)
+    for ms in markets.values():
+        for m in ms:
+            m['closed'] = closed.get(m['market_id'], False)
+    bands = store.bands([m['market_id'] for ms in markets.values() for m in ms]) if markets else {}
+    candidates = [build.candidate(city, target, sites[city], ad4_calls=ad4, ptw_forecasts=ptw, matched=scores,
+                                  ad4_outcomes=ad4_outcomes, ptw_outcomes=scores, markets=markets,
+                                  bands_by_market=bands, now=now) for city, target in due]
+    if capture_book is None:
+        from paper_worker import capture_book
+    if budget is None:
+        from original_side_finance import budget_order as budget
+    for c in candidates:
+        if c['city_key'] in policy.RESEARCH_ONLY or c.get('block') or not c.get('calibration'):
+            continue
+        c['books'] = {'YES': capture(c['token_yes'], c['band_id'], 'YES', capture_book, not args.dry_run),
+                      'NO': capture(c['token_no'], c['band_id'], 'NO', capture_book, not args.dry_run)}
+    at = clock()  # the batch instant: every quote is judged at this one moment
+    evaluated = [decide.evaluate(c, at, budget) for c in candidates]
+    day_entries, history = {}, {}
+    for e in store.book(policy.VERSION):
+        history.setdefault(e['ledger'], []).append({'cost': e['cost'], 'pnl': e.get('pnl')})
+        day_entries.setdefault((e['ledger'], str(e['target_date'])), []).append(
+            {'city_key': e['city_key'], 'stake': str(e['stake']), 'cost': str(e['cost']),
+             'entered_at': str(e['entered_at'])})
+    decisions, entries = decide.assemble(evaluated, day_entries, history, sites, store.correlation(), at)
+    ids = {}
+    for row in decisions:
+        out['decisions'].append({'city': row['city_key'], 'target': row['target_date'], 'status': row['status'],
+                                 'model': row.get('model'), 'bucket': row.get('bucket'), 'side': row.get('side'),
+                                 'edge': row.get('edge'), 'reason': row['reason']})
+        if not args.dry_run:
+            ids[(row['city_key'], row['target_date'])] = store.save_decision(_rows_for_save(row))
+    for entry in entries:
+        out['entries'].append(entry)
+        if not args.dry_run:
+            store.save_entry(dict(entry, policy_version=policy.VERSION,
+                                  decision_id=ids[(entry['city_key'], entry['target_date'])]))
+    return out
+
+
+def _unix(value):
+    if value is None:
+        return None
+    return dt.datetime.fromisoformat(str(value).replace('Z', '+00:00')).timestamp()
+
+
+def cmd_settle(store, args):
+    open_entries = [e for e in store.book(policy.VERSION) if e['state'] == 'open']
+    rows = reports.settle(open_entries, store.band_resolution({e['band_id'] for e in open_entries}))
+    if not args.dry_run:
+        for r in rows:
+            store.save_settlement(r)
+    return {'open': len(open_entries), 'settled': len(rows), 'rows': rows}
+
+
+def cmd_report(store, args):
+    now = _now(args.at)
+    todo = reports.due_reports(now, store.reports(policy.VERSION, None))
+    out = []
+    for kind, report_date, trade_date in todo:
+        first = str(dt.date.fromisoformat(trade_date) - dt.timedelta(days=1))
+        row = reports.build(kind, report_date, trade_date, store.decisions(policy.VERSION, first, trade_date),
+                            store.book(policy.VERSION), store.balances(policy.VERSION), now)
+        if not args.dry_run:
+            store.save_report(row)
+        out.append({'kind': kind, 'report_date': report_date, 'trade_date': trade_date,
+                    'picks': len(row['payload']['picks']), 'sha256': row['payload_sha256']})
+    return {'written' if not args.dry_run else 'would_write': out}
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('command', choices=('decide', 'settle', 'report'))
+    p.add_argument('--at')
+    p.add_argument('--dry-run', action='store_true')
+    args = p.parse_args(argv)
+    from common import log_run
+    from freeze_ledger.store import Store
+    store = Store()
+    result = {'decide': cmd_decide, 'settle': cmd_settle, 'report': cmd_report}[args.command](store, args)
+    print(json.dumps(result, default=str, indent=1))
+    if not args.dry_run:
+        log_run('freeze_ledger_' + args.command, 'ok', len(result.get('decisions', result.get('rows', []))) or 0,
+                {k: v for k, v in result.items() if k not in ('decisions', 'entries', 'rows')}
+                | {'calibration': calibration.VERSION, 'calibration_promoted': calibration.PROMOTED})
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
