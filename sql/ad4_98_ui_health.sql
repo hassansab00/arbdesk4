@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 337 of them - and for each MISSING one names the
+-- and function the app reads - 339 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -19,6 +19,7 @@ with expected(rel, owner, used_by) as (values
     ('ad4_view_restore', 'ad4_00_preflight.sql', ''),
     ('anomalies', 'ad4_00_preflight.sql', ''),
     ('anomaly_rules', 'ad4_phase2.sql', ''),
+    ('archive_city_presence_pruned', 'ad4_forecast_history_3.sql', ''),
     ('archive_city_rollup', 'supabase/migrations/20260913091000_phase1d_databank_city_rollup.sql', ''),
     ('archive_daily_city_presence', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
     ('archive_daily_rollup', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
@@ -292,6 +293,7 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_call_record', 'ad4_call_record_history.sql', ''),
     ('v_prunable_city_correlation', 'ad4_prune_city_correlation.sql', ''),
+    ('v_prunable_city_presence', 'ad4_forecast_history_3.sql', ''),
     ('v_prunable_edge_history', 'ad4_80_prune_edge_history.sql', ''),
     ('v_prunable_edges', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_forecast_latest', 'ad4_forecast_history_easy.sql', ''),
@@ -378,6 +380,7 @@ begin
     ('ad4_view_restore', 'ad4_00_preflight.sql', ''),
     ('anomalies', 'ad4_00_preflight.sql', ''),
     ('anomaly_rules', 'ad4_phase2.sql', ''),
+    ('archive_city_presence_pruned', 'ad4_forecast_history_3.sql', ''),
     ('archive_city_rollup', 'supabase/migrations/20260913091000_phase1d_databank_city_rollup.sql', ''),
     ('archive_daily_city_presence', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
     ('archive_daily_rollup', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
@@ -651,6 +654,7 @@ begin
     ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_call_record', 'ad4_call_record_history.sql', ''),
     ('v_prunable_city_correlation', 'ad4_prune_city_correlation.sql', ''),
+    ('v_prunable_city_presence', 'ad4_forecast_history_3.sql', ''),
     ('v_prunable_edge_history', 'ad4_80_prune_edge_history.sql', ''),
     ('v_prunable_edges', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_forecast_latest', 'ad4_forecast_history_easy.sql', ''),
