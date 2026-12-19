@@ -137,7 +137,11 @@ def test_the_reclaim_allow_list_adds_only_the_ledger():
     ad4_66 = (ROOT / "sql" / "ad4_66_reclaim_archived_tables.sql").read_text()
     lists = [re.findall(r"'(\w+)'", block[:block.index("];")])
              for block in ad4_66.split("v_allowed constant text[] := array[")[1:]]
-    assert lists and all(lst == ours for lst in lists)
+    # ad4_66 restates both lists the same; it is the newest list, so a later
+    # dataset (forecast history part 2, 22 Dec) adds to its end. Every table
+    # allowed here is still allowed there.
+    assert lists and all(lst == lists[0] for lst in lists)
+    assert lists[0][:len(ours)] == ours
     assert ours[-1] == "resolution_verdicts" and ours.count("resolution_verdicts") == 1
 
 

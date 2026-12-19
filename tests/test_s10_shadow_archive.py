@@ -117,7 +117,8 @@ def test_the_reclaim_allow_list_is_ad4_66s():
     theirs = ad4_66[ad4_66.index("v_allowed constant text[] := array["):]
     theirs = theirs[:theirs.index("];")]
     # A later archive dataset appends its table to both (19 Dec: four
-    # forecast-history tables); this file's list stays their start.
+    # forecast-history tables; 20 Dec: the settlement ledger; 22 Dec: the hit
+    # tournament's frozen forecasts); this file's list stays their start.
     ours, theirs = re.findall(r"'(\w+)'", ours), re.findall(r"'(\w+)'", theirs)
     assert theirs[:len(ours)] == ours
     assert "s10_shadow_checkpoints" in ours

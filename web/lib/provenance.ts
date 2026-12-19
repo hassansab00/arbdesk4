@@ -1959,8 +1959,16 @@ export const VIEW_TABLES: Record<string, string[]> = {
   "v_prunable_forecast_skill": [
     "derived_forecast_skill"
   ],
+  "v_prunable_hit_forecasts": [
+    "weather_forecast_models",
+    "weather_forecasts"
+  ],
   "v_prunable_ingest_log": [
     "ingest_log"
+  ],
+  "v_prunable_model_predictions": [
+    "derived_city_day_features",
+    "derived_model_forecast"
   ],
   "v_prunable_model_skill": [
     "derived_forecast_skill_model"

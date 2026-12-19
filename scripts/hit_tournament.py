@@ -416,17 +416,20 @@ def build_days(ladder_rows, forecast_rows):
 
 
 def load(lookback_days=LOOKBACK_DAYS):
-    from common import rest_all
+    from common import rest, rest_all
+    import forecast_history
     since = (dt.date.today() - dt.timedelta(days=lookback_days)).isoformat()
     ladder_rows = rest_all("v_hit_ladders", [
         ("select", "city_key,for_date,band_id,band_lo,band_hi,open_low,open_high,unit,"
                    "settled_yes,observed_max_c,live_prob,market_price"),
         ("for_date", f"gte.{since}")], order="city_key.asc,for_date.asc,band_id.asc",
         page_size=1000)
-    forecast_rows = rest_all("v_hit_forecasts", [
+    # The days derived_hit_forecasts no longer holds (it keeps 41 from 22 Dec)
+    # come from the archive's hit_forecasts files (scripts/forecast_history.py).
+    forecast_rows = forecast_history.read("v_hit_forecasts", [
         ("select", "city_key,for_date,lane,model,forecast_max_c"),
-        ("for_date", f"gte.{since}")], order="city_key.asc,for_date.asc,lane.asc,model.asc",
-        page_size=1000)
+        ("for_date", f"gte.{since}")], rest_fn=rest, rest_all_fn=rest_all,
+        order="city_key.asc,for_date.asc,lane.asc,model.asc", page_size=1000)
     return build_days(ladder_rows, forecast_rows)
 
 

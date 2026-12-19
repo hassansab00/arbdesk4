@@ -160,6 +160,8 @@ def test_a_dataset_not_archived_yet_mounts_nothing_and_others_still_must_exist()
     the mount goes on without it (the reader reads the database alone).
     Any other missing dataset still refuses."""
     src = (ROOT / "scripts" / "private_capture_prepare.py").read_text()
-    assert prep.NOT_YET_ARCHIVED == {"forecast_skill"}
+    # Later datasets (model_predictions, hit_forecasts; 22 Dec) join it.
+    assert "forecast_skill" in prep.NOT_YET_ARCHIVED
+    assert prep.NOT_YET_ARCHIVED <= set(prep.HISTORY)
     body = src[src.index("def history_paths"):src.index("def prepare(")]
     assert "if name not in index and name in NOT_YET_ARCHIVED:" in body

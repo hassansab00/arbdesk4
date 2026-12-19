@@ -2744,3 +2744,63 @@ receipt after the first nights it runs. The backtest's market-state check
 reads the newest book anywhere before each instant from the database; on days
 already pruned it was already reading a book many hours old, and that is
 unchanged.
+
+### Forecast history part 2 to the archive (22 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
+Two forecast tables now keep a recent window; older rows leave only through
+the verified archive (exported, pushed to the private archive repo, checked,
+then pruned), and every reader still sees every row.
+`sql/ad4_forecast_history_2.sql` (migration `20261222100000`).
+
+* **The weather model's forward predictions** (`derived_model_forecast`,
+  archive dataset `model_predictions`) keep 3 days by forecast date. Readers,
+  one by one: the current-prediction and disagreement views and the
+  probability engine read from yesterday on; the weather model writes today
+  and later only; the freshness and learning views read the newest run. Two
+  read every row. The promotion gate (`scripts/model_promotion.py`) now reads
+  the database's rows plus the archive's files through
+  `scripts/forecast_history.py`. The forward-skill view keeps every row
+  through a small new table, `derived_model_forecast_scored`: the prune copies
+  the five columns the view reads of each row it removes, in the same
+  transaction, and the view reads both and joins the outcome as it stands, so
+  a repaired outcome reaches old days too. The page reads the stored copy as
+  before (`v_model_forecast_skill_live` is the redefined view). One count shows
+  less: the learning-state view's prediction count counts the rows the
+  database holds; only the synthesis research capture reads it, no page.
+  Rows older than 2 days already had their payload columns moved to the
+  `model_payloads` files; the rest of each row now goes to `model_predictions`.
+* **The hit tournament's frozen forecasts** (`derived_hit_forecasts`, dataset
+  `hit_forecasts`) keep 41 days: the mirror copies a day once it is 40 days
+  old. The tournament reads 120 days of `v_hit_forecasts`; it now reads them
+  through `scripts/forecast_history.py`, so the days the table no longer holds
+  come from the archive files. The prune also refuses while either forecast
+  table still holds a day before the cutoff, since the nightly freeze would
+  write it back.
+
+Both prunes have the usual guards: a floor in the database, an explicit dry
+run, the archive's exact row count for a commit, refusal under a signed
+manifest, refusal of a row written since yesterday's UTC midnight (the mirror
+may not have it), a lock, and a count check that rolls back. Both tables get
+routine autovacuum and a reclaim receipt, and both datasets get a job_sla row.
+The daily pipeline mounts both datasets from the private archive; before a
+dataset's first prune the mount skips it and the reader reads the database
+alone. A read that would need a file the checkout lacks, or that a prune
+crosses, stops with an error rather than leave days out.
+
+Space freed: not measured; it will be read after the first nights it runs.
+
+Left out of this part, and why:
+
+* `derived_edge_marks`: the hit ladders view and the city hit history read
+  every mark, and the tournament's market price depends on them (and the
+  book/edge history work relies on marks staying before edges leave).
+  Moving it needs those readers rewritten first.
+* `fact_forecast_outcome`: many readers (predictive and synthesis pages, the
+  databank's rewrite of the trailing week, data integrity, weather outcomes,
+  outcome health, research capture, the proprietary export); not done safely
+  in this part.
+* `archive_daily_city_presence`: not mirrored, and the by-city archive view
+  counts days over its whole history; two different definitions of that view
+  exist in the repository, so which one is live is not known without reading
+  the database. Its size is not measured.

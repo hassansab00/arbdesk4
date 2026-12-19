@@ -226,7 +226,17 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # v_venue_band_resolution, v_venue_market_resolution or
               # v_proven_conditions, which add the exact tallies the prune
               # writes for the rows it removes (20 Dec)
-              "verdicts": 14}
+              "verdicts": 14,
+              # the weather model's forward predictions (22 Dec): the current
+              # view and the probability engine read from yesterday; the
+              # promotion gate and the skill view read every row, the first
+              # through the archive (forecast_history), the second through
+              # derived_model_forecast_scored
+              "model_predictions": 3,
+              # the hit tournament's frozen forecasts (22 Dec): the mirror
+              # closes a day at 40; the tournament reads its 120 days through
+              # the archive (forecast_history)
+              "hit_forecasts": 41}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")

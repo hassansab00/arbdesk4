@@ -283,3 +283,14 @@ ad4_settlement_history.sql
 # pricing (21 Dec). After ad4_79/ad4_80 (whose views and prunes it replaces as
 # the archive's), ad4_70 (the archive exemption) and ad4_18 (fact_band_outcome).
 ad4_books_prices_edges_history.sql
+
+# The weather model's forward predictions keep 3 days and the hit
+# tournament's frozen forecasts 41; older rows leave through the verified
+# archive, model_promotion and hit_tournament read them back from it
+# (scripts/forecast_history.py), and v_model_forecast_skill keeps every row
+# through derived_model_forecast_scored (22 Dec). After ad4_25, ad4_88,
+# ad4_89 (it re-states v_model_forecast_skill_live), ad4_s10_shadow_archive.sql,
+# ad4_forecast_history_easy.sql and ad4_settlement_history.sql: it re-states
+# request_reclaim with derived_hit_forecasts added to their list, and seeds
+# its job_sla rows (ad4_91).
+ad4_forecast_history_2.sql

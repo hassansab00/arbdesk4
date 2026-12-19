@@ -177,6 +177,33 @@ begin
     return;
   end if;
 
+  -- EVERY ROW, THE ARCHIVED ONES TOO (22 Dec). Once the archive moves old
+  -- predictions out (sql/ad4_forecast_history_2.sql), what this view reads of
+  -- each is in derived_model_forecast_scored; read both, as that file does.
+  if to_regclass('public.derived_model_forecast_scored') is not null then
+    execute $v$
+      create or replace view v_model_forecast_skill as
+      select
+        m.city_key,
+        m.lead_days,
+        count(*)::int                                        as n_days,
+        round(avg(abs(m.predicted_max_c - o.max_c)), 2)      as model_mae_c,
+        round(avg(m.predicted_max_c - o.max_c), 2)           as model_bias_c,
+        round(avg(abs(m.nws_max_c - o.max_c)), 2)            as nws_mae_c,
+        round(avg(abs(m.prev_max_c - o.max_c)), 2)           as persistence_mae_c,
+        (avg(abs(m.predicted_max_c - o.max_c)) < avg(abs(m.nws_max_c - o.max_c)))  as beat_nws,
+        (avg(abs(m.predicted_max_c - o.max_c)) < avg(abs(m.prev_max_c - o.max_c))) as beat_persistence
+      from (select city_key, lead_days, for_date, predicted_max_c, nws_max_c, prev_max_c
+              from public.derived_model_forecast
+            union all
+            select city_key, lead_days, for_date, predicted_max_c, nws_max_c, prev_max_c
+              from public.derived_model_forecast_scored) m
+      join public.derived_city_day_features o
+        on o.city_key = m.city_key and o.obs_date = m.for_date and o.n_obs >= 12
+      where m.predicted_max_c is not null
+      group by m.city_key, m.lead_days
+    $v$;
+  else
   execute $v$
     create or replace view v_model_forecast_skill as
     select
@@ -195,6 +222,7 @@ begin
     where m.predicted_max_c is not null
     group by m.city_key, m.lead_days
   $v$;
+  end if;
 
   execute $v$
     comment on view v_model_forecast_skill is
