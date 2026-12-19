@@ -114,14 +114,31 @@ def test_never_pruned_it_is_the_database_call_and_opens_no_file(desk, monkeypatc
     assert d.calls[0] == ("book_as_of", {"p_band_ids": ["a"], "p_as_of": NOON.isoformat()})
 
 
-def test_from_the_midnight_after_the_cut_the_database_answers_alone(desk, monkeypatch):
+def test_an_answer_from_the_midnight_after_the_cut_on_is_the_database_alone(desk, monkeypatch):
     root, f1 = desk
-    d = _Desk([_db("a", "2026-09-19T23:10:00+00:00")], cut_before="2026-09-19", cut_file=f1)
+    d = _Desk([_db("a", "2026-09-20T01:10:00+00:00")], cut_before="2026-09-19", cut_file=f1)
     monkeypatch.setattr(wh, "archive_files", lambda *a, **k: pytest.fail("opened the archive"))
-    # cut 19 Sep 02:37: a pruned row is older and not its day's last, and the
-    # day's last stays - so from 20 Sep 00:00 no pruned row can be the answer
+    # cut 19 Sep 02:37: every pruned row is older than 20 Sep 00:00, so a band
+    # whose database answer is that new cannot have a newer pruned row
     assert bh.complete_from(wh.prune_boundary("books", rest_fn=d.rest)) == _utc("2026-09-20T00:00:00+00:00")
     assert bh.as_of(["a"], NOON, rpc_fn=d.rpc, rest_fn=d.rest, root=str(root)) == d.rows
+
+
+def test_an_older_answer_is_checked_against_the_archive_past_the_cut_too(tmp_path):
+    """Since 21 Dec the closing book of a band-day leaves too, so a band whose
+    books stopped before the cut has an older row in the database (its
+    market's first book), or none: the archive is asked at any instant."""
+    f = _write(tmp_path, "books-2026-09-10-to-2026-09-18.csv.gz", [
+        _cell("a", "2026-09-17T22:00:00+00:00", bid="0.27"),     # the pruned closing book
+        _cell("c", "2026-09-16T08:00:00+00:00", bid="0.21"),     # c has nothing left in the database
+    ])
+    d = _Desk([_db("a", "2026-09-10T09:00:00+00:00")], cut_before="2026-09-19", cut_file=f)
+    later = dt.datetime(2026, 9, 25, 12, tzinfo=dt.timezone.utc)
+    got = {r["band_id"]: r for r in bh.as_of(["a", "c"], later, rpc_fn=d.rpc, rest_fn=d.rest,
+                                             root=str(tmp_path))}
+    assert got["a"]["observed_at"] == "2026-09-17T22:00:00+00:00" and got["a"]["best_bid"] == 0.27
+    assert got["c"]["best_bid"] == 0.21
+    assert bh.stats["from_archive"] == 2
 
 
 def test_below_the_cut_the_archive_answers_where_its_row_is_newer(desk):
@@ -305,3 +322,28 @@ def test_every_ladders_files_name_is_its_observed_dates():
         with gzip.open(path, "rt", newline="") as fh:
             days = {r["observed_at"][:10] for r in csv.DictReader(fh)}
         assert (min(days), max(days)) == (f, t), path
+
+
+def test_a_stamped_book_the_archive_took_gets_its_ladder_back(tmp_path):
+    """Since 21 Dec a decided band's last book can leave the database itself.
+    The books archive then carries its snapshot_id and ladder_archived_at, and
+    the ladder comes back from data/archive/ladders as it does for the
+    database's row."""
+    _write_ladders(tmp_path, "ladders-2026-09-10-to-2026-09-12.csv.gz", [
+        {"snapshot_id": "41", "band_id": "d", "observed_at": "2026-09-11T21:26:00+00:00",
+         "market_state": "DEAD_LOSER", "best_ask": "0.001", "raw_book": WALL, "no_book": NO_WALL}])
+    folder = tmp_path / "data" / "archive" / "books"
+    folder.mkdir(parents=True, exist_ok=True)
+    cols = ["snapshot_id", "ladder_archived_at"] + COLUMNS
+    with gzip.open(folder / "books-2026-09-10-to-2026-09-12.csv.gz", "wt", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols)
+        w.writeheader()
+        w.writerow({**{c: "" for c in cols}, "snapshot_id": "41", "ladder_archived_at": "2026-09-14T02:40:00+00:00",
+                    "band_id": "d", "observed_at": "2026-09-11T21:26:00+00:00", "market_state": "DEAD_LOSER",
+                    "best_ask": "0.001"})
+    d = _Desk([], cut_before="2026-09-19", cut_file="data/archive/books/books-2026-09-10-to-2026-09-12.csv.gz")
+    rows = bh.as_of(["d"], NOON, rpc_fn=d.rpc, rest_fn=d.rest, root=str(tmp_path))
+    assert len(rows) == 1 and rows[0]["snapshot_id"] == 41
+    assert rows[0]["ladder_archived_at"] == "2026-09-14T02:40:00+00:00"
+    assert rows[0]["raw_book"] == {"asks": [{"price": 0.001, "size": 95000.5}], "bids": []}
+    assert bh.stats["ladders_restored"] == 1 and bh.stats["from_archive"] == 1

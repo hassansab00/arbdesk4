@@ -202,10 +202,20 @@ TABLES = {
     "bands":                         closed("resolution_date", "band_id", via="markets"),
     # ONLY WHAT THE ARCHIVE NEVER TAKES. The archive commits every book
     # snapshot and edge it prunes; these views are the exact complement, the
-    # rows Postgres keeps forever (23 Sep: 83,334 + 131,160 = 214,494 books,
+    # rows Postgres keeps (23 Sep: 83,334 + 131,160 = 214,494 books,
     # 17,730 + 134,570 = 152,300 edges, no overlap). Together the repo holds
-    # every row of both tables once. Books wait 16 days - past the edges'
-    # 14-day prune, which un-cites a snapshot and hands it to the archive.
+    # every row of both tables. Books wait 16 days - past the edges'
+    # prune, which un-cites a snapshot and hands it to the archive.
+    # Since 21 Dec (sql/ad4_books_prices_edges_history.sql) the complement is
+    # of v_prunable_books / v_prunable_edges, which also take a band-day's
+    # closing book and a banked band's last pricing. A row the mirror copied
+    # while it was still kept (an edge cites the book, the databank has not
+    # banked the band) can later reach the archive too, so a reader that
+    # joins both dedupes (books on snapshot_id, edges on band, side and
+    # computed_at: the edges archive carries no edge_id). No window here needs to
+    # shrink: the archive export, in the same private repository, holds every
+    # row before the prune deletes it, and the raw-book mirror
+    # (book_snapshots_full) holds every book from the night after it is taken.
     "book_snapshots":                closed("mirror_resolution_date", "snapshot_id",
                                             source="v_mirror_book_kept", after_days=16),
     "edges":                         closed("mirror_resolution_date", "edge_id",

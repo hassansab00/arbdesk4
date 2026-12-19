@@ -2693,3 +2693,54 @@ by the rule checks, the sealed original-side packets and the settlement
 agreement), and `fact_band_outcome` (already the compact settled record, with
 many readers). How much space this frees is not measured; it will be read
 after the first nights it runs.
+
+### Order book, price and edge history to the archive (21 Dec 2026)
+
+Hassan, 18 Dec: everything to the archive repositories before 28 Dec, with no
+shorter keep that loses history. Until now two tables kept one row per band
+in Postgres for ever: `book_snapshots` kept each band-day's closing book, and
+`edges` kept the newest price of every band and side. Both sets are already
+in the private archive repository (the nightly mirror copies them, and the
+raw-book mirror copies every book).
+
+What changes (`sql/ad4_books_prices_edges_history.sql`):
+
+- **Books** (keep 3 days, as before). Older books now leave too, closing books
+  included, after the archive has exported and counted them. Books that stay:
+  a book an edge or a signal points at, the first book of every market (so
+  "has a book" and "first book seen" answer as before for the backtest window,
+  the backtest readiness check and the archive inventory), a band's newest
+  book while its market's date is less than two days past (the live pages), and
+  a ladder the ladders archive does not hold yet. The archive now also exports
+  each book's `snapshot_id` and `ladder_archived_at`. The backtest's book
+  reader (`scripts/book_history.py`) now asks the archive for any band whose
+  database answer is older than the newest cut, at any instant, and puts a
+  stripped ladder back from the ladders archive for archived rows too.
+- **Edges** (keep 2 days, as before). The newest price of a band now leaves
+  once its market's date is two days past and the databank has banked the
+  band. An eve or day price not yet frozen into `derived_edge_marks` stays, as
+  before, and so does the newest price of a band the databank has not banked
+  (it reads it up to 30 days late).
+- **Guards**, as for S10's calls: the floor, an explicit dry run, the
+  archive's exact count, no signed manifest, nothing written since the start
+  of yesterday (UTC), a two-second lock limit, and a count that must match the
+  delete or nothing is deleted. The books dataset also waits until the
+  raw-book mirror has reached last midnight.
+- **The mirror** copies exactly the rows the archive does not take, as before
+  (the two mirror views are now the complement of the new ones). The raw-book
+  mirror keeps a retired day at the copy it made before the prune took its
+  rows, instead of refusing when a whole day disappears; a day after the cut
+  that disappears still refuses, and a retired day may not gain rows.
+
+Not changed: `band_probabilities`. The rows it keeps (the prices standing at
+each band's eve, day start, settlement and publication) are read across all of
+history by the calibration evidence, the probability reliability check, the
+city hit record, the hit ladders, the trajectory evidence and the databank,
+and none of these reads the archive yet. It needs frozen copies of those
+readers' inputs, or archive reads, first.
+
+How much space this frees is not measured; it will be read from the storage
+receipt after the first nights it runs. The backtest's market-state check
+reads the newest book anywhere before each instant from the database; on days
+already pruned it was already reading a book many hours old, and that is
+unchanged.

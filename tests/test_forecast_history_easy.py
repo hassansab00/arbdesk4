@@ -72,7 +72,7 @@ def test_the_migration_is_the_sql_file_and_installs_after_what_it_needs():
     for later in names[names.index(MIGRATION.name) + 1:]:
         text = (ROOT / "supabase" / "migrations" / later).read_text()
         assert "function public.request_reclaim" not in text or "derived_forecast_skill'" in text
-        assert "backtest_readiness" not in text or "derived_forecast_latest_days" in text
+        assert "function public.backtest_readiness" not in text or "derived_forecast_latest_days" in text
 
 
 def test_the_reclaim_allow_list_is_ad4_66s():

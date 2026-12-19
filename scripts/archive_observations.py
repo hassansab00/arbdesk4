@@ -633,13 +633,21 @@ TABLES = {
     # superseded, and nothing reads the table directly - every consumer goes
     # through v_latest_edge, which takes the newest row per band and side.
     # So what leaves is a pricing that a later pricing replaced.
+    #
+    # AND THE NEWEST PRICING TOO (21 Dec). Until now every band and side kept
+    # its newest row forever. v_prunable_edges (ad4_books_prices_edges_history)
+    # also takes it once the market's date is two days past and
+    # fact_band_outcome has banked the band (databank.py reads v_latest_edge
+    # for a band it has not banked, up to 30 days late), and still never a
+    # mark derived_edge_marks does not hold yet. The mirror's
+    # v_mirror_edge_latest is its exact complement.
     "edges": {
         "table": "edges",
-        "read_from": "v_prunable_edge_history",
+        "read_from": "v_prunable_edges",
         "pk": "edge_id",
         "cutoff_col": "computed_at",
         "cutoff_is_date": False,
-        "prune_rpc": "prune_edge_history",
+        "prune_rpc": "prune_edges",
         "tag": "edges-archive",
         "columns": [
             "band_id", "computed_at", "side", "model_prob", "market_price",
@@ -649,10 +657,10 @@ TABLES = {
             "confidence", "regime_label", "tradeable", "block_reason",
         ],
         "bytes_per_row": 290,
-        # TWO DAYS, prune_edge_history's own floor (plan v2 P1.6 phase 3, step
-        # 3.1, 29 Sep). The longest live window is the readiness views' twelve
+        # TWO DAYS, prune_edges' floor as prune_edge_history's was (plan v2
+        # P1.6 phase 3, step 3.1, 29 Sep). The longest live window is the readiness views' twelve
         # hours; the two readers of older rows take one row a band, frozen into
-        # derived_edge_marks, and v_prunable_edge_history never offers a mark
+        # derived_edge_marks, and v_prunable_edges never offers a mark
         # not frozen yet. Measured 29 Sep: 54,428 of 97,414 rows older than two
         # days, and with them cut both readers return the same rows
         # (tools/p16_step31_proof.py).
@@ -1034,15 +1042,32 @@ TABLES = {
         # comes back when the hourly prune nulls the ladders.
         "reclaim": False,
     },
+    #
+    # AND THE CLOSING BOOKS TOO (21 Dec). Until now every band-day's closing
+    # book stayed in Postgres forever. v_prunable_books
+    # (ad4_books_prices_edges_history) takes any book older than the keep
+    # except one an edge or signal cites, its market's first book (has_book,
+    # v_backtest_window and v_archive_inventory read only whether and since
+    # when a market has books), its band's newest while the market's date is
+    # under two days past (v_latest_book), and a ladder data/archive/ladders
+    # does not hold yet. book_history.as_of() reads any band's newer row from
+    # the archive. The raw-book mirror (book_snapshots_full) has every book
+    # through last midnight before this runs, so the mirror check reads that.
     "books": {
         "table": "book_snapshots",
-        "read_from": "v_prunable_book_redundancy",
+        "read_from": "v_prunable_books",
         "pk": "snapshot_id",
         "cutoff_col": "observed_at",
         "cutoff_is_date": False,
-        "prune_rpc": "prune_book_redundancy",
+        "prune_rpc": "prune_books",
         "tag": "books-archive",
-        "columns": ["band_id", "observed_at", "snapshot_hour_utc", "market_state",
+        "mirror_first": True,
+        "mirror_table": "book_snapshots_full",
+        # The ladder a decided band's book lost to data/archive/ladders comes
+        # back by snapshot_id (book_history.with_ladder), and only on a row
+        # stamped ladder_archived_at - so an archived book carries both.
+        "pk_is_exported_because": "book_history.with_ladder() restores a stamped ladder by it",
+        "columns": ["snapshot_id", "ladder_archived_at", "band_id", "observed_at", "snapshot_hour_utc", "market_state",
                     "tradeable", "best_bid", "best_ask", "mid", "spread",
                     "bid_levels", "ask_levels",
                     "ask_usd_1c", "bid_usd_1c", "ask_usd_2c", "bid_usd_2c",
@@ -1055,7 +1080,7 @@ TABLES = {
         # was 7, and 4 while over the high-water mark). The intra-day readers
         # in Postgres read 48 hours at most (v_band_price_history,
         # v_opportunity_context; checked 29 Sep), and three days is the
-        # shortest prune_book_redundancy accepts. The one reader further back
+        # shortest prune_books accepts. The one reader further back
         # is the backtest, at 12:00 UTC on the day before each date, and it
         # reads the pruned rows back from data/archive/books
         # (scripts/book_history.py). Edges and signals still pin the books
@@ -1742,8 +1767,12 @@ def finish_stranded_export(spec, name, keep_days):
 
 
 def _keys_in(blob, pk):
-    """The primary keys a gzipped CSV export holds, as the strings it stores."""
+    """The primary keys a gzipped CSV export holds, as the strings it stores,
+    or None for a file written before its dataset exported the key (books
+    before 21 Dec)."""
     reader = csv.DictReader(io.StringIO(gzip.decompress(blob).decode()))
+    if pk not in (reader.fieldnames or []):
+        return None
     return {row[pk] for row in reader}
 
 
@@ -1784,6 +1813,9 @@ def resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days)
     pk = spec["pk"]
     with open(os.path.join(_root(), rel), "rb") as fh:
         file_keys = _keys_in(fh.read(), pk)
+    if file_keys is None:
+        print(f"{name}: {rel} was written without {pk}; not resuming by key.", file=sys.stderr)
+        return None
     cutoff = _parse_cutoff(spec, through)
     blob, n_rows, _lo, _hi = export_cold(spec, cutoff)
     if n_rows != left:
@@ -1902,7 +1934,7 @@ def export_one(spec, name, args):
     # tonight, and the next night, the mirror having caught up, takes both days.
     if spec.get("mirror_first"):
         need = mirror_needs(spec, cutoff)
-        have = mirrored_through(spec["table"])
+        have = mirrored_through(spec.get("mirror_table") or spec["table"])
         # A TABLE THE MIRROR HAS NEVER COPIED, WITH NOTHING OLD ENOUGH TO GO.
         # A new dataset's first night (live_capture, 11 Oct): the mirror copies
         # it only after this step, so the manifest cannot have it yet, and no

@@ -276,3 +276,10 @@ ad4_forecast_history_easy.sql
 # request_reclaim with resolution_verdicts allowed). Needs the ledger of
 # 20260924030000; without it the prune refuses. Seeds its job_sla row (ad4_91).
 ad4_settlement_history.sql
+
+# Order books and edges leave through the verified archive; the rows a reader
+# still needs stay: cited books, each market's first book, a live band's newest
+# book, ladders not archived yet, unfrozen marks and unbanked bands' last
+# pricing (21 Dec). After ad4_79/ad4_80 (whose views and prunes it replaces as
+# the archive's), ad4_70 (the archive exemption) and ad4_18 (fact_band_outcome).
+ad4_books_prices_edges_history.sql

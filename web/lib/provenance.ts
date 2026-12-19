@@ -1723,12 +1723,16 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "book_snapshots",
     "edges",
     "markets",
-    "signals"
+    "signals",
+    "fact_band_outcome",
+    "cities"
   ],
   "v_mirror_edge_latest": [
     "bands",
     "edges",
-    "markets"
+    "markets",
+    "fact_band_outcome",
+    "cities"
   ],
   "v_model_disagreement": [
     "derived_model_promotion",
@@ -1922,6 +1926,13 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "edges",
     "signals"
   ],
+  "v_prunable_books": [
+    "bands",
+    "book_snapshots",
+    "edges",
+    "markets",
+    "signals"
+  ],
   "v_prunable_city_correlation": [
     "derived_city_correlation"
   ],
@@ -1930,6 +1941,13 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "bands",
     "cities",
     "markets"
+  ],
+  "v_prunable_edges": [
+    "bands",
+    "edges",
+    "fact_band_outcome",
+    "markets",
+    "cities"
   ],
   "v_prunable_forecast_latest": [
     "bands",

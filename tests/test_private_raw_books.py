@@ -126,3 +126,47 @@ def test_returning_to_a_preserved_source_revision_keeps_its_original_encoding(re
     result = capture.incremental(target, [books.DATASET], 'fixture-private-token', today=dt.date(2026,11,19))
     assert result['ok'] and original_path.read_bytes() == original_bytes
     assert list(books.rows(target, result['remote_commit'])) == sorted(original_rows, key=lambda r:r['snapshot_id'])
+
+
+@pytest.mark.parametrize('change', ['vanished', 'shrank', 'stripped'])
+def test_a_retired_day_keeps_the_revision_preserved_before_its_rows_left(repos, monkeypatch, change):
+    """Since 21 Dec the books archive can take a whole UTC day of books (the
+    closing books too). A day at or before its newest logged cut keeps its last
+    preserved revision; the rows that left are in data/archive/books."""
+    monkeypatch.setattr(seed, 'REPO', capture.DESTINATION)
+    target, remote = ready_private(repos)
+    source = Source();monkeypatch.setattr(books, 'rpc', source);monkeypatch.setattr(books, '_LIVE_RPC', source)
+    original = copy.deepcopy(source.data)
+    monkeypatch.setattr(books, 'retired_through', lambda: None)
+    assert capture.incremental(target, [books.DATASET], 'fixture-private-token', today=dt.date(2026,11,19))['ok']
+    files = {str(p):p.read_bytes() for p in (target / 'data/mirror' / books.DATASET).glob('*.gz')}
+    if change == 'vanished':
+        source.data = []
+    elif change == 'shrank':
+        source.data = source.data[:50]
+    else:
+        source.data[5]['bid_levels'] = None
+    monkeypatch.setattr(books, 'retired_through', lambda: '2026-11-17')
+    result = capture.incremental(target, [books.DATASET], 'fixture-private-token', today=dt.date(2026,11,19))
+    assert result['ok'] and result['tables'][books.DATASET]['rows_exported'] == 0
+    assert list(books.rows(target, result['remote_commit'])) == sorted(original, key=lambda r:r['snapshot_id'])
+    assert {str(p):p.read_bytes() for p in (target / 'data/mirror' / books.DATASET).glob('*.gz')} == files
+
+
+@pytest.mark.parametrize('fault', ['grew', 'not_retired'])
+def test_a_retired_day_may_not_grow_and_a_live_day_may_not_vanish(repos, monkeypatch, fault):
+    monkeypatch.setattr(seed, 'REPO', capture.DESTINATION)
+    target, remote = ready_private(repos)
+    source = Source();monkeypatch.setattr(books, 'rpc', source);monkeypatch.setattr(books, '_LIVE_RPC', source)
+    monkeypatch.setattr(books, 'retired_through', lambda: None)
+    assert capture.incremental(target, [books.DATASET], 'fixture-private-token', today=dt.date(2026,11,19))['ok']
+    original = json.loads((target / capture.private.MIRROR).read_text())['tables'][books.DATASET]
+    if fault == 'grew':
+        late = copy.deepcopy(source.data[-1]);late['snapshot_id'] = 1000;source.data.append(late)
+        monkeypatch.setattr(books, 'retired_through', lambda: '2026-11-17')
+    else:
+        source.data = []
+        monkeypatch.setattr(books, 'retired_through', lambda: '2026-11-16')
+    result = capture.incremental(target, [books.DATASET], 'fixture-private-token', today=dt.date(2026,11,19))
+    assert not result['ok'] and not result['tables'][books.DATASET]['ok']
+    assert json.loads((target / capture.private.MIRROR).read_text())['tables'][books.DATASET] == original

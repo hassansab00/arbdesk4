@@ -117,8 +117,10 @@ EXPORT_SOURCE = {
     "trades":       "trades_observed",
     "research":     "research_captures",
     "resolution":   "v_prunable_resolution_evidence",
-    "books":        "v_prunable_book_redundancy",
-    "edges":        "v_prunable_edge_history",
+    # every book or edge no reader needs, the closing books and a banked
+    # band's last pricing too (21 Dec)
+    "books":        "v_prunable_books",
+    "edges":        "v_prunable_edges",
     "decisions":    "decisions",
     # stamps, never deletes: the snapshots whose ladder the archive lacks (P5.13)
     "ladders":      "v_unarchived_ladders",
@@ -203,8 +205,8 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_forecast_latest": "ad4_forecast_history_easy.sql",
         "v_prunable_forecast_skill": "ad4_forecast_history_easy.sql",
         "v_prunable_resolution_verdicts": "ad4_settlement_history.sql",
-        "v_prunable_book_redundancy":     "ad4_79_prune_book_redundancy.sql",
-        "v_prunable_edge_history":        "ad4_80_prune_edge_history.sql",
+        "v_prunable_books":               "ad4_books_prices_edges_history.sql",
+        "v_prunable_edges":               "ad4_books_prices_edges_history.sql",
         "v_unarchived_ladders":           "../supabase/migrations/20261007190000_a_decided_bands_last_ladder_goes_to_the_repo.sql",
         "v_forecast_features_export":     "ad4_93_prune_forecast_features.sql",
         "v_signal_inputs_export":         "ad4_94_prune_signal_inputs.sql",
@@ -243,44 +245,24 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
 
 
 def test_the_book_view_is_executed_as_a_contract_not_grepped_as_a_string():
-    """The invariant the whole design rests on, and where it is now proven.
+    """The invariant the design rests on, and where it is proven.
 
-    book_snapshots could not be pruned by age: scripts/backtest/runner.py asks
-    for the newest book per band at an arbitrary as_of, and v_backtest_window
-    bounds every backtest by min(observed_at) - so an age window silently
-    shortens what can be backtested. What is safe to remove is the intra-day
-    redundancy, and only because each band-day keeps its CLOSING book.
-
-    THIS TEST USED TO READ THE PREDICATE AS TEXT. It asserted the string
-    "rn_in_day" appeared with "> 1" after it, and said so in its own docstring:
-    a structural check, because "the view lives in sql/ and the PGlite harness
-    applies only supabase/migrations".
-
-    That was true of the harness and is no longer. ad4_79 is applied there now
-    and the protection is asserted by running it against real Postgres, on
-    constructed data including the tied timestamps this table actually
-    contains - every band-day still represented, min(observed_at) unmoved, the
-    prune deleting exactly the set the view offered.
-
-    Which is the point: the string check would have passed happily on the
-    version of this view that could not run in production at all, and on the
-    version whose two window functions disagreed with each other about 307
-    tied rows. It tested that the author had typed a word.
-
-    What is left here is the thing this FILE is about - that the dataset reads
-    from the relation the prune deletes from - asserted by calling the export
-    rather than by reading the spec.
+    book_snapshots used to keep every band-day's closing book forever, because
+    the backtest asks for the newest book per band at an arbitrary as_of and
+    v_backtest_window bounds every backtest by min(observed_at). Since 21 Dec
+    the closing book leaves too: book_history.as_of() reads the archive for any
+    band whose database answer is older than the cut, and each market's FIRST
+    book stays, so min(observed_at), has_book and the inventory's cities do not
+    move. tests/database/books-prices-edges-history.cjs runs the view and the
+    prune against real Postgres: which rows are offered, the mirror's exact
+    complement, every guard, and the prune deleting exactly the offered set.
     """
-    assert ao.TABLES["books"]["read_from"] == "v_prunable_book_redundancy"
-
+    assert ao.TABLES["books"]["read_from"] == "v_prunable_books"
     harness = (Path(__file__).resolve().parents[1]
-               / "tests" / "database" / "paper-contracts.cjs").read_text(encoding="utf-8")
-    assert "ad4_79_prune_book_redundancy.sql" in harness, (
-        "the book prune is no longer applied in the database harness, so nothing "
-        "executes it - put the structural check back if this is deliberate"
-    )
-    assert "prune_book_redundancy(" in harness, (
-        "the harness applies ad4_79 but never calls it, which tests that a file parses"
+               / "tests" / "database" / "books-prices-edges-history.cjs").read_text(encoding="utf-8")
+    assert "sql/ad4_books_prices_edges_history.sql" in harness
+    assert "prune_books" in harness and "prune_edges" in harness, (
+        "the harness applies the file but never calls the prunes, which tests that a file parses"
     )
 
 
@@ -288,16 +270,15 @@ def test_the_book_export_and_the_book_prune_touch_the_same_relation(monkeypatch)
     """Both halves of the count contract, watched rather than declared."""
     seen = _record_reads(monkeypatch)
     ao.export_cold(ao.TABLES["books"], _cutoff())
-    assert set(seen) == {"v_prunable_book_redundancy"}, (
+    assert set(seen) == {"v_prunable_books"}, (
         f"the export read {set(seen)}, so the rows uploaded are not the rows "
-        "prune_book_redundancy counts - which is how the resolution archive broke"
+        "prune_books counts - which is how the resolution archive broke"
     )
-
-    sql = (ROOT_SQL / "ad4_79_prune_book_redundancy.sql").read_text(encoding="utf-8")
-    body = sql[sql.index("create or replace function public.prune_book_redundancy"):]
-    assert "v_prunable_book_redundancy" in body, (
-        "the prune no longer reads the view the archive exports"
-    )
+    sql = (ROOT_SQL / "ad4_books_prices_edges_history.sql").read_text(encoding="utf-8")
+    for fn, view in (("prune_books", "v_prunable_books"), ("prune_edges", "v_prunable_edges")):
+        body = sql[sql.index(f"create or replace function public.{fn}"):]
+        body = body[:body.index("$fn$;")]
+        assert body.count(view) >= 2, f"{fn} no longer counts and deletes through {view}"
 
 
 # --- and the button that runs it has to offer every dataset ----------------

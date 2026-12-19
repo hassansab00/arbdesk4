@@ -17,12 +17,14 @@ one is newer.
 
   * The cut is the newest logged books prune (weather_history.prune_boundary:
     ingest_log, job archive_books, `archived_through`). A pruned row is older
-    than its cut and is not the last of its UTC day, and the last row of every
-    band-day stays in the database (each prune logs band_days_before ==
-    band_days_after). So an instant at or after the first UTC midnight past
-    the cut is answered by the database alone: then as_of() IS the rpc call,
-    unchanged, and opens no file (but a decided band's last ladder, below).
-  * Below that, the cut's file must be in this checkout, or the read refuses
+    than the first UTC midnight past its cut. Since 21 Dec the closing book of
+    a band-day leaves too (v_prunable_books keeps a cited book, each market's
+    first book and a live band's newest), so the database's answer can be
+    missing or older than it was. When every band's answer is at or after that
+    midnight, no pruned row can be newer: as_of() IS the rpc call, unchanged,
+    and opens no file (but a decided band's last ladder, below). Otherwise the
+    archive is asked for the bands, at any instant.
+  * Then the cut's file must be in this checkout, or the read refuses
     (StaleCheckout), exactly as for forecasts.
   * Only the files that can hold a row newer than the database's answer are
     opened (by the observed_at dates in their names), once per process.
@@ -32,8 +34,10 @@ one is newer.
   * Values come back as the REST API returns them: the archive stored str()
     of what rest() returned (jsonb as JSON), so numbers json.loads back to
     the same int or float, True/False to booleans, '' to None, and text stays
-    text. An archived row has no snapshot_id or ladder_archived_at (the
-    archive does not export them); nothing in the backtest reads either.
+    text. A row archived before 21 Dec has no snapshot_id or
+    ladder_archived_at (the archive did not export them then); one archived
+    since carries both, so its stripped ladder comes back like the
+    database's.
   * A long run can cross the nightly prune (backtest.yml has two hours at any
     hour). confirm_cut() asks the log again before the runner banks a date,
     and refuses if the cut moved while that date was being read.
@@ -64,7 +68,7 @@ ROOT = wh.ROOT
 DATASET = "books"
 LADDERS = "ladders"
 DECIDED = {"DEAD_LOSER", "DEAD_WINNER"}
-TEXT = {"band_id", "observed_at", "market_state"}
+TEXT = {"band_id", "observed_at", "market_state", "ladder_archived_at"}
 BOOL = {"True": True, "False": False, "true": True, "false": False}
 
 _index = {}                        # path -> {band_id: ([instant], [row])}
@@ -171,12 +175,12 @@ def as_of(band_ids, at, *, rpc_fn, rest_fn, root=None):
     cut = wh.prune_boundary(DATASET, rest_fn=rest_fn)
     _used.setdefault(DATASET, cut)
     start = complete_from(cut)
-    if start is None or at >= start:
+    have = {r["band_id"]: r for r in rows}
+    if start is None or all(b in have and _ts(have[b]["observed_at"]) >= start for b in band_ids):
         stats["bands"] += len(rows)
         return rows                                        # the read it replaces
 
     wh.check_checkout(cut, root)
-    have = {r["band_id"]: r for r in rows}
     # A file can only matter if it reaches past the database's oldest answer,
     # or holds any row at all for a band the database had nothing for.
     floor = None
@@ -196,7 +200,9 @@ def as_of(band_ids, at, *, rpc_fn, rest_fn, root=None):
             if hit and (best_at is None or hit[0] > best_at):
                 best_at, best = hit
         if best is not None:
-            stats["from_archive"] += best is not have.get(band)
+            if best is not have.get(band):
+                stats["from_archive"] += 1
+                best = with_ladder(best, root)
             out.append(best)
     stats["bands"] += len(out)
     return out

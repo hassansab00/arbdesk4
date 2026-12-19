@@ -39,7 +39,7 @@ BY_DAY = sorted(set(MIRRORED) - set(BY_DATE))
 
 
 def test_the_datasets_the_mirror_copies_by_day_are_marked():
-    assert MIRRORED == ["band_day_volume", "checkpoint_rows", "correlation", "forecast_features", "forecast_latest",
+    assert MIRRORED == ["band_day_volume", "books", "checkpoint_rows", "correlation", "forecast_features", "forecast_latest",
                         "forecast_models", "forecast_skill", "forecast_variables",
                         "job_log", "live_capture", "model_payloads", "model_skill", "probabilities",
                         "resolution_attempts", "s10_shadow", "trades", "variant_shadow", "verdicts"]
@@ -86,6 +86,15 @@ def test_the_mirror_copies_that_table_by_the_column_the_prune_bounds(name):
     """If the mirror copied by another column, the bound would protect
     nothing."""
     spec = ao.TABLES[name]
+    if spec.get("mirror_table") == "book_snapshots_full":
+        # THE RAW-BOOK MIRROR (21 Dec): every book, a whole UTC day by
+        # observed_at, before the retirement runs (private_raw_books). The
+        # prune refuses any book observed since the start of yesterday.
+        import private_raw_books as raw
+        assert "observed_at" in raw.FIELDS
+        sql = (ROOT / "sql" / "ad4_books_prices_edges_history.sql").read_text(encoding="utf-8")
+        assert "observed_at >= v_unmirrored" in sql
+        return
     m = mirror.TABLES[spec["table"]]
     assert m["kind"] == "append", f"{spec['table']} is not mirrored a day at a time"
     if spec.get("mirrored_on"):
@@ -208,6 +217,24 @@ def test_the_probe_asks_for_one_row_older_than_the_cutoff(monkeypatch):
     (relation, params), = seen
     assert relation == "live_capture"
     assert ("captured_at", f"lt.{cutoff.isoformat()}") in params and ("limit", "1") in params
+
+
+def test_the_books_mirror_check_reads_the_raw_book_mirror(tmp_path, monkeypatch):
+    """book_snapshots' own mirror entry copies only the kept books, 16 days
+    late; the raw-book mirror copies every book through last midnight. The
+    books dataset waits on that one (21 Dec)."""
+    manifest = tmp_path / ao.MIRROR_MANIFEST
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(json.dumps({"tables": {
+        "book_snapshots": {"through": "2026-12-02"},
+        "book_snapshots_full": {"through": "2026-12-21T00:00:00+00:00"}}}))
+    monkeypatch.setenv("AD4_PRIVATE_ARCHIVE_ROOT", str(tmp_path))
+    spec = ao.TABLES["books"]
+    assert spec["mirror_table"] == "book_snapshots_full"
+    have = ao.mirrored_through(spec.get("mirror_table") or spec["table"])
+    assert have == dt.datetime(2026, 12, 21, tzinfo=UTC)
+    now = dt.datetime(2026, 12, 21, 2, 40, tzinfo=UTC)
+    assert have >= ao.mirror_needs(spec, ao.cutoff_for(spec, 3, now), now)
 
 
 def test_a_closed_tables_date_reads_as_the_midnight_after_it(monkeypatch, tmp_path):
