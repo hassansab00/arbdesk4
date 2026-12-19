@@ -2650,6 +2650,9 @@ count only the attempts the database holds; a manual `pipeline_daily` run with
 Not applied live: the migration waits for its own approval. Sizes freed: not
 measured.
 
+### Three rewrite rounds before 28 Dec (19 Dec 2026)
+Hassan, 18 Dec: all history to the private archive and the database under 425 MiB before 28 Dec. Removal deletes rows only after their verified archive copy, and autovacuum makes that space reusable, but the free plan counts the files, which shrink only when a table is rewritten (`20261215090000`: 2,366.8 MiB on 15 Dec to 1,353.0 MiB on 16 Dec, both storage receipts). `20261219110000_rewrite_rounds_before_28_dec.sql` schedules one-off `VACUUM (FULL, ANALYZE)` jobs for every table of 1 MiB or more in `public` and `arbdesk_private` when it applies, biggest first, in three rounds after nightly removal runs: 20, 24 and 27 Dec from 04:50 UTC. Slots are three minutes apart and never in minutes 30-49. A round already past or within the hour is skipped, so a late apply keeps the rounds left. Each round logs `storage_pressure()` to `ingest_log` as `rewrite_rounds`, and a cleanup at 27 Dec 23:50 UTC unschedules every job, itself included. It deletes no row and changes no value; while a table is rewritten its reads and writes wait for it. Routine maintenance stays autovacuum only. Space freed: not measured until the first round's receipt. Not applied live.
+
 ### Settlement history to the archive (20 Dec 2026)
 
 `sql/ad4_settlement_history.sql` (migration `20261220100000`) moves old rows
