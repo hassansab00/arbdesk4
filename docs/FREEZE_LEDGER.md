@@ -1,0 +1,268 @@
+# FreezeLedger (`freeze-ledger-v1`)
+
+Hassan, 19 Dec: a new daily paper strategy that picks YES or NO on one bucket
+per city at the evening freeze ("regardless of the accuracy of predictions, i
+need yes no trades picks daily, meaning if the accuracy is off, that means
+its a no"). It is separate from All-City NO, ThermEdge and PolyTherm's 12-city
+job, and it changes none of them.
+
+**Paper only.** Nothing in `scripts/freeze_ledger/` places an order, and no
+signing credential exists for it. **It is not running.** The migration is
+not applied, and the runner is not in the tick. It is not running until a
+scheduled paper dry run has a verified save and a verified delivery receipt.
+
+## The flow, per city and trade date D
+
+1. **Freeze** at 18:00 city-local on D−1, the `d1_eve` clock in
+   `scripts/tick.py` (`policy.FREEZE_LOCAL`). A decision or entry is valid
+   only inside the 75 minutes that follow (`policy.WINDOW_MINUTES`). The
+   database enforces the window by its own receipt time. A city whose window
+   closed with no decision gets a `Blocked` row saying it was missed, written
+   when it is noticed. It is never backdated, and the freeze is never moved to
+   suit the Beirut delivery.
+2. **Model.** ArbDesk4's first `d1_eve` call, or PolyTherm fitted weather
+   (`docs/PTW_FITTED_WEATHER.md`):
+   - The choice is made on earlier settled calls for the same city in the same
+     window: `ptw_scores` rows with both models' results that had settled
+     before the freeze.
+   - With fewer than 12 matched calls, ArbDesk4 is kept as the incumbent.
+   - Otherwise the model with more hits wins, then the lower mean log loss,
+     then the incumbent.
+   - If the chosen model has no usable call, the city is `Blocked`. No other
+     model, no market favourite and no later call is used in its place
+     (`selection.py`, `build.py`).
+3. **Lock** the station, the trade date, the one verified market (exactly one,
+   or `Blocked`), and the call's bucket on the ladder checked by
+   `ptw.contract`. Old and new °F labels (including "52°F to 53°F") are parsed
+   there.
+4. **Check** the market and the station:
+   - A market that is decided, closed or not accepting orders is `Blocked`.
+   - A bucket the station has already passed is `Blocked`. The rounded
+     reading is compared in the contract's unit, so Kuala Lumpur's 32°C is
+     refused once WMKK reports 34°C.
+   - At `d1_eve` the target local day has not started, so this check records
+     "not applicable" rather than inventing a reading.
+   - Wellington (`policy.RESEARCH_ONLY`) is always `Blocked`.
+5. **Quote** both sides from direct books:
+   - Both the YES token's book and the NO token's book are captured through
+     `paper_worker.capture_book` (Gamma token identity, the fee schedule, the
+     `tradeable` flag).
+   - Each is priced by `original_side_finance.budget_order`:
+     - the book must be at most 120 s old;
+     - the venue minimum is counted in shares;
+     - the fee is `shares × rate × p × (1−p)`, rounded half up to 5 dp.
+   - Only books valid at the run's one batch instant are ranked together.
+   - Never used as a fill: 1 minus the other side, a midpoint, a later quote,
+     or a vendor's probability. A test fails if any of them appears in the code.
+6. **Score** each side as conservative probability − cost a share with fees −
+   1¢ slippage.
+   - The side with the larger edge is the pick; a tie goes to NO.
+   - An edge of at least 6¢ qualifies.
+   - When neither side can be priced, the city is `Unpriced`, with each side's
+     reason.
+7. **Enter**, on two ledgers, each with its own $30 bankroll. The bankroll
+   counts open entries at cost.
+   - **Qualified ledger.** Slot 1 goes to the first batch of the day with a
+     qualifier. Slot 2 comes only from a later batch: $2.50, after a $2.50
+     slot 1. It must be independent of slot 1:
+     - error correlation at most 0.3 over at least 30 days;
+     - at least 500 km apart;
+     - a different country.
+
+     A slot is $2.50, or up to $5 for a single entry when the venue minimum
+     needs it. A ledger spends at most $5 a day.
+   - **Fallback ledger.** One pick a day, the best edge of the day's first
+     priced batch, even below 6¢. This is the daily YES/NO pick Hassan asked
+     for. It is recorded separately and is never counted as the strategy's
+     result.
+8. **Record** one decision per city and trade date, with its reason:
+   `Qualified`, `Fallback`, `Unpriced` or `Blocked`.
+9. **Settle** only from the venue's confirmed winning token
+   (`v_venue_band_resolution`), never from chart odds. Payout is 1 a share if
+   the entry's token won, else 0. P&L is shares × payout − cost, and the
+   database checks both.
+10. **Report** at 23:00 Asia/Beirut (the picks for the next trade date) and at
+   08:00 (the trade date, with what settled). There is one report of each kind
+   per Beirut date, with a payload hash, and a late run never writes a past
+   day's report.
+
+The database enforces the window, the slot rules, the $5 day, the $30 bankroll
+and the settlement arithmetic as well as the Python
+(`20261224120000_freeze_ledger.sql`). The rows are append-only and
+service-only.
+
+## The conservative probability: `fl-cal-v1`, a candidate, promotion blocked
+
+No approved conservative calibration exists in ArbDesk4. A search on 19 Dec
+found that `p_cons_at_entry` was never filled, `calibration_map` has
+`applies=false`, and `belief.py` gives only a posterior mean. `fl-cal-v1` is
+the proposed replacement (`scripts/freeze_ledger/calibration.py`).
+`PROMOTED = False` and the version are written on every decision.
+
+It does not use the model's own stated probability. It uses the measured hit
+rate of the chosen model's top bucket for the city:
+
+- Only calls settled before the freeze, whose trade date is earlier, count.
+- Only the first call of each city-day counts.
+- The rate is a Beta posterior shrunk toward the pooled hit rate, bounded to
+  [0.05, 0.95], with strength 10.
+- P(YES) is its 10th percentile. P(NO) is 1 minus its 90th percentile.
+
+**v0 to v1.** v0 used 1/ladder size as the prior until the pool held 12
+settled calls. The replay below found that cold start was not conservative,
+so v1 refuses it: with fewer than 12 settled calls in the pool, the city-day
+is `Blocked`. A stronger prior (20, 30 or 50) did not fix the cold start; it
+pushed the overstated bin higher.
+
+### Replay, no look-ahead (`scripts/freeze_ledger_replay.py`, run 19 Dec)
+
+The source is the archive repository's mirrored `fact_checkpoint_outcome`:
+3,433 first `d1_eve` calls on 3,433 city-days, from 25 Sep to 18 Dec. One more
+city-day has a second `d1_eve` row; it is counted once, and the live history
+read does the same (`calibration.first_calls`). The 101 calls of 25-27 Sep are
+cold starts and are blocked, which leaves 3,332 calls (28 Sep - 18 Dec):
+
+| side | n | mean conservative p | observed rate | Brier |
+|---|---|---|---|---|
+| YES (top bucket wins) | 3,332 | 0.2863 | 0.3974 | 0.2557 |
+| NO (top bucket loses) | 3,332 | 0.5151 | 0.6026 | 0.2507 |
+| posterior mean, for comparison | 3,332 | 0.3839 | 0.3974 | 0.2428 |
+
+Reliability, YES side, as conservative p → observed rate (n):
+
+- 0.0-0.1: 0.086 → 0.487 (39)
+- 0.1-0.2: 0.160 → 0.367 (420)
+- 0.2-0.3: 0.253 → 0.394 (1,362)
+- 0.3-0.4: 0.345 → 0.393 (1,326)
+- 0.4-0.5: 0.437 → 0.503 (179)
+- 0.5-0.6: 0.505 → 0.500 (6)
+
+Reliability, NO side:
+
+- 0.2-0.3: 0.284 → 0.500 (6)
+- 0.3-0.4: 0.372 → 0.575 (259)
+- 0.4-0.5: 0.458 → 0.584 (1,237)
+- 0.5-0.6: 0.549 → 0.617 (1,285)
+- 0.6-0.7: 0.633 → 0.628 (538)
+- 0.7-0.8: 0.710 → 0.429 (7)
+
+What this says:
+
+- The YES side is conservative in every bin with more than 6 calls.
+- The NO side is conservative up to 0.6. It is level at 0.6-0.7 (0.633
+  against 0.628, n=538; one standard error is about 0.021). The 0.7-0.8 bin
+  holds only 7 calls.
+- The city's own record barely separates the calls. The observed YES rate is
+  0.37-0.39 from 0.1 to 0.4, so most of what the probability carries is the
+  pooled rate.
+- On calls with at least 12 city calls (2,816), the figures are YES 0.2999 →
+  0.3952 and NO 0.5203 → 0.6048.
+
+That is why promotion stays blocked: it needs live settled FreezeLedger
+results, judged at `d1_eve`, not this replay alone.
+
+**Quote coverage, and why replay P&L is blocked.** Of the 3,433 calls, the
+archive holds:
+
+- a direct YES book inside the call's window, at or after the call, for 112;
+- a direct NO book, for 104;
+- both, for 12;
+- an hourly band snapshot, for 16.
+
+A replay fill needs both direct books, so there is no replay P&L. The
+comparison with All-City NO on the same city-dates is blocked too: the
+archive holds no All-City NO paper record. Neither gap is filled with an
+invented price.
+
+## 19 Dec audit
+
+Run at 19:19 UTC on 19 Dec, from the archive (`--audit 2026-12-19`). The
+per-city rows went to the private archive repository, under
+`docs/freeze_ledger/`, because the calls are private. Of the 47 active cities:
+
+- **37 Unpriced:** each has a usable `d1_eve` call archived, but the archive
+  holds no direct book for either token inside its window. Kuala Lumpur's call
+  (WMKK, decided 18 Dec 10:37 UTC, inside 10:00-11:15) had a conservative
+  P(YES) of 0.263 and P(NO) of 0.604, from 23 hits in 72 earlier calls, and no
+  archived book.
+- **9 Blocked:** no usable call archived.
+- **1 Blocked:** Wellington, research-only.
+- **A run now is late for all 47.** Every 19 Dec window closed on 18 Dec, so
+  a run writes `Blocked` (missed) for each city and enters nothing. This is
+  tested: `test_the_trade_date_audit_prices_nothing_it_cannot_and_a_late_run_enters_nothing`,
+  plus the late-19-Dec runner test.
+
+The live database was not queried; this session could not open a database
+notebook. Production may hold books the archive does not mirror, so the 37
+Unpriced count holds for the archive only.
+
+## Sample card
+
+This card is synthetic: it comes from the runner's end-to-end test fixture
+(`tests/test_freeze_ledger.py`), not from a market.
+
+> **Kuala Lumpur · YES 32°C** · Fallback ledger · WMKK · model ad4-d1_eve (fewer than 12 matched calls: the incumbent)
+> Stake $2.50 · 12.30 shares · cost $2.49936 including the $0.03936 fee · 20.32¢ a share
+> Conservative P(YES) 0.22707 (fl-cal-v1: 9 hits in 28, pooled prior 0.321) · edge 0.22707 − 0.2032 − 0.01 = 1.39¢, below 6¢, so this is the day's fallback pick, not a qualifier
+> If it wins +$9.80064 · if it loses −$2.49936 · conservative expectation 12.30 × 0.22707 − 2.49936 = +$0.29
+> NO side was priced too: a $5 single entry at the venue minimum, 79.33¢ a share, edge −22.33¢
+
+The page at `/freeze-ledger` shows these cards per trade date with their
+potential and settled P&L. Every date in the range is listed, including a
+date with no rows, so a missed day is visible. The page also shows both
+ledgers' balances, the reports, and PolyTherm's accuracy against settlement.
+The route is read-only and needs an owner session, like `/api/polytherm`.
+
+## Run commands
+
+```bash
+PYTHONPATH=scripts python scripts/freeze_ledger_run.py decide --dry-run   # captures books, writes nothing
+PYTHONPATH=scripts python scripts/freeze_ledger_run.py decide
+PYTHONPATH=scripts python scripts/freeze_ledger_run.py settle
+PYTHONPATH=scripts python scripts/freeze_ledger_run.py report
+PYTHONPATH=scripts python scripts/freeze_ledger_replay.py --archive ../arbdesk4-archive-001 --audit 2026-12-19
+PYTHONPATH=scripts python -m pytest tests/test_freeze_ledger.py -q
+npm test --prefix tests/database        # includes freeze-ledger.cjs
+```
+
+## Verified and blocked
+
+**Verified:**
+
+- `tests/test_freeze_ledger.py` (34 tests) covers:
+  - city-local dates and DST, and late wakes;
+  - a late 19 Dec run giving no entry, and Wellington blocked;
+  - Kuala Lumpur's 34°C over 32°C, and °F contradiction;
+  - fee rounding (8.21 shares, fee 0.03448), and expired and simultaneous quotes;
+  - thin books, the $5 single entry, and a closed market;
+  - slots, independence, the bankroll and the fallback;
+  - one decision per city, settlement, and the Beirut reports and their hashes;
+  - duplicate runs, and a dry run writing nothing;
+  - the banned price sources;
+  - calibration without look-ahead, and the cold-start refusal;
+  - the replay and the audit.
+- `tests/database/freeze-ledger.cjs` covers, against the real migration in
+  PGlite:
+  - the freeze and the window, and the receipt time;
+  - the missed row;
+  - slot 2, the $5 daily cap, and two slots at most;
+  - the fallback ledger's single slot;
+  - the bankroll with open entries, reopened by a settlement;
+  - the settlement arithmetic;
+  - one report per kind and date;
+  - append-only rows, and service-only access.
+- `web/tests/freeze-ledger.test.cjs` covers the owner gate in both sign-in
+  modes, the read-only and policy-scoped reads, the window, and the 503 with
+  nothing substituted.
+
+**Not verified or blocked:**
+
+- Applying the migration, and the tick wiring: decide, settle and report in
+  the scheduled tick. Both need Hassan's approval (rule 7 budget, rule 6).
+- A scheduled paper dry run with a verified save and delivery receipt.
+- Model selection on the record: no PolyTherm fitted-weather forecast has been
+  scored yet, so every city keeps the ArbDesk4 incumbent.
+- Replay P&L and the All-City NO comparison, for the gaps above.
+- Promoting `fl-cal-v1`.
+- Delivery of the 23:00 and 08:00 reports outside the database: no channel is
+  wired, and email workflows stay disabled.

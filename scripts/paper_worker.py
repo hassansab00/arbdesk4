@@ -96,8 +96,9 @@ def capture_book(order, *, persist=True):
             payload.update(snapshot_id=receipt['snapshot_id'], received_at=receipt['received_at'],
                 capture_attempt_id=receipt['capture_attempt_id'])
         return payload
-    upsert('paper_book_evidence', [{'snapshot_id': identity, 'token_id': order['token_id'],
-        'observed_at': observed, 'payload': payload}], 'snapshot_id')
+    if persist:  # every existing caller keeps the default; a dry run reads without writing
+        upsert('paper_book_evidence', [{'snapshot_id': identity, 'token_id': order['token_id'],
+            'observed_at': observed, 'payload': payload}], 'snapshot_id')
     return payload
 
 

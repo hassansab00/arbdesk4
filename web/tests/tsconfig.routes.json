@@ -47,6 +47,8 @@
     "../app/api/original-sides/route.ts",
     "../lib/originalSides.ts",
     "../components/OriginalSideResults.tsx",
-    "../components/RegressionAudit.tsx"
+    "../components/RegressionAudit.tsx",
+    "../lib/freezeLedger.ts",
+    "../app/api/freeze-ledger/route.ts"
   ]
 }
