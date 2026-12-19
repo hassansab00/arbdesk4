@@ -19,7 +19,11 @@ METADATA = [reader.RECEIPT, reader.INDEX, 'data/mirror/manifest.json']
 HISTORY = {'forecasts': 'weather_forecasts', 'forecast_models': 'weather_forecast_models',
            'observations': 'weather_observations', 'books': 'book_snapshots',
            'ladders': 'book_snapshots', 'probabilities': 'band_probabilities',
-           'resolution': 'paper_resolution_evidence'}
+           'resolution': 'paper_resolution_evidence', 'forecast_skill': 'derived_forecast_skill'}
+# A dataset the archive may not have written yet: before its first prune the
+# private index has no entry, and its reader reads the database alone
+# (skill_history refuses if a prune is logged and its file is not mounted).
+NOT_YET_ARCHIVED = {'forecast_skill'}
 
 
 def unix(value):
@@ -118,6 +122,8 @@ def history_paths(root, commit, datasets):
     inventory = reader._inventory(str(root.resolve()), commit)
     selected = []
     for name in datasets:
+        if name not in index and name in NOT_YET_ARCHIVED:
+            continue
         dataset = index[name]
         if dataset.get('table') != HISTORY[name] or not isinstance(dataset.get('assets'), list):
             raise ValueError('Private historical dataset differs from its reader contract')

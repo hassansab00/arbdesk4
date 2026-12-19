@@ -1905,6 +1905,10 @@ export const VIEW_TABLES: Record<string, string[]> = {
   "v_provisional_settings": [
     "live_capture"
   ],
+  "v_prunable_band_day_volume": [
+    "derived_band_day_volume",
+    "trades_observed"
+  ],
   "v_prunable_band_probabilities": [
     "band_probabilities",
     "bands",
@@ -1927,6 +1931,16 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "cities",
     "markets"
   ],
+  "v_prunable_forecast_latest": [
+    "bands",
+    "book_snapshots",
+    "markets",
+    "weather_forecasts",
+    "weather_observations"
+  ],
+  "v_prunable_forecast_skill": [
+    "derived_forecast_skill"
+  ],
   "v_prunable_ingest_log": [
     "ingest_log"
   ],
@@ -1935,6 +1949,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
   ],
   "v_prunable_prediction_checkpoints": [
     "prediction_checkpoints"
+  ],
+  "v_prunable_resolution_attempts": [
+    "weather_resolution_attempts"
   ],
   "v_prunable_resolution_evidence": [
     "paper_position_settlements",

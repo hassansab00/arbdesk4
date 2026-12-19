@@ -280,6 +280,111 @@ TABLES = {
         "pk_is_exported_because": "decisions.prediction_id names an S10 call by it, and the "
                                   "mirror's copy of s10_shadow_checkpoints carries it",
     },
+    # FOUR FORECAST-HISTORY TABLES (19 Dec; Hassan, 15 Dec: "Supabase keeps
+    # recent data only, full history in the private archive"; 18 Dec: move
+    # all history out of Supabase before 28 Dec). Their readers, read one by
+    # one, are in sql/ad4_forecast_history_easy.sql and docs/PLAN_PROGRESS.md
+    # (19 Dec); each keep is the widest window a database reader reads, or
+    # more, and each prune refuses under it.
+    #
+    # Band-day traded volume, by trade_date. No page reads it. 16: the trade
+    # backfill can still add to a band-day 14 days old, and refresh_derived
+    # would re-create a pruned one short; prune_band_day_volume also refuses
+    # while trades_observed holds a trade dated before the cutoff. The mirror
+    # copies it by trade_date once a day is 9 days old (mirror_to_repo,
+    # "closed"), so it must have reached the day before the cutoff.
+    "band_day_volume": {
+        "table": "derived_band_day_volume",
+        "read_from": "v_prunable_band_day_volume",
+        "pk": "band_day_key",
+        "pk_joins": ["band_id", "trade_date"],
+        "cutoff_col": "trade_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_band_day_volume",
+        "tag": "band-day-volume-archive",
+        "columns": ["band_id", "city_key", "trade_date", "volume_usd", "n_trades", "computed_at"],
+        "keep_days": 16,
+        "min_keep_days": 16,
+        "mirror_first": True,
+        "mirrored_by_date": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: neither the row count nor the size is read here.
+        "bytes_per_row": None,
+    },
+    # Outcome-collection attempts, by for_date. Append-only; the prune runs
+    # under the archive exemption. 15: the outcome collector reads 14 days of
+    # attempts by default (weather_outcomes.run). A manual pipeline run with a
+    # wider outcome_days sees only the attempts the database still holds.
+    "resolution_attempts": {
+        "table": "weather_resolution_attempts",
+        "read_from": "v_prunable_resolution_attempts",
+        "pk": "attempt_id",
+        "cutoff_col": "for_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_resolution_attempts",
+        "tag": "resolution-attempts-archive",
+        "columns": ["attempt_id", "market_id", "city_key", "for_date", "source_authority", "station_id",
+                    "source_url", "outcome_status", "observed_max_c", "payload_sha256", "parser_version",
+                    "detail", "captured_at"],
+        "keep_days": 15,
+        "min_keep_days": 15,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: neither the row count nor the size is read here.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "a later attempt's detail names the first attempt it repeats "
+                                  "by it, and the mirror's copy carries it",
+        # A manual run with a wider outcome_days can add an attempt for a day
+        # already archived, so the file name carries its content.
+        "content_addressed": True,
+    },
+    # Frozen forecasts standing at each lead, by for_date. 46: the convergence
+    # views read v_forecast_latest from current_date-45. The days it held stay
+    # in derived_forecast_latest_days for backtest_readiness. The mirror copies
+    # it by for_date once a day is 40 days old ("closed").
+    "forecast_latest": {
+        "table": "derived_forecast_latest",
+        "read_from": "v_prunable_forecast_latest",
+        "pk": "forecast_latest_key",
+        "pk_joins": ["city_key", "for_date", "model", "lead_days"],
+        "cutoff_col": "for_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_forecast_latest",
+        "tag": "forecast-latest-archive",
+        "columns": ["city_key", "for_date", "model", "lead_days", "forecast_max_c", "run_at", "frozen_at"],
+        "keep_days": 46,
+        "min_keep_days": 46,
+        "mirror_first": True,
+        "mirrored_by_date": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: neither the row count nor the size is read here.
+        "bytes_per_row": None,
+    },
+    # Superseded forecast skill, by computed_at; the newest row per city, lead
+    # and evidence scope always stays. 14: signal_engine reads 14 days. The
+    # backtest's row standing at an instant comes from the private archive
+    # below the cut (scripts/skill_history.py). A later measurement can make
+    # an older row prunable inside an archived range, so the file name
+    # carries its content.
+    "forecast_skill": {
+        "table": "derived_forecast_skill",
+        "read_from": "v_prunable_forecast_skill",
+        "pk": "forecast_skill_key",
+        "pk_joins": ["city_key", "computed_at", "lead_days"],
+        "cutoff_col": "computed_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_forecast_skill",
+        "tag": "forecast-skill-archive",
+        "columns": ["city_key", "computed_at", "lead_days", "n_days", "mae_c", "bias_c", "p90_abs_err_c",
+                    "mae_bands", "pct_within_one_band", "band_width_c", "evidence_scope"],
+        "keep_days": 14,
+        "min_keep_days": 14,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: neither the row count nor the size is read here.
+        "bytes_per_row": None,
+        "content_addressed": True,
+    },
     "observations": {
         "table": "weather_observations",
         "pk": "obs_id",
@@ -1171,7 +1276,15 @@ def mirrored_through(table):
     except (OSError, ValueError):
         return None
     through = entry.get("through")
-    return dt.datetime.fromisoformat(through) if through else None
+    if not through:
+        return None
+    if len(through) == 10:
+        # A table copied by date once its days close ("closed" in
+        # mirror_to_repo) has every row dated on or before `through`: that is
+        # every row before the next UTC midnight.
+        day = dt.date.fromisoformat(through) + dt.timedelta(days=1)
+        return dt.datetime.combine(day, dt.time(), dt.timezone.utc)
+    return dt.datetime.fromisoformat(through)
 
 
 def mirror_needs(spec, cutoff, now=None):
@@ -1182,6 +1295,10 @@ def mirror_needs(spec, cutoff, now=None):
     (prune_forecast_features refuses anything captured since)."""
     if spec.get("mirrored_on"):
         return utc_midnight(cutoff)
+    if spec.get("mirrored_by_date"):
+        # Copied by the cutoff's own date column: every day before the cutoff
+        # must be in the mirror (mirrored_through reads a closed table's date).
+        return dt.datetime.combine(cutoff, dt.time(), dt.timezone.utc)
     return utc_midnight(now or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(days=1)
 
 
