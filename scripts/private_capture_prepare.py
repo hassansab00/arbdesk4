@@ -20,12 +20,13 @@ HISTORY = {'forecasts': 'weather_forecasts', 'forecast_models': 'weather_forecas
            'observations': 'weather_observations', 'books': 'book_snapshots',
            'ladders': 'book_snapshots', 'probabilities': 'band_probabilities',
            'resolution': 'paper_resolution_evidence', 'forecast_skill': 'derived_forecast_skill',
-           'model_predictions': 'derived_model_forecast', 'hit_forecasts': 'derived_hit_forecasts'}
+           'model_predictions': 'derived_model_forecast', 'hit_forecasts': 'derived_hit_forecasts',
+           'call_record': 'checkpoint_call_record'}
 # A dataset the archive may not have written yet: before its first prune the
 # private index has no entry, and its reader reads the database alone
-# (skill_history and forecast_history refuse if a prune is logged and its
-# file is not mounted).
-NOT_YET_ARCHIVED = {'forecast_skill', 'model_predictions', 'hit_forecasts'}
+# (skill_history, forecast_history and call_record_history refuse if a prune
+# is logged and its file is not mounted).
+NOT_YET_ARCHIVED = {'forecast_skill', 'model_predictions', 'hit_forecasts', 'call_record'}
 
 
 def unix(value):

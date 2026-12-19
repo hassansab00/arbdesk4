@@ -17,7 +17,7 @@ begin
     'ingest_log','variant_shadow_checkpoints','prediction_checkpoints',
     's10_shadow_checkpoints','derived_band_day_volume','weather_resolution_attempts',
     'derived_forecast_latest','derived_forecast_skill','resolution_verdicts',
-    'derived_hit_forecasts'] loop
+    'derived_hit_forecasts','checkpoint_call_record'] loop
     if to_regclass('public.'||t) is not null then
       execute format('alter table public.%I set (autovacuum_enabled=true, autovacuum_vacuum_scale_factor=0.05, autovacuum_vacuum_threshold=1000, autovacuum_analyze_scale_factor=0.05, autovacuum_analyze_threshold=500)',t);
     end if;
@@ -37,7 +37,7 @@ declare
     'ingest_log','variant_shadow_checkpoints','prediction_checkpoints',
     's10_shadow_checkpoints','derived_band_day_volume','weather_resolution_attempts',
     'derived_forecast_latest','derived_forecast_skill','resolution_verdicts',
-    'derived_hit_forecasts'];
+    'derived_hit_forecasts','checkpoint_call_record'];
 begin
   if p_table is null or not(p_table=any(v_allowed)) then
     raise exception 'request_reclaim: % is not a table the archive prunes',p_table using errcode='22023';

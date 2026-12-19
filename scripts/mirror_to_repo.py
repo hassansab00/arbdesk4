@@ -99,6 +99,10 @@ TABLES = {
     # --- what the engine decided --------------------------------------------
     "band_probabilities":            append("computed_at", "prob_id"),
     "prediction_checkpoints":        append("decided_at", "checkpoint_id"),
+    # every call with its ladder and book (13 Dec); banked calls leave it
+    # through the archive from 23 Dec (sql/ad4_call_record_history.sql), and
+    # prune_call_record refuses a call decided since yesterday's UTC midnight
+    "checkpoint_call_record":        append("decided_at", "checkpoint_id"),
     # the newest ladder the tick priced per city-day (plan v2.3 P4.9); a row
     # is rewritten while its day is open, so it is copied once the day closes
     "current_ladders":               closed("target_date", "city_key", "target_date"),
@@ -258,7 +262,8 @@ TABLES = {
 # TABLES nor here fails tests/test_every_table_has_a_home.py.
 NOT_MIRRORED = {
     "derived_forecast_latest_days": "Every (city, day) derived_forecast_latest has held, for backtest_readiness once the archive moves the frozen forecasts out; rebuildable from the mirror's copy of derived_forecast_latest and the archive's forecast_latest files. Never pruned.",
-    "checkpoint_call_record": "A narrowed copy of every prediction_checkpoints call, written only by its insert trigger; prediction_checkpoints is mirrored whole, so every row here is rebuildable from the mirror. Append-only, no pruning.",
+    "checkpoint_call_summary": "Every prediction_checkpoints call without its ladder and book (23 Dec), written only by the copy trigger beside checkpoint_call_record; rebuildable from the mirror's copies of prediction_checkpoints and checkpoint_call_record, which carry every column it holds. Append-only, never pruned.",
+    "checkpoint_call_market_top": "The favourite's quote of each checkpoint_call_record row the archive removed (23 Dec), written by its prune for v_checkpoint_calls; rebuildable from the archive's call_record files and v_checkpoint_outcome. Append-only, never pruned.",
     "arbdesk_private.private_evaluation_preservation": "Private control receipts derived from verified committed evaluation snapshots; retained without pruning and never in public mirrors. Rebuild by registering a fully restored private bundle; not a retirement authorization.",
     "arbdesk_private.private_original_side_sealed_parts": "Private registry of sealed original-side archive parts (hash, week, per-table row counts and digests), verified against live rows at registration. Append-only, service-only, no pruning; never in public mirrors and not a retirement authorization.",
     "arbdesk_private.private_original_side_sealed_calls": "Private membership of each original-side call in exactly one sealed part. Append-only, service-only, no pruning; never in public mirrors and not a retirement authorization.",

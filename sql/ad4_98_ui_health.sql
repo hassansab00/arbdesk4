@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 334 of them - and for each MISSING one names the
+-- and function the app reads - 337 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -30,7 +30,9 @@ with expected(rel, owner, used_by) as (values
     ('book_capture_attempts', 'supabase/migrations/20260913090000_phase1d_probability_and_book_diagnostics.sql', ''),
     ('book_ladder_cache', 'ad4_13_reconcile.sql', ''),
     ('book_snapshots', 'ad4_00_preflight.sql', ''),
+    ('checkpoint_call_market_top', 'ad4_call_record_history.sql', ''),
     ('checkpoint_call_record', 'ad4_checkpoint_call_record.sql', ''),
+    ('checkpoint_call_summary', 'ad4_call_record_history.sql', ''),
     ('cities', 'ad4_00_preflight.sql', '(CityCards), (Header), (ModelAnalytics), (RightRail), (ScopeControl), /, /campaigns, /live, /predictive'),
     ('city_metadata_evidence', 'supabase/migrations/20260913092000_phase1d_city_metadata_evidence.sql', ''),
     ('city_status_rules', 'supabase/migrations/20261006180000_each_city_has_a_daily_status.sql', ''),
@@ -164,10 +166,10 @@ with expected(rel, owner, used_by) as (values
     ('v_campaign_targets', 'ad4_41_campaigns.sql', ''),
     ('v_canonical_bands', 'supabase/migrations/20260912230000_phase1_canonical_contracts.sql', ''),
     ('v_canonical_markets', 'supabase/migrations/20260912230000_phase1_canonical_contracts.sql', ''),
-    ('v_checkpoint_calls', 'ad4_checkpoint_call_record.sql', ''),
+    ('v_checkpoint_calls', 'ad4_call_record_history.sql', ''),
     ('v_checkpoint_outcome', 'supabase/migrations/20260930003000_the_market_scores_banked_before_the_fix.sql', ''),
     ('v_checkpoint_scoreboard', 'supabase/migrations/20260926090000_hit_and_miss_scores_frozen_calls.sql', '/predictive'),
-    ('v_city_calibration_forward', 'ad4_checkpoint_call_record.sql', '(CityLearning)'),
+    ('v_city_calibration_forward', 'ad4_call_record_history.sql', '(CityLearning)'),
     ('v_city_climate', 'ad4_17_city_stats.sql', ''),
     ('v_city_climb_profile', 'ad4_26_temp_trend.sql', '(ModelAnalytics)'),
     ('v_city_climb_profile_live', 'ad4_26_temp_trend.sql', ''),
@@ -288,6 +290,7 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_band_probabilities', 'ad4_96_prune_band_probabilities.sql', ''),
     ('v_prunable_book_redundancy', 'ad4_79_prune_book_redundancy.sql', ''),
     ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
+    ('v_prunable_call_record', 'ad4_call_record_history.sql', ''),
     ('v_prunable_city_correlation', 'ad4_prune_city_correlation.sql', ''),
     ('v_prunable_edge_history', 'ad4_80_prune_edge_history.sql', ''),
     ('v_prunable_edges', 'ad4_books_prices_edges_history.sql', ''),
@@ -386,7 +389,9 @@ begin
     ('book_capture_attempts', 'supabase/migrations/20260913090000_phase1d_probability_and_book_diagnostics.sql', ''),
     ('book_ladder_cache', 'ad4_13_reconcile.sql', ''),
     ('book_snapshots', 'ad4_00_preflight.sql', ''),
+    ('checkpoint_call_market_top', 'ad4_call_record_history.sql', ''),
     ('checkpoint_call_record', 'ad4_checkpoint_call_record.sql', ''),
+    ('checkpoint_call_summary', 'ad4_call_record_history.sql', ''),
     ('cities', 'ad4_00_preflight.sql', '(CityCards), (Header), (ModelAnalytics), (RightRail), (ScopeControl), /, /campaigns, /live, /predictive'),
     ('city_metadata_evidence', 'supabase/migrations/20260913092000_phase1d_city_metadata_evidence.sql', ''),
     ('city_status_rules', 'supabase/migrations/20261006180000_each_city_has_a_daily_status.sql', ''),
@@ -520,10 +525,10 @@ begin
     ('v_campaign_targets', 'ad4_41_campaigns.sql', ''),
     ('v_canonical_bands', 'supabase/migrations/20260912230000_phase1_canonical_contracts.sql', ''),
     ('v_canonical_markets', 'supabase/migrations/20260912230000_phase1_canonical_contracts.sql', ''),
-    ('v_checkpoint_calls', 'ad4_checkpoint_call_record.sql', ''),
+    ('v_checkpoint_calls', 'ad4_call_record_history.sql', ''),
     ('v_checkpoint_outcome', 'supabase/migrations/20260930003000_the_market_scores_banked_before_the_fix.sql', ''),
     ('v_checkpoint_scoreboard', 'supabase/migrations/20260926090000_hit_and_miss_scores_frozen_calls.sql', '/predictive'),
-    ('v_city_calibration_forward', 'ad4_checkpoint_call_record.sql', '(CityLearning)'),
+    ('v_city_calibration_forward', 'ad4_call_record_history.sql', '(CityLearning)'),
     ('v_city_climate', 'ad4_17_city_stats.sql', ''),
     ('v_city_climb_profile', 'ad4_26_temp_trend.sql', '(ModelAnalytics)'),
     ('v_city_climb_profile_live', 'ad4_26_temp_trend.sql', ''),
@@ -644,6 +649,7 @@ begin
     ('v_prunable_band_probabilities', 'ad4_96_prune_band_probabilities.sql', ''),
     ('v_prunable_book_redundancy', 'ad4_79_prune_book_redundancy.sql', ''),
     ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
+    ('v_prunable_call_record', 'ad4_call_record_history.sql', ''),
     ('v_prunable_city_correlation', 'ad4_prune_city_correlation.sql', ''),
     ('v_prunable_edge_history', 'ad4_80_prune_edge_history.sql', ''),
     ('v_prunable_edges', 'ad4_books_prices_edges_history.sql', ''),
