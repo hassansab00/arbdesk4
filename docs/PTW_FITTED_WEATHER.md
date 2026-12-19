@@ -154,6 +154,18 @@ PYTHONPATH=scripts python scripts/ptw_run.py backfill --first 2026-11-17 --last 
 
   The first version checked its budget only between whole days. On the 22:36Z
   tick of 19 Dec it ran past the step's 70 s backstop and saved nothing.
+
+  The 23:36Z tick (run 50554564401) stopped cleanly at its budget, but saved
+  nothing either:
+  - It made 3 requests for one 10-station chunk of the 17 Dec run. Each took
+    the full 15 s (45.52 s in all).
+  - The run reported `refusals: {}`, because a failed request for more than
+    one station was dropped. It is now a recorded refusal for each station in
+    it, for forward fetches too.
+  - The tick now asks for one station per request (`--chunk 1`), to measure
+    whether a smaller request is answered in time. If it is not, the past
+    runs are not practically served, and the catch-up should be switched off
+    on that evidence.
 - `score` runs `ptw_score()`. `accuracy` prints the three views. Neither needs
   the engine.
 - Without `--dry-run` each command writes and logs to `ingest_log` as

@@ -3038,3 +3038,13 @@ the app only.
     day's cost.
   - A test pins the backstop at no less than the budget plus one request plus
     15 s.
+- **The 23:36Z tick on the fix succeeded** (run 50554564401).
+  - The catch-up stopped at its budget. Its three 10-station requests for a
+    past run each took the full 15 s, so nothing was saved.
+  - FreezeLedger made its first Qualified entry: NYC, 20 Dec, NO 44-45°F,
+    edge 0.2152, $2.50 in slot 1.
+- **Part 6:**
+  - A failed multi-station request is now a recorded refusal for each station
+    (it was dropped).
+  - The catch-up asks one station per request, to measure whether past runs
+    are answered at all.

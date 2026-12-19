@@ -226,14 +226,17 @@ jobs:
         run: |
           args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
           # First the bounded catch-up (19 Dec): at most 2 of the newest days
-          # of tomorrow's training window that still lack inputs, 10 stations
-          # a saved chunk, no request after 35 s, each request 15 s at most.
+          # of tomorrow's training window that still lack inputs, one station
+          # a request and a saved chunk, no request after 35 s, each request
+          # 15 s at most. (23:36Z, 19 Dec: three 10-station requests for a past
+          # run each took the full 15 s; one station a request measures whether
+          # a smaller request is answered.)
           # (22:36Z, 19 Dec: a whole day per call, budget checked only between
           # days, ran past the 70 s backstop and saved nothing.) A failed
           # catch-up still lets the fit run, then fails the step so it is
           # reported.
           rc=0
-          timeout 70 .venv/bin/python scripts/ptw_run.py catchup --days 2 --budget 35 "${args[@]}" || rc=$?
+          timeout 70 .venv/bin/python scripts/ptw_run.py catchup --days 2 --budget 35 --chunk 1 "${args[@]}" || rc=$?
           timeout 100 .venv/bin/python scripts/ptw_run.py fit "${args[@]}"
           exit $rc
       - name: PolyTherm fitted weather, d1_eve forecasts

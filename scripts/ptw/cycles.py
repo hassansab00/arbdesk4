@@ -68,7 +68,10 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None
             except Exception as error:  # a network failure is a refused cycle, recorded
                 result = {'error': True, 'reason': type(error).__name__}
             received_at = clock()
-            packets = [result] if isinstance(result, dict) and len(roster) == 1 else result
+            if isinstance(result, dict) and result.get('error'):
+                packets = [result] * len(roster)   # one failed request refuses every station in it, recorded
+            else:
+                packets = [result] if isinstance(result, dict) and len(roster) == 1 else result
             if not isinstance(packets, list) or len(packets) != len(roster):
                 packets = [None] * len(roster)
             for station, packet in zip(roster, packets):
