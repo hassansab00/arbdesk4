@@ -6,7 +6,7 @@ selected anywhere in this file; tests/test_ptw.py checks that.
 """
 import datetime as dt
 
-from common import insert, rest, rest_all
+from common import insert, rest, rest_all, rpc
 
 FORECAST_COLUMNS = ('city_key', 'target_date', 'checkpoint', 'policy_version', 'model_version', 'model', 'station',
                     'market_id', 'local_freeze_time', 'scheduled_at', 'cutoff_at', 'fit_id', 'input_id', 'probs',
@@ -86,6 +86,15 @@ class Store:
         body = dict(record, row_count=record['rows'], date_count=record['dates'])
         insert('ptw_fits', [{k: body.get(k) for k in FIT_COLUMNS}])
         return self.fit_for(record['policy_version'], record['fit_for_target'])
+
+    def score(self):
+        """Score every made forecast whose market the venue confirmed (ptw_score())."""
+        return rpc('ptw_score')
+
+    def accuracy(self):
+        return {'accuracy': rest('v_ptw_accuracy', {'select': '*', 'order': 'win,split'}),
+                'coverage': rest('v_ptw_coverage', {'select': '*', 'order': 'win'}),
+                'reliability': rest('v_ptw_reliability', {'select': '*', 'order': 'model,decile'})}
 
     def save_forecast(self, row):
         body = {k: row.get(k) for k in FORECAST_COLUMNS}

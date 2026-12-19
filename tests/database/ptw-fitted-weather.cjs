@@ -51,10 +51,11 @@ const zoneAt=(localHour)=>{let o=localHour-new Date().getUTCHours();if(o>14)o-=2
  const insert=(o={})=>{const r={city:'ontime',day,local:`${day}`,sched:null,cutoff:'now',fit,input,model:'fitted-weather',
   probs:{b1:.25,b2:.75},pick:'b2',why:null,policy:'ad4-ptw-d1eve-v1',...o};
   return q(`insert into ptw_forecasts(city_key,target_date,policy_version,model_version,model,local_freeze_time,scheduled_at,cutoff_at,
-   fit_id,input_id,probs,pick_band_id,engine_manifest_sha256,block_reason)
+   fit_id,input_id,probs,pick_band_id,pick_prob,ladder,engine_manifest_sha256,block_reason)
    select $1,$2::date,$12,'m',$7,coalesce($3::timestamp,$2::date-1+time '18:00'),
     coalesce($4::timestamptz,($2::date-1+time '18:00') at time zone c.timezone),
-    case when $5='now' then clock_timestamp() else $5::timestamptz end,$6,$8,$9,$10,'h',$11
+    case when $5='now' then clock_timestamp() else $5::timestamptz end,$6,$8,$9,$10,
+    case when $10::text is null then null else 0.75 end,case when $9::jsonb is null then null else '[{"band_id":"b1"},{"band_id":"b2"}]'::jsonb end,'h',$11
    from cities c where c.city_key=$1 returning *`,
    [r.city,r.day,r.local==day?null:r.local,r.sched,r.cutoff,r.fit,r.model,r.input,r.probs&&JSON.stringify(r.probs),r.pick,r.why,r.policy]);};
 

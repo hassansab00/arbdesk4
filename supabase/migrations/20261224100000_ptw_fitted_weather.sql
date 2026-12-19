@@ -101,7 +101,8 @@ create table if not exists public.ptw_forecasts (
   constraint ptw_forecasts_missing_says_why check (model <> 'missing' or block_reason is not null),
   constraint ptw_forecasts_made_has_ladder check (
     model = 'missing' or (jsonb_typeof(probs) = 'object' and abs(public.ad4_probs_sum(probs) - 1) <= 1e-6
-                          and probs ? pick_band_id and fit_id is not null and input_id is not null))
+                          and probs ? pick_band_id and pick_prob is not null and jsonb_typeof(ladder) = 'array'
+                          and fit_id is not null and input_id is not null))
 );
 
 create index if not exists ptw_forecasts_day on public.ptw_forecasts (target_date, city_key);

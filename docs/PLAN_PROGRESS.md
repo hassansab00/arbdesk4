@@ -2908,10 +2908,20 @@ list: `docs/PTW_FITTED_WEATHER.md`.
   (`20261224100000_ptw_fitted_weather.sql`). The forecast row is refused
   outside the city's 75-minute window.
 - **Tests:**
-  - `tests/test_ptw.py`: 47 pass and 1 skips without the engine; 48 pass with
+  - `tests/test_ptw.py`: 49 pass and 1 skips without the engine; 50 pass with
     the real engine mounted.
-  - `tests/database/ptw-fitted-weather.cjs`: passes.
-  - Full Python suite under 3.11: 6,455 passed, 21 skipped, after merging main.
+  - `tests/database/ptw-fitted-weather.cjs` and `ptw-accuracy.cjs`: pass.
+  - Full Python suite under 3.11: 6,457 passed, 21 skipped.
+- **Accuracy against settlement** (`20261224110000_ptw_accuracy.sql`):
+  - `ptw_score()` scores each made forecast once its venue winner is
+    confirmed, exactly as `fact_checkpoint_outcome` scores ArbDesk4's calls.
+  - Each score sits beside ArbDesk4's `d1_eve` call and the market favourite
+    for the same city-day.
+  - `v_ptw_accuracy` reports hit rate with its Wilson interval, within one
+    bucket, bucket distance, log loss and Brier, over 7 days, 30 days and
+    all time, split by city, unit and model.
+  - `v_ptw_reliability` and `v_ptw_coverage` complete the record. There are
+    no numbers until forecasts run.
 - **Not done:**
   - Fitted μ/σ parity needs PolyTherm's raw training files.
   - Historical cycle availability for a backfill is unverified.
@@ -2919,6 +2929,5 @@ list: `docs/PTW_FITTED_WEATHER.md`.
   - The runner is not in the tick.
   - The PTW tables are not mirrored yet; each table's `NOT_MIRRORED` entry
     says why.
-  - The accuracy record is the next PR.
 
   The model is not running until a scheduled run has a verified save.

@@ -3,11 +3,16 @@
     python scripts/ptw_run.py fit      [--target YYYY-MM-DD] [--dry-run]
     python scripts/ptw_run.py infer    [--at ISO-UTC] [--dry-run]
     python scripts/ptw_run.py backfill --first YYYY-MM-DD --last YYYY-MM-DD [--dry-run]
+    python scripts/ptw_run.py score
+    python scripts/ptw_run.py accuracy
 
 `fit` trains once for a target date from verified settlements available
 before now. `infer` writes the d1_eve forecast of every city whose 18:00-local
 freeze fell in the last 75 minutes, from cycles fetched now. `backfill` fetches
 past days' D-1 cycles for training only; those rows can never be forecasts.
+`score` scores made forecasts against confirmed venue winners (ptw_score());
+`accuracy` prints v_ptw_accuracy, v_ptw_coverage and v_ptw_reliability. Those
+two need no engine.
 The engine is the reviewed private module (scripts/ptw/engine.py); without it
 every command refuses and says so.
 """
@@ -115,7 +120,7 @@ def cmd_backfill(eng, store, args, manifest, get=None):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('command', choices=('fit', 'infer', 'backfill'))
+    p.add_argument('command', choices=('fit', 'infer', 'backfill', 'score', 'accuracy'))
     p.add_argument('--target')
     p.add_argument('--at')
     p.add_argument('--first')
@@ -124,6 +129,14 @@ def main(argv=None):
     args = p.parse_args(argv)
     from common import log_run
     from ptw.store import Store
+    if args.command == 'score':
+        n = Store().score()
+        print(json.dumps({'scored': n}))
+        log_run('ptw_score', 'ok', n or 0, {'scored': n})
+        return 0
+    if args.command == 'accuracy':
+        print(json.dumps(Store().accuracy(), default=str, indent=1))
+        return 0
     try:
         eng = engine_mod.load()
     except engine_mod.EngineUnavailable as error:

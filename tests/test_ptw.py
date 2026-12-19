@@ -522,3 +522,37 @@ def test_a_backfill_is_for_settled_past_days_only():
                               dry_run=True)
     with pytest.raises(SystemExit, match='past days'):
         ptw_run.cmd_backfill(fake, MemoryStore(), args, 'f' * 64, get=lambda url: {})
+
+
+def test_score_and_accuracy_run_without_the_engine(monkeypatch, capsys):
+    import common
+    import ptw_run
+    from ptw import store as store_mod
+    logged = []
+
+    class Fake:
+        def score(self):
+            return 2
+
+        def accuracy(self):
+            return {'accuracy': [{'win': 'all', 'split': 'all', 'n': 2}], 'coverage': [], 'reliability': []}
+
+    monkeypatch.delenv(engine_mod.ROOT_VARIABLE, raising=False)
+    monkeypatch.setattr(store_mod, 'Store', Fake)
+    monkeypatch.setattr(common, 'log_run', lambda *a: logged.append(a))
+    assert ptw_run.main(['score']) == 0 and json.loads(capsys.readouterr().out) == {'scored': 2}
+    assert logged == [('ptw_score', 'ok', 2, {'scored': 2})]
+    assert ptw_run.main(['accuracy']) == 0
+    assert json.loads(capsys.readouterr().out)['accuracy'][0]['n'] == 2
+
+
+def test_the_accuracy_is_scored_the_way_arbdesk4_scores_its_calls():
+    acc = (ROOT / 'supabase' / 'migrations' / '20261224110000_ptw_accuracy.sql').read_text()
+    ad4 = (ROOT / 'supabase' / 'migrations' / '20260926090000_hit_and_miss_scores_frozen_calls.sql').read_text()
+    for rule in ("-ln(greatest(p.p_win, 1e-6))", "case when p.has_winner then 0 else 1 end",
+                 "1 - 1.0 / p.n_bands else 1 + 1.0 / p.n_bands"):
+        assert rule in acc
+    for rule in ("-ln(greatest(p.p_win, 1e-6))", "case when p.ladder_has_winner then 0 else 1 end",
+                 "1 - 1.0 / p.n_bands else 1 + 1.0 / p.n_bands"):
+        assert rule in ad4
+    assert "o.checkpoint = 'd1_eve'" in acc

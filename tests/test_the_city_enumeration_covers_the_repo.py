@@ -170,6 +170,8 @@ SQL_RECORD = {
 }
 
 MIGRATION_RECORD = {
+    "supabase/migrations/20261224110000_ptw_accuracy.sql":
+        "Coverage counts city-days of active cities from the first PolyTherm fitted-weather forecast on; scoring reads no city list.",
     "supabase/migrations/20261224100000_ptw_fitted_weather.sql":
         "Clock lookup for one PolyTherm fitted-weather forecast's own city (its d1_eve window), not city enumeration; the roster is chosen by the runner.",
     "supabase/migrations/20261201082020_temperature_score_reuse_canonical_bands.sql":

@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 340 of them - and for each MISSING one names the
+-- and function the app reads - 344 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -127,6 +127,7 @@ with expected(rel, owner, used_by) as (values
     ('ptw_fits', 'supabase/migrations/20261224100000_ptw_fitted_weather.sql', ''),
     ('ptw_forecasts', 'supabase/migrations/20261224100000_ptw_fitted_weather.sql', ''),
     ('ptw_inputs', 'supabase/migrations/20261224100000_ptw_fitted_weather.sql', ''),
+    ('ptw_scores', 'supabase/migrations/20261224110000_ptw_accuracy.sql', ''),
     ('public', 'ad4_00_preflight.sql', ''),
     ('research_captures', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
     ('resolution_verdict_tallies', 'ad4_settlement_history.sql', ''),
@@ -310,6 +311,9 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_s10_shadow', 'ad4_s10_shadow_archive.sql', ''),
     ('v_prunable_scheduler_runs', 'ad4_scheduler_run_archive.sql', ''),
     ('v_prunable_variant_shadow', 'ad4_checkpoint_tables_keep_a_week.sql', ''),
+    ('v_ptw_accuracy', 'supabase/migrations/20261224110000_ptw_accuracy.sql', ''),
+    ('v_ptw_coverage', 'supabase/migrations/20261224110000_ptw_accuracy.sql', ''),
+    ('v_ptw_reliability', 'supabase/migrations/20261224110000_ptw_accuracy.sql', ''),
     ('v_risk_budget_health', 'ad4_84_risk_budget.sql', ''),
     ('v_run_arrivals', 'supabase/migrations/20260930001000_a_dispatched_run_that_never_logged.sql', ''),
     ('v_run_scope', 'ad4_32_run_scope.sql', '(ScopeControl)'),
@@ -489,6 +493,7 @@ begin
     ('ptw_fits', 'supabase/migrations/20261224100000_ptw_fitted_weather.sql', ''),
     ('ptw_forecasts', 'supabase/migrations/20261224100000_ptw_fitted_weather.sql', ''),
     ('ptw_inputs', 'supabase/migrations/20261224100000_ptw_fitted_weather.sql', ''),
+    ('ptw_scores', 'supabase/migrations/20261224110000_ptw_accuracy.sql', ''),
     ('public', 'ad4_00_preflight.sql', ''),
     ('research_captures', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
     ('resolution_verdict_tallies', 'ad4_settlement_history.sql', ''),
@@ -672,6 +677,9 @@ begin
     ('v_prunable_s10_shadow', 'ad4_s10_shadow_archive.sql', ''),
     ('v_prunable_scheduler_runs', 'ad4_scheduler_run_archive.sql', ''),
     ('v_prunable_variant_shadow', 'ad4_checkpoint_tables_keep_a_week.sql', ''),
+    ('v_ptw_accuracy', 'supabase/migrations/20261224110000_ptw_accuracy.sql', ''),
+    ('v_ptw_coverage', 'supabase/migrations/20261224110000_ptw_accuracy.sql', ''),
+    ('v_ptw_reliability', 'supabase/migrations/20261224110000_ptw_accuracy.sql', ''),
     ('v_risk_budget_health', 'ad4_84_risk_budget.sql', ''),
     ('v_run_arrivals', 'supabase/migrations/20260930001000_a_dispatched_run_that_never_logged.sql', ''),
     ('v_run_scope', 'ad4_32_run_scope.sql', '(ScopeControl)'),

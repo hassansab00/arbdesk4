@@ -2,8 +2,8 @@
 
 Hassan, 19 Dec: rebuild PolyTherm's fitted weather model inside ArbDesk4 with
 its runners and automation, and record its predictions against settlement.
-This is part 1 of that work: the model, its runner and its record. The
-FreezeLedger daily YES/NO picks that use it come in a later PR.
+This covers the model, its runner, its record and its accuracy against
+settlement. The FreezeLedger daily YES/NO picks that use it come later.
 
 ## What it is
 
@@ -83,6 +83,44 @@ It never reads a price, a quote or a market favourite.
 - **Wake timing:** a late wake does not write the evening row. Nothing moves
   the freeze, and nothing is backdated.
 
+## Accuracy, defined
+
+A forecast is scored once the venue confirms its market: `ptw_score()` writes
+one immutable row to `ptw_scores` per made forecast
+(`supabase/migrations/20261224110000_ptw_accuracy.sql`). Only a confirmed
+winner in `v_venue_market_resolution` counts. A disputed or unconfirmed market
+is not scored, and a blocked forecast is never scored. It is counted under
+coverage instead.
+
+It is scored exactly as `fact_checkpoint_outcome` scores ArbDesk4's own calls,
+so the numbers are comparable:
+
+| Measure | Definition |
+|---|---|
+| Hit | The fitted pick is the winning bucket. The headline is the hit rate with its 95% Wilson interval. |
+| Within one bucket | The winner is the pick or a bucket next to it. Counted only when the winner is on the frozen ladder. |
+| Bucket distance | How many buckets lie between the pick and the winner. |
+| Probability on the winner | The probability the ladder put on the bucket that won. |
+| Log loss | −ln of the probability on the winner, floored at 1e-6. |
+| Brier | Σ(p − outcome)² over the ladder, plus 1 when the winner is off the ladder. |
+| Uniform baseline | Brier and log loss of an equal guess over the same ladder. |
+| Raw 0.8 | PolyTherm's raw 0.8 pick, scored as its own hit. |
+| ArbDesk4 `d1_eve` and the market favourite | Copied from the first `d1_eve` row in `fact_checkpoint_outcome` for the same city-day. A forecast waits up to three days after settlement for that row, then is scored without it. Both are compared only on the days they share with the PTW forecast. |
+
+`v_ptw_accuracy` reports these over three windows (7 days, 30 days, all time).
+Each window is split four ways: all, by city, by unit and by model.
+
+`v_ptw_reliability` puts every bucket of every scored ladder into a
+forecast-probability decile and compares the mean forecast with how often
+those buckets won.
+
+`v_ptw_coverage` counts, per window:
+- the city-days of active cities that had a market;
+- how many forecasts were made, blocked (with reasons) or never written;
+- how many were scored, and how many are waiting for settlement.
+
+All three views are service-only.
+
 ## Run commands
 
 ```bash
@@ -103,6 +141,8 @@ PYTHONPATH=scripts python scripts/ptw_run.py backfill --first 2026-11-17 --last 
 - `infer` freezes every city whose 18:00-local freeze fell in the last 75
   minutes.
 - `backfill` fetches past days' cycles for training only.
+- `score` runs `ptw_score()`. `accuracy` prints the three views. Neither needs
+  the engine.
 - Without `--dry-run` each command writes and logs to `ingest_log` as
   `ptw_<command>`.
 
@@ -114,6 +154,10 @@ PYTHONPATH=scripts python -m pytest tests/test_ptw.py -q
 
 ```bash
 node tests/database/ptw-fitted-weather.cjs
+```
+
+```bash
+node tests/database/ptw-accuracy.cjs
 ```
 
 In CI, `tests/test_ptw.py` runs the runner against a public stand-in engine
@@ -129,12 +173,14 @@ In CI, `tests/test_ptw.py` runs the runner against a public stand-in engine
   - Every published ladder equals the Gaussian interval mass of its μ and σ
     (largest residual 3.3e-16).
   - The modal bucket equals the published pick.
-- **Public tests:** `tests/test_ptw.py` has 47 passing and 1 skipped without
-  the engine, and 48 passing with it mounted.
-- **Database contracts:** `tests/database/ptw-fitted-weather.cjs` passes. So
-  does the whole database suite with every migration applied.
-- **Full Python suite:** under Python 3.11 (CI's version), 6,455 passed and 21
-  were skipped, after merging main.
+- **Public tests:** `tests/test_ptw.py` has 49 passing and 1 skipped without
+  the engine, and 50 passing with it mounted.
+- **Database contracts:** `tests/database/ptw-fitted-weather.cjs` and
+  `ptw-accuracy.cjs` pass. The accuracy test checks the Brier, log loss,
+  Wilson interval, within-one, reliability and coverage numbers against hand
+  computation. The whole database suite passes with every migration applied.
+- **Full Python suite:** under Python 3.11 (CI's version), 6,457 passed and 21
+  were skipped.
 
 ## Not verified or blocked
 
@@ -153,7 +199,5 @@ In CI, `tests/test_ptw.py` runs the runner against a public stand-in engine
   PR, with the private engine mount, the 04:36Z fit, measured minutes and a
   mirror entry. Until a scheduled run has a verified save and receipt, this
   model is not running.
-- **Accuracy record.** Predictions against settlement are not measured yet.
-  That is the next PR: exact hit with its Wilson interval, within one bucket,
-  mean bucket distance, log loss, Brier, reliability and coverage, per city
-  and unit, over 7 days, 30 days and all time.
+- **Accuracy numbers.** The definition and the scorer are built and tested.
+  There are no numbers yet, because no forecast has been made in production.
