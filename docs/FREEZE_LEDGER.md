@@ -7,12 +7,14 @@ its a no"). It is separate from All-City NO, ThermEdge and PolyTherm's 12-city
 job, and it changes none of them.
 
 **Paper only.** Nothing in `scripts/freeze_ledger/` places an order, and no
-signing credential exists for it. **Wired, not yet verified running.** Hassan
-approved the migrations and the tick wiring on 19 Dec. The three migrations
-(`ptw_fitted_weather`, `ptw_accuracy`, `freeze_ledger`) were applied to
-production that day, and the tick runs the runners every hour (below). It is
-not called running until a scheduled tick has a verified save and an in-app
-report receipt (`freeze_ledger_reports`, read at `/freeze-ledger`).
+signing credential exists for it. **Running in the hourly tick since 19 Dec.**
+Hassan approved the migrations and the tick wiring on 19 Dec. The three
+migrations (`ptw_fitted_weather`, `ptw_accuracy`, `freeze_ledger`) were
+applied to production that day. The first scheduled tick on the merged code
+(21:36Z) saved its decisions, a paper entry and both in-app reports
+(`freeze_ledger_reports`, read at `/freeze-ledger`), as its log shows (below).
+The PolyTherm fit has no training history yet, so every city uses ArbDesk4's
+call for now.
 
 ## In the hourly tick
 
@@ -46,6 +48,38 @@ arrival windows in `clock_expected_jobs` went from 20 to 30 minutes to match
 
 The eight tables are now in the repository mirror (`mirror_to_repo.TABLES`):
 `freeze_ledger_*` and `ptw_*`.
+
+### The first scheduled tick (19 Dec, 21:36Z)
+
+Actions run 50542726149 on bf59af38, conclusion success. The numbers below are
+from its job log and the jobs API.
+
+- **Job:** 3 min 30 s. The six new steps took 90 s together:
+  - fit: 29 s
+  - infer: 30 s
+  - decide: 26 s
+  - score: 1 s
+  - settle: 1 s
+  - report: 3 s
+- **Engine mount:** `{"ptw_engine_mounted": true}`.
+- **PolyTherm:**
+  - The fit for 20 Dec refused: "Insufficient verified weather training
+    history", with 0 rows.
+  - Infer had 2 cities due (Buenos Aires and São Paulo, for 20 Dec). Both were
+    blocked for lack of a fitted state.
+- **Decide:** 2 due and 47 missed, so 49 decisions were saved.
+  - Buenos Aires, 20 Dec: **Fallback NO on 33°C**. The edge was 0.0541, under
+    0.06. It entered the fallback ledger: 8.16 shares for $4.99701 (fee
+    $0.01941). Profit if it wins: $3.16299.
+  - São Paulo, 20 Dec: Blocked, with an edge of -0.0782.
+  - The 47 missed rows are windows that closed before the first run. They
+    were recorded when noticed, not backdated.
+- **Settle:** 1 open entry and 0 settled.
+- **Report:**
+  - `asia_2300` for 19 Dec, trade date 20 Dec, with 1 pick.
+  - `recap_0800` for 19 Dec, with 0 picks. It was written late, at the first
+    run after it fell due.
+  - Both are stored in `freeze_ledger_reports` and read at `/freeze-ledger`.
 
 ## The flow, per city and trade date D
 
@@ -293,10 +327,10 @@ npm test --prefix tests/database        # includes freeze-ledger.cjs
 
 **Not verified or blocked:**
 
-- A scheduled tick with a verified save and an in-app report receipt. The
-  migrations are applied and the tick is wired (19 Dec); the first scheduled
-  runs are still to be checked.
-- The run time of the six tick steps (not measured).
+- The rows were checked in the run's log, not read back from the database:
+  this session has no database read access.
+- One run is not a day: the six steps' time is measured on one tick (90 s),
+  not across a day's runs.
 - PolyTherm in the tick: the engine is merged into the archive's default
   branch (19 Dec), but its load in a scheduled tick is not yet checked.
 - The PolyTherm fit needs 60 rows and 7 dates of inputs. The tick's

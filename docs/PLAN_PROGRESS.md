@@ -3014,3 +3014,10 @@ the app only.
     timeout or schedule changes.
 - **Not verified:** how many past days the API serves. This container is over
   Open-Meteo's daily limit; the tick's runners are not.
+- **The first scheduled tick on #600 (21:36Z, run 50542726149) worked:**
+  - It saved 49 decisions, including one Fallback paper entry (Buenos Aires,
+    NO 33°C, $4.997), and the two in-app reports.
+  - The six steps took 90 s of a 3 min 30 s job.
+  - The fit refused, with no training history yet.
+
+  Details are in `docs/FREEZE_LEDGER.md`.
