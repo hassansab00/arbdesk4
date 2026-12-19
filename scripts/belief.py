@@ -265,28 +265,3 @@ def load(rest=None):
     table = rows[0].get("value") or {}
     table.setdefault("version", rows[0].get("version") or PRIOR_VERSION)
     return table
-
-
-def _report():
-    """Fit on everything settled before today and print the pooled bins."""
-    from common import rest_all
-    today = dt.datetime.now(dt.timezone.utc).date()
-    # Every call, not the database's last 7 days of full rows: the call
-    # record keeps each call's keys and ladder for good (13 Dec).
-    cps = rest_all("checkpoint_call_record",
-                   {"select": "checkpoint_id,city_key,target_date,checkpoint,probs",
-                    "target_date": f"lt.{today}"}, order="checkpoint_id.asc")
-    outs = rest_all("fact_checkpoint_outcome",
-                    {"select": "checkpoint_id,winner_band_id,ladder_has_winner"},
-                    order="checkpoint_id.asc")
-    table = fit(cps, outs, today)
-    print(f"{table['version']}: {table['n']} settled buckets from "
-          f"{len(cps)} checkpoints before {today}, {len(outs)} outcomes")
-    for k, (w, n) in sorted(table["bins"].get("pooled", {}).items(), key=lambda x: int(x[0])):
-        lo = int(k) * BIN_WIDTH
-        print(f"  p_model {lo:.2f}-{lo + BIN_WIDTH:.2f}: won {w:.0f}/{n}"
-              f"{'' if n >= N_MIN else '  (under N_MIN, stays on the prior)'}")
-
-
-if __name__ == "__main__":
-    _report()

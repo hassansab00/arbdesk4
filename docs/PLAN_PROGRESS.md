@@ -2804,3 +2804,91 @@ Left out of this part, and why:
   counts days over its whole history; two different definitions of that view
   exist in the repository, so which one is live is not known without reading
   the database. Its size is not measured.
+
+### Paper desk and call record history to the archive (23 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
+Of the four tables looked at for this part, one moves: the checkpoint call
+record. The other three are left out, for the reasons below.
+`sql/ad4_call_record_history.sql` (migration `20261223100000`).
+
+**The call record** (`checkpoint_call_record`, 37.1 MiB on 18 Dec with its
+indexes) kept every call whole for good, ladder and book included. Its
+readers, one by one:
+
+* the scoreboard, hit record and city status (through `v_checkpoint_calls`)
+  read every banked call's keys, clocks and scores, and of the book only the
+  quote of the market's favourite;
+* the forward calibration view reads every call's keys, `inputs_ok` and
+  `priced_from`, no ladder or book;
+* the outcome banking reads the ladder and book of calls not yet banked;
+* the three checkpoint prunes compare a call still in
+  `prediction_checkpoints` with its record row before the full row may go;
+* `fact_checkpoint_outcome` has a foreign key on the call;
+* the nightly learner (`scripts/strategy_learn.py`) and the belief report
+  read every call's ladder (and the learner its book).
+
+What changes:
+
+* A new table, `checkpoint_call_summary`, holds every call without its ladder
+  and book. The migration fills it from the record (and refuses unless every
+  call is copied exactly), and the copy trigger now writes both tables in the
+  call's own transaction. It is never pruned. The outcome table's key moves to
+  it.
+* Both views read the summary. The scoreboard view takes the favourite's quote
+  from the record while the record holds the call, and from
+  `checkpoint_call_market_top` after: the prune writes there, in the same
+  transaction as the delete, the favourite as `v_checkpoint_outcome` gives it
+  (corrections included) and that band's quote from the call's book. Both
+  views are checked at install to return exactly what they returned before,
+  row for row, and the database test checks they still do after a prune.
+* The archive dataset `call_record` exports and `prune_call_record` removes a
+  record row only when nothing in the database needs it whole: the call was
+  banked before today's UTC midnight (so the export and the prune count the
+  same calls) and its full row has left `prediction_checkpoints`. Calls still
+  waiting for their market, and calls whose full row is still there, stay.
+  Keep 7 days by target date (the prune refuses fewer), the same window as
+  `prediction_checkpoints`.
+* The usual guards: an explicit dry run, the archive's exact count for a
+  commit, refusal under a signed manifest, refusal of a call decided since
+  yesterday's UTC midnight (the mirror may not have it), refusal of a call
+  whose summary row is missing or differs, a two-second lock limit and a
+  lock, the append-only guard's archive exemption around the delete alone,
+  and a count check that rolls back.
+* The mirror now copies the record by `decided_at`. The record joins
+  `request_reclaim`'s list and gets routine autovacuum and a job_sla row
+  (`archive_call_record`).
+* The learner reads every ladder through `scripts/call_record_history.py`:
+  the database's rows plus the archive's `call_record` files for the calls it
+  no longer holds, refusing if the cut's file is not mounted or a prune runs
+  during the read. `pipeline_daily` mounts the dataset. The belief report
+  moved from `scripts/belief.py` to `tools/belief_report.py` and reads the
+  same way: the hourly tick imports `belief`, and a module that reads the
+  archive would make the tick a reader that has to mount it.
+
+Space freed: not measured; it will be read after the first nights it runs.
+The record's first prune waits until the mirror has copied the table once.
+
+Left out of this part, and why:
+
+* **The paper desk's orders, plans and activity** (`paper_orders`,
+  `paper_trade_plans`, `paper_activity`). The desk integrity view
+  (`sql/ad4_81_paper_desk_integrity.sql`) checks each desk's cash against the
+  sum of its whole activity ledger and its reserved cash against its live
+  orders; the strategy desk board and the paper desk page read plans and
+  orders; orders change status in place (leases, fills, expiry) and point at
+  plans, accounts and bands; the activity log points at orders. Moving old
+  rows out needs a frozen per-desk ledger rollup that the integrity check
+  reads, and every reader rewritten onto it, proven equal. Not done safely in
+  this part. Sizes not measured here.
+* **`temperature_calls`**. Immutable research evidence with
+  `temperature_scores` keyed on it; `temperature_export` reads every call of
+  a model with its score, and `temperature_snapshot` counts every call. Its
+  size is not measured.
+* **`weather_resolution_evidence.raw_payload`**. The table is append-only, and
+  the guard's archive exemption allows a whole-row delete only, never an
+  update, so nulling the payload would loosen the guard on every evidence
+  table. Removing whole rows instead needs a narrow twin for
+  `v_verified_weather_outcomes` and its readers, the table's
+  self-reference (`supersedes_evidence_id`), and `temperature_export`, which
+  returns the evidence rows whole. Its size is not measured.

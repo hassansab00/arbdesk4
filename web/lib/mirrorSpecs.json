@@ -35,6 +35,10 @@
     "kind": "append",
     "time_column": "observed_at"
   },
+  "checkpoint_call_record": {
+    "kind": "append",
+    "time_column": "decided_at"
+  },
   "cities": {
     "kind": "snapshot",
     "time_column": null

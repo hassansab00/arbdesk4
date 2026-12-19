@@ -87,12 +87,14 @@ jobs:
       # --with-checkpoints: strategy_learn reads every rd1 row of
       # s10_shadow_checkpoints and the database keeps 7 days (17 Dec); the
       # older days come from these mirror files (scripts/checkpoint_history.py).
+      # call_record: it reads every call's ladder, and banked calls leave
+      # checkpoint_call_record from 23 Dec (scripts/call_record_history.py).
       - name: Prepare verified private station-learning inputs
         if: ${{ !cancelled() && inputs.evidence_only != true }}
         timeout-minutes: 2
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_TRAINING_ROOT" --with-training --with-history forecasts,forecast_models,observations,books,ladders,probabilities,resolution,forecast_skill,model_predictions,hit_forecasts --with-checkpoints s10_shadow_checkpoints --github-env
+        run: PYTHONPATH=scripts:tools python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_TRAINING_ROOT" --with-training --with-history forecasts,forecast_models,observations,books,ladders,probabilities,resolution,forecast_skill,model_predictions,hit_forecasts,call_record --with-checkpoints s10_shadow_checkpoints --github-env
 
       # 1. Yesterday's Open-Meteo runs, so skill has something to score.
       #    A BACKFILL over a date range is not this - it is forecasts.yml,

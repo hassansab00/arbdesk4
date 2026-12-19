@@ -1933,6 +1933,10 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "markets",
     "signals"
   ],
+  "v_prunable_call_record": [
+    "fact_checkpoint_outcome",
+    "prediction_checkpoints"
+  ],
   "v_prunable_city_correlation": [
     "derived_city_correlation"
   ],

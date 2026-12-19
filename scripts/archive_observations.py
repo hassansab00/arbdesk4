@@ -206,7 +206,9 @@ TABLES = {
     # THE FULL CHECKPOINT ROWS (13 Dec; Hassan chose the Supabase free plan on
     # 11 Dec). prediction_checkpoints was append-only and never pruned. Every
     # whole-history reader now reads checkpoint_call_record, which keeps every
-    # call's keys, ladder and market for good; forward_audit (35 days by
+    # call's keys, ladder and market (from 23 Dec its banked calls leave
+    # through the call_record dataset below, once their full row is gone
+    # from here; checkpoint_call_summary keeps their other columns); forward_audit (35 days by
     # target_date) and predictive_validation (30) read the days before the
     # database's from the private mirror since 15 Dec
     # (scripts/checkpoint_history.py), so the widest database reader left is
@@ -279,6 +281,49 @@ TABLES = {
         "bytes_per_row": None,
         "pk_is_exported_because": "decisions.prediction_id names an S10 call by it, and the "
                                   "mirror's copy of s10_shadow_checkpoints carries it",
+    },
+    # THE CALL RECORD'S LADDERS AND BOOKS (23 Dec; Hassan, 15 Dec: "Supabase
+    # keeps recent data only, full history in the private archive"; 18 Dec:
+    # all history out of Supabase before 28 Dec). checkpoint_call_record kept
+    # every call whole for good. Its readers, read one by one, are in
+    # sql/ad4_call_record_history.sql and docs/PLAN_PROGRESS.md (23 Dec): the
+    # scoreboard and calibration views read every call's other columns from
+    # checkpoint_call_summary (never pruned) and the favourite's quote of a
+    # removed call from checkpoint_call_market_top, which the prune writes;
+    # banking reads unbanked calls, which stay; prune_prediction_checkpoints
+    # reads calls still in prediction_checkpoints, which stay; strategy_learn
+    # and tools/belief_report.py read every ladder, the older ones from these
+    # files (scripts/call_record_history.py). The view offers a call banked
+    # before today's UTC midnight whose full row has left
+    # prediction_checkpoints, so what one cutoff offers is the same at the
+    # export and the prune; a call banked late is offered on a later night,
+    # inside a date range already archived, so the file name carries its
+    # content. The mirror copies the table by decided_at (mirror_to_repo);
+    # prune_call_record refuses a call decided since yesterday's UTC midnight.
+    "call_record": {
+        "table": "checkpoint_call_record",
+        "read_from": "v_prunable_call_record",
+        "pk": "checkpoint_id",
+        "cutoff_col": "target_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_call_record",
+        "tag": "call-record-archive",
+        "columns": ["checkpoint_id", "city_key", "target_date", "checkpoint", "decided_at",
+                    "local_decision_time", "engine_version", "top_band_id", "top_prob", "centre_c",
+                    "sigma_c", "running_max_c", "probs", "market", "inputs_ok", "priced_from"],
+        # 7, wanted and floor: the same window as prediction_checkpoints, whose
+        # calls keep their record row anyway; prune_call_record refuses under 7.
+        "keep_days": 7,
+        "min_keep_days": 7,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 37.1 MiB on 18 Dec is the table with its indexes, and
+        # the row count is not read here.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "fact_checkpoint_outcome, checkpoint_call_summary and the mirror's "
+                                  "copies of prediction_checkpoints and checkpoint_call_record name a "
+                                  "call by it; the archived ladder rejoins its call by it",
+        "content_addressed": True,
     },
     # FOUR FORECAST-HISTORY TABLES (19 Dec; Hassan, 15 Dec: "Supabase keeps
     # recent data only, full history in the private archive"; 18 Dec: move
