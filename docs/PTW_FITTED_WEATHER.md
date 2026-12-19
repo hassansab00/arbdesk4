@@ -52,7 +52,7 @@ It never reads a price, a quote or a market favourite.
   (`contract.py`), the cycle fetch with a receipt for every attempt
   (`cycles.py`), the freeze, training, fit and forecast rules (`runner.py`)
   and storage (`store.py`). The command line is `scripts/ptw_run.py`.
-- **The record** is `supabase/migrations/20261223100000_ptw_fitted_weather.sql`:
+- **The record** is `supabase/migrations/20261224100000_ptw_fitted_weather.sql`:
   - `ptw_inputs`: the cycles used, the per-family maxima, the features and
     the packet hashes.
   - `ptw_fits`: the fitted state, its training keys, its cutoff and the latest

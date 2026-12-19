@@ -216,15 +216,19 @@ def main(argv=None, today=None):
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
     from common import rest, rest_all, upsert, log_run
+    import call_record_history
     import checkpoint_history
 
     as_of = dt.date.fromisoformat(args.as_of) if args.as_of else (
         today or dt.datetime.now(dt.timezone.utc).date())
-    # The call record keeps every call's ladder and market for good; the full
-    # prediction_checkpoints rows can leave through the archive (13 Dec).
-    checkpoints = rest_all("checkpoint_call_record",
-                           {"select": "checkpoint_id,city_key,target_date,checkpoint,probs,market",
-                            "target_date": f"lt.{as_of}"}, order="checkpoint_id.asc")
+    # Every call's ladder and market: the call record's rows, and from 23 Dec
+    # the archive's call_record files for the banked calls it no longer holds
+    # (scripts/call_record_history.py; the full prediction_checkpoints rows
+    # left through the archive from 13 Dec).
+    checkpoints = call_record_history.read(
+        "checkpoint_call_record",
+        {"select": "checkpoint_id,city_key,target_date,checkpoint,probs,market",
+         "target_date": f"lt.{as_of}"}, rest_fn=rest, rest_all_fn=rest_all, order="checkpoint_id.asc")
     outcomes = rest_all("fact_checkpoint_outcome",
                         {"select": "checkpoint_id,winner_band_id,ladder_has_winner",
                          "target_date": f"lt.{as_of}"}, order="checkpoint_id.asc")

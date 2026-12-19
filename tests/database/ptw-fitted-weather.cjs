@@ -2,7 +2,7 @@
 // 75-minute d1_eve window, never backdated, never edited, and never readable by the public key.
 const {PGlite}=require('@electric-sql/pglite');
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
-const migration=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261223100000_ptw_fitted_weather.sql'),'utf8');
+const migration=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261224100000_ptw_fitted_weather.sql'),'utf8');
 
 // A fixed-offset zone whose local clock reads 18:mm now (inside the window) and one that reads 20:mm (past it).
 const zoneAt=(localHour)=>{let o=localHour-new Date().getUTCHours();if(o>14)o-=24;if(o<-12)o+=24;

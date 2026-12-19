@@ -294,3 +294,15 @@ ad4_books_prices_edges_history.sql
 # request_reclaim with derived_hit_forecasts added to their list, and seeds
 # its job_sla rows (ad4_91).
 ad4_forecast_history_2.sql
+
+# The call record's ladders and books leave through the verified archive once
+# a call is banked and its full row has left prediction_checkpoints; every
+# call's other columns stay in checkpoint_call_summary, which
+# fact_checkpoint_outcome's key and the scoreboard and calibration views now
+# read, and strategy_learn reads the archived ladders back
+# (scripts/call_record_history.py) (23 Dec). After
+# ad4_checkpoint_call_record.sql (whose copy trigger it extends and whose views
+# it rebuilds), ad4_city_calibration_forward.sql, ad4_70 (the archive
+# exemption) and ad4_forecast_history_2.sql: it re-states request_reclaim with
+# checkpoint_call_record added to their list, and seeds its job_sla row (ad4_91).
+ad4_call_record_history.sql
