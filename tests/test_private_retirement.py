@@ -481,6 +481,27 @@ def test_every_reader_job_mounts_each_history_dataset_it_reads():
         assert pr.unmounted_readers(dataset=dataset) == [], dataset
 
 
+def test_a_qualified_package_module_is_not_mistaken_for_a_same_named_one(tmp_path):
+    """19 Dec: `from ptw import engine` named the bare stem `engine`, which is
+    scripts/backtest/engine.py, a reader of history; the tick then looked like
+    a reader of weather_history and skill_history. A module of a qualified
+    package is known by its qualified name, and its own reads still count."""
+    files = dict(READER_TREE)
+    files["scripts/backtest/engine.py"] = "import history\n"
+    files["scripts/backtest/uses_engine.py"] = "from backtest import engine\n"
+    files["scripts/ptw/__init__.py"] = ""
+    files["scripts/ptw/engine.py"] = "import json\n"
+    files["scripts/ptw/store.py"] = "import history\n"
+    files["scripts/ptw_job.py"] = "from ptw import engine\n"
+    files["scripts/ptw_store_job.py"] = "from ptw.store import Store\n"
+    files["scripts/ptw_import_job.py"] = "import ptw.store\n"
+    reach = pr.archive_readers(_tree(tmp_path, files))
+    assert reach["ptw_job"] == set(), "not the backtest's engine"
+    assert reach["ptw.engine"] == set()
+    assert reach["uses_engine"] == {"history"}, "the bare name still reaches the backtest module"
+    assert reach["ptw_store_job"] == reach["ptw_import_job"] == reach["ptw.store"] == {"history"}
+
+
 def test_a_reader_behind_an_import_cycle_is_reached_from_every_member(tmp_path):
     """A memoised walk stored cycle_b's readers while cycle_a was still on its
     stack, so cycle_b (and whatever imports it) missed history; which module

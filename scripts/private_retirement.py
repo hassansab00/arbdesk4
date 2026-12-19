@@ -50,6 +50,12 @@ MOUNT = "AD4_PRIVATE_ARCHIVE_READ_ROOT"
 # environment (scripts/private_capture_prepare.py).
 MOUNTER = "private_capture_prepare"
 CODE_DIRS = ("scripts", "scripts/backtest", "tools", "tools/wxpredict")
+# Packages known only by their qualified names ("ptw.engine"), never by a
+# bare stem: scripts/ptw/engine.py is not scripts/backtest/engine.py, and
+# `from ptw import engine` must not reach the backtest's history readers
+# (19 Dec: that false match made the tick look like a reader of
+# weather_history and skill_history).
+QUALIFIED_PACKAGES = ("scripts/ptw", "scripts/freeze_ledger")
 # Scripts that point every reader they run at their own complete private
 # clone: private_candidate.activate sets AD4_PRIVATE_ARCHIVE_READ_ROOT to the
 # depth-1 clone it works in, which holds every archived dataset. A test pins
@@ -75,7 +81,21 @@ def _modules(root):
     for base in CODE_DIRS:
         for path in sorted((root / base).glob("*.py")):
             found.setdefault(path.stem, path)
+    for base in QUALIFIED_PACKAGES:
+        package = Path(base).name
+        for path in sorted((root / base).glob("*.py")):
+            found.setdefault(package if path.stem == "__init__" else package + "." + path.stem, path)
     return found
+
+
+def _qualified(module):
+    """True when `module` names one of QUALIFIED_PACKAGES or a module in it."""
+    return bool(module) and module.split(".")[0] in {Path(b).name for b in QUALIFIED_PACKAGES}
+
+
+def _prefixes(module):
+    parts = module.split(".")
+    return {".".join(parts[:i]) for i in range(1, len(parts) + 1)}
 
 
 @functools.lru_cache(maxsize=4096)
@@ -109,7 +129,10 @@ def _named(path_text, mtime_ns, size):
     for node in ast.walk(tree) if tree else ():
         if isinstance(node, ast.Import):
             for alias in node.names:
-                names.update(alias.name.split("."))
+                names.update(_prefixes(alias.name) if _qualified(alias.name) else alias.name.split("."))
+        elif isinstance(node, ast.ImportFrom) and not node.level and _qualified(node.module):
+            names.update(_prefixes(node.module))
+            names.update(node.module + "." + alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
             names.update((node.module or "").split("."))
             names.update(alias.name for alias in node.names)
