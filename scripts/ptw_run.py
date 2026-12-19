@@ -13,8 +13,11 @@ freeze fell in the last 75 minutes, from cycles fetched now. `backfill` fetches
 past days' D-1 cycles for training only; those rows can never be forecasts.
 `catchup` is the bounded backfill the hourly tick runs: the newest days of
 tomorrow's training window (D-32..D-2) that still lack a row, at most `--days`
-of them, starting no new day after `--budget` seconds. A day the API no
-longer serves is saved incomplete, so it is never asked for again.
+of them, in chunks of `--chunk` stations, starting no request after
+`--budget` seconds (each request times out after 15 s). A chunk is saved as
+soon as it is fetched; a chunk the budget cut off is not saved and is asked
+again next run. A day the API no longer serves is saved incomplete, so it is
+never asked for again.
 `score` scores made forecasts against confirmed venue winners (ptw_score());
 `accuracy` prints v_ptw_accuracy, v_ptw_coverage and v_ptw_reliability. Those
 two need no engine.
@@ -28,6 +31,8 @@ import sys
 import time
 
 from ptw import cycles, engine as engine_mod, runner
+
+CATCHUP_REQUEST_S = 15   # a catch-up request's own timeout: the budget is checked between requests
 
 
 def _now(at=None):
@@ -116,21 +121,38 @@ def cmd_backfill(eng, store, args, manifest, get=None):
             'incomplete': [x for x in out if not x[2]][:20]}
 
 
-def _backfill_day(eng, store, stations, day, have, get, dry_run, out):
+def _backfill_day(eng, store, stations, day, have, get, dry_run, out, deadline=None, monotonic=time.monotonic):
     group = [s for s in stations if (s[0], str(day)) not in have]
     if not group:
-        return
-    selected, receipts = cycles.fetch_day(eng, [s[:4] for s in group], day, get)
+        return []
+    selected, receipts = cycles.fetch_day(eng, [s[:4] for s in group], day, get, deadline=deadline,
+                                          monotonic=monotonic)
     for station in group:
         row = runner.input_row(eng, station, day, selected[station[0]], receipts, 'training_backfill',
                                runner.BACKFILL, dt.datetime.now(dt.timezone.utc))
         if not dry_run:
             store.save_input(row)
         out.append((station[0], str(day), row['complete'], sorted(row['maxima_c'])))
+    return receipts
+
+
+def _request_stats(receipts):
+    """One entry per request (receipts repeat per station): count, seconds, refusals."""
+    seen = {}
+    for r in receipts:
+        seen.setdefault((r['source_url'], r['asked_at']), r)
+    secs = [(dt.datetime.fromisoformat(r['received_at']) - dt.datetime.fromisoformat(r['asked_at'])).total_seconds()
+            for r in seen.values()]
+    refusals = {}
+    for r in seen.values():
+        if r.get('refusal'):
+            refusals[r['refusal'][:60]] = refusals.get(r['refusal'][:60], 0) + 1
+    return {'requests': len(secs), 'request_s_max': round(max(secs), 2) if secs else None,
+            'request_s_total': round(sum(secs), 2), 'refusals': refusals}
 
 
 def cmd_catchup(eng, store, args, manifest, get=None, monotonic=time.monotonic):
-    """The newest missing days of tomorrow's training window, bounded in days and time."""
+    """The newest missing days of tomorrow's training window, bounded in days, chunk size and time."""
     now = _now(args.at)
     first, last = runner.training_window(now.date() + dt.timedelta(days=1))
     last = min(last, now.date() - dt.timedelta(days=2))   # settled past days only, as `backfill`
@@ -142,15 +164,28 @@ def cmd_catchup(eng, store, args, manifest, get=None, monotonic=time.monotonic):
         if any((s[0], str(day)) not in have for s in stations):
             missing.append(day)
         day -= dt.timedelta(days=1)
-    get = get or cycles.http_get()
-    started, out, tried = monotonic(), [], []
+    get = get or cycles.http_get(timeout=CATCHUP_REQUEST_S)
+    started, out, tried, receipts, stopped = monotonic(), [], [], [], None
+    deadline = started + args.budget
+    chunk = max(1, args.chunk)
     for day in missing[:max(0, args.days)]:
-        if monotonic() - started > args.budget:
-            break
-        _backfill_day(eng, store, stations, day, have, get, args.dry_run, out)
+        group = [s for s in stations if (s[0], str(day)) not in have]
         tried.append(str(day))
-    return {'window': [str(first), str(last)], 'missing_days': len(missing), 'tried': tried,
-            'left': len(missing) - len(tried), 'rows': len(out), 'complete': sum(1 for x in out if x[2])}
+        for i in range(0, len(group), chunk):
+            try:
+                receipts += _backfill_day(eng, store, group[i:i + chunk], day, have, get, args.dry_run, out,
+                                          deadline=deadline, monotonic=monotonic)
+            except cycles.OutOfTime as cut:
+                receipts += cut.receipts
+                stopped = f'budget: {day} cut at station {i + 1} of {len(group)}, not saved'
+                break
+        if stopped:
+            break
+    now_have = have | {(x[0], x[1]) for x in out}
+    left = sum(1 for d in missing if any((s[0], str(d)) not in now_have for s in stations))
+    return {'window': [str(first), str(last)], 'missing_days': len(missing), 'tried': tried, 'left': left,
+            'rows': len(out), 'complete': sum(1 for x in out if x[2]), 'stopped': stopped,
+            'seconds': round(monotonic() - started, 2), **_request_stats(receipts)}
 
 
 def main(argv=None):
@@ -161,7 +196,8 @@ def main(argv=None):
     p.add_argument('--first')
     p.add_argument('--last')
     p.add_argument('--days', type=int, default=2, help='catchup: most days per run')
-    p.add_argument('--budget', type=float, default=40.0, help='catchup: start no new day after this many seconds')
+    p.add_argument('--budget', type=float, default=35.0, help='catchup: start no request after this many seconds')
+    p.add_argument('--chunk', type=int, default=10, help='catchup: stations per saved chunk')
     p.add_argument('--dry-run', action='store_true')
     args = p.parse_args(argv)
     from common import log_run

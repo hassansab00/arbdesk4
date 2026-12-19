@@ -141,11 +141,19 @@ PYTHONPATH=scripts python scripts/ptw_run.py backfill --first 2026-11-17 --last 
 - `infer` freezes every city whose 18:00-local freeze fell in the last 75
   minutes.
 - `backfill` fetches past days' cycles for training only.
-- `catchup` is the bounded backfill the hourly tick runs before `fit`. It
-  takes at most `--days` (2) of the newest days in tomorrow's training window
-  (D-32..D-2, cut to settled days) that still lack a row, and starts no new
-  day after `--budget` (40 s). A day the API does not serve is saved
-  incomplete and never asked for again.
+- `catchup` is the bounded backfill the hourly tick runs before `fit`.
+  - It takes at most `--days` (2) of the newest days in tomorrow's training
+    window (D-32..D-2, cut to settled days) that still lack a row.
+  - It fetches them `--chunk` (10) stations at a time.
+  - It starts no request after `--budget` (35 s), and each request times out
+    after 15 s.
+  - A chunk is saved when it is fetched. A chunk the budget cut is not saved,
+    and the next run asks for it again.
+  - A day the API does not serve is saved incomplete and never asked for again.
+  - It prints its request count, its longest request and any refusals.
+
+  The first version checked its budget only between whole days. On the 22:36Z
+  tick of 19 Dec it ran past the step's 70 s backstop and saved nothing.
 - `score` runs `ptw_score()`. `accuracy` prints the three views. Neither needs
   the engine.
 - Without `--dry-run` each command writes and logs to `ingest_log` as

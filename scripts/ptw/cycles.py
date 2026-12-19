@@ -11,29 +11,40 @@ credential. Packets themselves are returned to the caller, never cached here:
 a failed refresh cannot fall back to an older packet.
 """
 import datetime as dt
+import time
 from urllib.parse import urlencode
 
 TIMEOUT_S = 25
 
 
-def http_get(session=None):
+class OutOfTime(Exception):
+    """The caller's deadline passed before the next request; nothing of this call is complete."""
+
+    def __init__(self, receipts):
+        super().__init__('deadline passed before the next request')
+        self.receipts = receipts
+
+
+def http_get(session=None, timeout=TIMEOUT_S):
     import requests
     s = session or requests.Session()
 
     def get(url):
-        r = s.get(url, timeout=TIMEOUT_S)
+        r = s.get(url, timeout=timeout)
         if r.status_code != 200:
             return {'error': True, 'status': r.status_code, 'reason': (r.text or '')[:200]}
         return r.json()
     return get
 
 
-def fetch_day(engine, stations, day, get, clock=None, cycles=None):
+def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None, monotonic=time.monotonic):
     """stations: [(city_key, lat, lon, zone)]. Returns (selected, receipts).
 
     selected: {city_key: {family: packet}}; receipts: one per station, family
     and attempted cycle, accepted or not. `cycles` overrides the cycle order
     (the backfill uses the original D-1 order; forward runs use the engine's).
+    `deadline` (a `monotonic` value): no request starts after it; OutOfTime is
+    raised instead, carrying the receipts so far, and the day is not complete.
     """
     clock = clock or (lambda: dt.datetime.now(dt.timezone.utc))
     selected = {s[0]: {} for s in stations}
@@ -49,6 +60,8 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None):
             query = dict(latitude=','.join(str(s[1]) for s in roster), longitude=','.join(str(s[2]) for s in roster),
                          timezone='UTC', forecast_days=3, hourly=','.join(needed), models=family, run=run)
             url = engine.ENDPOINT + '?' + urlencode(query)
+            if deadline is not None and monotonic() >= deadline:
+                raise OutOfTime(receipts)
             asked_at = clock()
             try:
                 result = get(url)

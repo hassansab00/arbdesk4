@@ -438,7 +438,10 @@ def test_the_freeze_clock_is_the_tick_d1_eve_clock():
     import re
     src = (pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'tick.py').read_text()
     assert re.search(r'"d1_eve":\s*\(-1,\s*18,\s*0\)', src) and policy.FREEZE_LOCAL == (-1, 18, 0)
-    mig = next((pathlib.Path(__file__).resolve().parents[1] / 'supabase' / 'migrations').glob('*_freeze_ledger.sql'))
+    # Named exactly: a glob's first match follows directory order, and
+    # 20261224130000_the_tick_has_room_for_freeze_ledger.sql matches too (CI on #602).
+    mig = (pathlib.Path(__file__).resolve().parents[1] / 'supabase' / 'migrations'
+           / '20261224120000_freeze_ledger.sql')
     text = mig.read_text()
     for rule in ("interval '75 minutes'", 'spent + new.cost > 5.00', '30.00 + coalesce(sum(s.pnl), 0)'):
         assert rule in text
@@ -653,5 +656,18 @@ def test_the_fit_step_catches_up_first_and_reports_a_failed_catchup(tmp_path):
         out = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', s['run']],
                              cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30)
         calls = (tmp_path / 'calls.txt').read_text().splitlines()
-        assert calls == ['scripts/ptw_run.py catchup --days 2 --budget 40', 'scripts/ptw_run.py fit']
+        assert calls == ['scripts/ptw_run.py catchup --days 2 --budget 35', 'scripts/ptw_run.py fit']
         assert out.returncode == int(rc), 'the fit runs either way; a failed catch-up fails the step'
+
+
+def test_the_catchup_backstop_covers_its_budget_and_one_request():
+    """22:36Z, 19 Dec: the catch-up ran past its 70 s backstop (exit 124) and
+    saved nothing. No request starts after the budget, and one request lasts
+    at most CATCHUP_REQUEST_S, so the backstop must cover both, with room to
+    start up and save the last chunk."""
+    import re
+    import ptw_run
+    s = next(x for x in _tick_steps() if x.get('id') == 'ptw_fit')
+    backstop, budget = map(int, re.search(r'timeout (\d+) \S+ scripts/ptw_run\.py catchup .*--budget (\d+)',
+                                          s['run']).groups())
+    assert backstop >= budget + ptw_run.CATCHUP_REQUEST_S + 15
