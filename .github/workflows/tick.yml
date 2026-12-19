@@ -204,8 +204,9 @@ jobs:
       # FREEZELEDGER AND POLYTHERM FITTED WEATHER (19 Dec, approved by Hassan).
       # Paper only: nothing here places an order. Straight after the
       # checkpoints, so a city whose 18:00-local d1_eve freeze fell in the last
-      # 75 minutes is decided inside its window. PolyTherm first: fit (once
-      # per target date), then infer this hour's due cities, so FreezeLedger's
+      # 75 minutes is decided inside its window. PolyTherm first: a bounded
+      # catch-up of missing training days and the fit (once per target date),
+      # then infer this hour's due cities, so FreezeLedger's
       # decide can choose between its forecast and ArbDesk4's call. Then
       # score, settle from the venue's winning token, and the 23:00 / 08:00
       # Asia/Beirut reports (read in the app at /freeze-ledger; no other
@@ -224,7 +225,14 @@ jobs:
           TICK_AT: ${{ github.event.inputs.at }}
         run: |
           args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
-          timeout 150 .venv/bin/python scripts/ptw_run.py fit "${args[@]}"
+          # First the bounded catch-up (19 Dec): at most 2 of the newest days
+          # of tomorrow's training window that still lack inputs, no new day
+          # after 40 s. A failed catch-up still lets the fit run, then fails
+          # the step so it is reported.
+          rc=0
+          timeout 70 .venv/bin/python scripts/ptw_run.py catchup --days 2 --budget 40 "${args[@]}" || rc=$?
+          timeout 100 .venv/bin/python scripts/ptw_run.py fit "${args[@]}"
+          exit $rc
       - name: PolyTherm fitted weather, d1_eve forecasts
         id: ptw_infer
         if: ${{ !cancelled() }}

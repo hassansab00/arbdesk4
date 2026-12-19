@@ -299,9 +299,10 @@ npm test --prefix tests/database        # includes freeze-ledger.cjs
 - The run time of the six tick steps (not measured).
 - PolyTherm in the tick: the engine is merged into the archive's default
   branch (19 Dec), but its load in a scheduled tick is not yet checked.
-- The PolyTherm fit needs 60 rows and 7 dates of inputs. Forward inputs alone
-  reach 7 dates after about 9 days. A backfill's availability on Open-Meteo's
-  single-runs API is unverified.
+- The PolyTherm fit needs 60 rows and 7 dates of inputs. The tick's
+  `ptw_run.py catchup` backfills up to 2 of the newest missing training days
+  an hour. How many past days Open-Meteo's single-runs API serves is
+  unverified; forward inputs alone reach 7 dates after about 9 days.
 - Model selection on the record: no PolyTherm fitted-weather forecast has been
   scored yet, so every city keeps the ArbDesk4 incumbent.
 - Replay P&L and the All-City NO comparison, for the gaps above.

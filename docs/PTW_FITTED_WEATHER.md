@@ -141,6 +141,11 @@ PYTHONPATH=scripts python scripts/ptw_run.py backfill --first 2026-11-17 --last 
 - `infer` freezes every city whose 18:00-local freeze fell in the last 75
   minutes.
 - `backfill` fetches past days' cycles for training only.
+- `catchup` is the bounded backfill the hourly tick runs before `fit`. It
+  takes at most `--days` (2) of the newest days in tomorrow's training window
+  (D-32..D-2, cut to settled days) that still lack a row, and starts no new
+  day after `--budget` (40 s). A day the API does not serve is saved
+  incomplete and never asked for again.
 - `score` runs `ptw_score()`. `accuracy` prints the three views. Neither needs
   the engine.
 - Without `--dry-run` each command writes and logs to `ingest_log` as
@@ -190,14 +195,16 @@ In CI, `tests/test_ptw.py` runs the runner against a public stand-in engine
   proven.
 - **Historical cycles.** Whether Open-Meteo's single-runs API serves old D−1
   cycles for a backfill is not established. This container hit its daily
-  request limit. One request for the 17 Dec 12Z run worked. Until a backfill
-  works, the model needs at least 7 forward days (60 rows over 7 dates) before
-  its first fit.
-- **Live database.** It was not queried in this session. The migration is not
-  applied, and nothing has run against production.
-- **Automation.** The runner is not wired into the tick. That is a separate
-  PR, with the private engine mount, the 04:36Z fit, measured minutes and a
-  mirror entry. Until a scheduled run has a verified save and receipt, this
-  model is not running.
+  request limit. One request for the 17 Dec 12Z run worked. The tick's
+  `catchup` (19 Dec) asks for the newest missing days every hour, so whatever
+  the API serves fills the window within hours. Whatever it does not serve is
+  saved incomplete. Without a backfill, the model needs at least 7 forward
+  days (60 rows over 7 dates) before its first fit.
+- **Live database.** The migrations were applied on 19 Dec. No scheduled run
+  has been checked against production yet.
+- **Automation.** The runner is wired into the hourly tick (#600, 19 Dec):
+  catch-up and fit, infer, and score. The engine is mounted from the archive's
+  main branch. Until a scheduled run has a verified save and receipt, this
+  model is not called running.
 - **Accuracy numbers.** The definition and the scorer are built and tested.
   There are no numbers yet, because no forecast has been made in production.

@@ -633,3 +633,25 @@ def test_the_engine_root_is_offered_only_when_its_manifest_is_mounted(tmp_path, 
         assert ('AD4_PTW_ENGINE_ROOT=' + str(engine) in out.read_text()) is bool(mounted)
         if not mounted:
             assert 'AD4_PTW_ENGINE_ROOT' not in out.read_text()
+
+
+def test_the_fit_step_catches_up_first_and_reports_a_failed_catchup(tmp_path):
+    import os
+    import re
+    import stat
+    import subprocess
+    s = next(x for x in _tick_steps() if x.get('id') == 'ptw_fit')
+    backstops = [int(n) for n in re.findall(r'timeout (\d+) ', s['run'])]
+    assert len(backstops) == 2 and sum(backstops) < int(s['timeout-minutes']) * 60
+    fake = tmp_path / '.venv' / 'bin' / 'python'
+    fake.parent.mkdir(parents=True)
+    fake.write_text('#!/bin/bash\necho "$@" >> calls.txt\n[ "$2" = catchup ] && exit "${CATCHUP_RC:-0}"\nexit 0\n')
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    for rc in ('0', '3'):
+        (tmp_path / 'calls.txt').unlink(missing_ok=True)
+        env = {**os.environ, 'TICK_DRY_RUN': 'false', 'TICK_AT': '', 'CATCHUP_RC': rc}
+        out = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', s['run']],
+                             cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30)
+        calls = (tmp_path / 'calls.txt').read_text().splitlines()
+        assert calls == ['scripts/ptw_run.py catchup --days 2 --budget 40', 'scripts/ptw_run.py fit']
+        assert out.returncode == int(rc), 'the fit runs either way; a failed catch-up fails the step'

@@ -3,6 +3,7 @@
     python scripts/ptw_run.py fit      [--target YYYY-MM-DD] [--dry-run]
     python scripts/ptw_run.py infer    [--at ISO-UTC] [--dry-run]
     python scripts/ptw_run.py backfill --first YYYY-MM-DD --last YYYY-MM-DD [--dry-run]
+    python scripts/ptw_run.py catchup  [--days N] [--budget S] [--at ISO-UTC] [--dry-run]
     python scripts/ptw_run.py score
     python scripts/ptw_run.py accuracy
 
@@ -10,6 +11,10 @@
 before now. `infer` writes the d1_eve forecast of every city whose 18:00-local
 freeze fell in the last 75 minutes, from cycles fetched now. `backfill` fetches
 past days' D-1 cycles for training only; those rows can never be forecasts.
+`catchup` is the bounded backfill the hourly tick runs: the newest days of
+tomorrow's training window (D-32..D-2) that still lack a row, at most `--days`
+of them, starting no new day after `--budget` seconds. A day the API no
+longer serves is saved incomplete, so it is never asked for again.
 `score` scores made forecasts against confirmed venue winners (ptw_score());
 `accuracy` prints v_ptw_accuracy, v_ptw_coverage and v_ptw_reliability. Those
 two need no engine.
@@ -20,6 +25,7 @@ import argparse
 import datetime as dt
 import json
 import sys
+import time
 
 from ptw import cycles, engine as engine_mod, runner
 
@@ -104,27 +110,58 @@ def cmd_backfill(eng, store, args, manifest, get=None):
     out = []
     day = first
     while day <= last:
-        group = [s for s in stations if (s[0], str(day)) not in have]
-        if group:
-            selected, receipts = cycles.fetch_day(eng, [s[:4] for s in group], day, get)
-            for station in group:
-                row = runner.input_row(eng, station, day, selected[station[0]], receipts, 'training_backfill',
-                                       runner.BACKFILL, dt.datetime.now(dt.timezone.utc))
-                if not args.dry_run:
-                    store.save_input(row)
-                out.append((station[0], str(day), row['complete'], sorted(row['maxima_c'])))
+        _backfill_day(eng, store, stations, day, have, get, args.dry_run, out)
         day += dt.timedelta(days=1)
     return {'rows': len(out), 'complete': sum(1 for x in out if x[2]),
             'incomplete': [x for x in out if not x[2]][:20]}
 
 
+def _backfill_day(eng, store, stations, day, have, get, dry_run, out):
+    group = [s for s in stations if (s[0], str(day)) not in have]
+    if not group:
+        return
+    selected, receipts = cycles.fetch_day(eng, [s[:4] for s in group], day, get)
+    for station in group:
+        row = runner.input_row(eng, station, day, selected[station[0]], receipts, 'training_backfill',
+                               runner.BACKFILL, dt.datetime.now(dt.timezone.utc))
+        if not dry_run:
+            store.save_input(row)
+        out.append((station[0], str(day), row['complete'], sorted(row['maxima_c'])))
+
+
+def cmd_catchup(eng, store, args, manifest, get=None, monotonic=time.monotonic):
+    """The newest missing days of tomorrow's training window, bounded in days and time."""
+    now = _now(args.at)
+    first, last = runner.training_window(now.date() + dt.timedelta(days=1))
+    last = min(last, now.date() - dt.timedelta(days=2))   # settled past days only, as `backfill`
+    stations, _ = runner.roster(store.cities())
+    have = {(r['city_key'], str(r['target_date'])) for r in store.inputs(first, last)}
+    missing = []
+    day = last
+    while day >= first:
+        if any((s[0], str(day)) not in have for s in stations):
+            missing.append(day)
+        day -= dt.timedelta(days=1)
+    get = get or cycles.http_get()
+    started, out, tried = monotonic(), [], []
+    for day in missing[:max(0, args.days)]:
+        if monotonic() - started > args.budget:
+            break
+        _backfill_day(eng, store, stations, day, have, get, args.dry_run, out)
+        tried.append(str(day))
+    return {'window': [str(first), str(last)], 'missing_days': len(missing), 'tried': tried,
+            'left': len(missing) - len(tried), 'rows': len(out), 'complete': sum(1 for x in out if x[2])}
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('command', choices=('fit', 'infer', 'backfill', 'score', 'accuracy'))
+    p.add_argument('command', choices=('fit', 'infer', 'backfill', 'catchup', 'score', 'accuracy'))
     p.add_argument('--target')
     p.add_argument('--at')
     p.add_argument('--first')
     p.add_argument('--last')
+    p.add_argument('--days', type=int, default=2, help='catchup: most days per run')
+    p.add_argument('--budget', type=float, default=40.0, help='catchup: start no new day after this many seconds')
     p.add_argument('--dry-run', action='store_true')
     args = p.parse_args(argv)
     from common import log_run
@@ -146,7 +183,8 @@ def main(argv=None):
         return 0
     manifest = engine_mod.MANIFEST_SHA256
     store = Store()
-    result = {'fit': cmd_fit, 'infer': cmd_infer, 'backfill': cmd_backfill}[args.command](eng, store, args, manifest)
+    result = {'fit': cmd_fit, 'infer': cmd_infer, 'backfill': cmd_backfill,
+              'catchup': cmd_catchup}[args.command](eng, store, args, manifest)
     print(json.dumps(result, default=str))
     if not args.dry_run:
         log_run('ptw_' + args.command, 'ok', len(result.get('forecasts', [])) or result.get('rows', 0) or 0,
