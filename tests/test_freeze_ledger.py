@@ -339,7 +339,8 @@ class Memory:
 
     def ad4_calls(self, dates):
         return {(c, d): [{'checkpoint_id': f'cp-{c}', 'decided_at': '2026-12-18T10:00:30+00:00', 'top_band_id': f'm{c}-32',
-                          'top_prob': 0.31, 'inputs_ok': True, 'engine_version': 'v'}]
+                          'top_prob': 0.31, 'inputs_ok': True, 'engine_version': 'v',
+                          'market': {f'm{c}-32': {'ask': 0.20, 'bid': 0.19, 'last': 0.2}}}]
                 for c in SITES for d in dates}
 
     def ptw_forecasts(self, dates):
@@ -349,8 +350,13 @@ class Memory:
         return []
 
     def ad4_outcomes(self):
-        return [{'city_key': 'kuala_lumpur', 'target_date': f'2026-11-{d:02d}', 'hit': d % 3 == 0,
-                 'settled_at': f'2026-11-{d + 1:02d}T08:00:00+00:00'} for d in range(1, 29)]
+        # 28 calls whose top bucket was asked at 20-30c (the band of today's 0.20), and 10 at
+        # 50-70c that fl-cal-v2 must not count
+        alike = [{'city_key': 'kuala_lumpur', 'target_date': f'2026-11-{d:02d}', 'hit': d % 3 == 0, 'ask': 0.25,
+                  'settled_at': f'2026-11-{d + 1:02d}T08:00:00+00:00'} for d in range(1, 29)]
+        dear = [{'city_key': 'kuala_lumpur', 'target_date': f'2026-10-{d:02d}', 'hit': True, 'ask': 0.6,
+                 'settled_at': f'2026-10-{d + 1:02d}T08:00:00+00:00'} for d in range(1, 11)]
+        return alike + dear
 
     def markets(self, dates):
         return [{'market_id': f'm{c}', 'city_key': c, 'resolution_date': d, 'unit': 'C'} for c in SITES for d in dates]
@@ -402,8 +408,10 @@ def test_the_runner_decides_each_due_city_once_and_records_the_rest(monkeypatch)
     entered = [(e['ledger'], e['city_key']) for e in store.entry_rows]
     assert ('fallback', entered[0][1]) in entered
     kl = next(r for r in store.decision_rows if r['city_key'] == 'kuala_lumpur' and r['target_date'] == '2026-12-19')
-    assert kl['calibration_version'] == 'fl-cal-v1' and kl['calibration_promoted'] is False
-    assert kl['calibration']['n'] == 28 and kl['model'] == 'ad4-d1_eve'
+    assert kl['calibration_version'] == 'fl-cal-v2' and kl['calibration_promoted'] is False
+    assert kl['calibration']['n'] == 28 and kl['model'] == 'ad4-d1_eve'   # the 10 dearer calls are not counted
+    assert kl['calibration']['price_band'] == '0.20-0.30' and kl['calibration']['ask'] == 0.20
+    assert all(r['policy_version'] == 'freeze-ledger-v2' for r in store.decision_rows)
     n = len(store.decision_rows)
     again = fl.cmd_decide(store, args, capture_book=fake_capture, budget=budget, clock=clock)
     assert again['due'] == 0 and again['missed'] == 0 and len(store.decision_rows) == n
@@ -671,3 +679,91 @@ def test_the_catchup_backstop_covers_its_budget_and_one_request():
     backstop, budget = map(int, re.search(r'timeout (\d+) \S+ scripts/ptw_run\.py catchup .*--budget (\d+)',
                                           s['run']).groups())
     assert backstop >= budget + ptw_run.CATCHUP_REQUEST_S + 15
+
+
+# --------------------------------------------------------------------------
+# fl-cal-v2: the probability counts only calls the market priced alike (20 Dec)
+# --------------------------------------------------------------------------
+def _calls(n, hit_every, ask, month=11, city='chicago'):
+    return [{'city_key': city, 'target_date': f'2026-{month:02d}-{d:02d}', 'hit': d % hit_every == 0, 'ask': ask,
+             'settled_at': dt.datetime(2026, month, d + 1, 8, tzinfo=UTC).timestamp()} for d in range(1, n + 1)]
+
+
+CHICAGO_AT = dt.datetime(2026, 12, 20, 0, 36, tzinfo=UTC).timestamp()
+
+
+def test_a_cheap_top_bucket_is_priced_from_cheap_calls_not_the_city_average():
+    """Chicago 20 Dec: YES on 44-45 F at 19.2c. Chicago's top bucket won often when
+    the market agreed (asked 50-70c) and rarely when it was cheap; v1 averaged the two."""
+    history = _calls(20, 1, 0.60, month=10) + _calls(20, 10, 0.17)   # dear: all won; cheap: 2 of 20
+    v1 = calibration.conservative(*calibration.history(history, 'chicago', '2026-12-20', CHICAGO_AT))
+    v2 = calibration.conservative_at_price(history, 'chicago', '2026-12-20', CHICAGO_AT, 0.192)
+    assert v2['version'] == 'fl-cal-v2' and v2['price_band'] == '0.10-0.20' and v2['n'] == 20
+    assert v1['p_yes'] > 0.192 + 0.07          # v1: a YES "edge" at 19.2c
+    assert v2['p_yes'] < 0.192                 # v2: no YES edge at 19.2c
+    assert v2['p_no'] > v1['p_no']
+
+
+def test_v2_never_counts_a_call_settled_after_the_decision():
+    late = [dict(c, settled_at=CHICAGO_AT + 1) for c in _calls(20, 1, 0.15, month=12)]
+    out = calibration.conservative_at_price(_calls(12, 4, 0.15) + late, 'chicago', '2026-12-20', CHICAGO_AT, 0.15)
+    assert out['n'] == 12 and out['pool_n'] == 12
+
+
+def test_v2_blocks_without_an_ask_or_with_too_few_calls_at_that_price():
+    import pytest
+    history = _calls(28, 3, 0.25)
+    for ask in (None, 0, 1, 'x'):
+        with pytest.raises(calibration.ColdStart, match='no YES ask'):
+            calibration.conservative_at_price(history, 'chicago', '2026-12-20', CHICAGO_AT, ask)
+    with pytest.raises(calibration.ColdStart, match='at YES ask 0.50-0.70'):
+        calibration.conservative_at_price(history + _calls(11, 2, 0.55, month=10), 'chicago', '2026-12-20',
+                                          CHICAGO_AT, 0.55)
+
+
+def test_price_bands_cover_every_ask_once():
+    assert [calibration.price_band(a) for a in (0.001, 0.0999, 0.10, 0.45, 0.69, 0.70, 0.999)] == [0, 0, 1, 4, 5, 6, 6]
+
+
+def test_a_polytherm_call_is_blocked_under_v2_until_it_records_prices(monkeypatch):
+    import freeze_ledger.build as b
+    monkeypatch.setattr(b.selection, 'choose', lambda *a: ('ptw-fitted', {'why': 'test'}))
+    cand = b.candidate('chicago', '2026-12-20', {'icao': 'KORD', 'zone': 'America/Chicago'},
+                       ad4_calls={}, ptw_forecasts={('chicago', '2026-12-20'): {
+                           'forecast_id': 'f1', 'model': 'fitted-weather', 'pick_band_id': 'mchicago-32',
+                           'pick_prob': 0.4, 'model_version': 'v', 'frozen_at': '2026-12-20T00:00:00Z'}},
+                       matched=[], ad4_outcomes=[], ptw_outcomes=[],
+                       markets={('chicago', '2026-12-20'): [{'market_id': 'mchicago', 'unit': 'C'}]},
+                       bands_by_market={'mchicago': band_rows('mchicago')},
+                       now=dt.datetime(2026, 12, 20, 0, 36, tzinfo=UTC))
+    assert cand['model'] == 'ptw-fitted' and 'fl-cal-v2' in cand['block'] and cand['calibration'] is None
+
+
+def test_the_call_ask_is_the_one_recorded_on_the_calls_own_bucket():
+    from freeze_ledger.build import call_ask
+    call = {'top_band_id': 'b1', 'market': {'b1': {'ask': 0.19, 'bid': 0.17}, 'b2': {'ask': 0.5}}}
+    assert call_ask(call) == 0.19
+    assert call_ask({'top_band_id': 'b3', 'market': call['market']}) is None
+    assert call_ask({'top_band_id': 'b1', 'market': None}) is None
+
+
+def test_a_city_day_v1_decided_is_not_decided_again_and_v1_entries_still_settle(monkeypatch):
+    import argparse
+    import freeze_ledger.store as st
+    import freeze_ledger_run as fl
+    seen = {}
+    monkeypatch.setattr(st, 'rest', lambda table, params: seen.setdefault(table, params) and [])
+    st.Store.decided(object.__new__(st.Store), policy.VERSIONS, ['2026-12-20'])
+    assert seen['freeze_ledger_decisions']['policy_version'] == 'in.(freeze-ledger-v2,freeze-ledger-v1)'
+
+    class Books:
+        asked = []
+
+        def book(self, version):
+            self.asked.append(version)
+            return [{'entry_id': f'e-{version}', 'state': 'open', 'band_id': 'b'}]
+
+        def band_resolution(self, ids):
+            return {}
+    out = fl.cmd_settle(Books(), argparse.Namespace(dry_run=True))
+    assert set(Books.asked) == {'freeze-ledger-v1', 'freeze-ledger-v2'} and out['open'] == 2

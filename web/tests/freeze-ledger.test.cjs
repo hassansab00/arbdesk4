@@ -73,15 +73,26 @@ test('the owner reads the ledger for the asked window, read-only and policy-scop
  assert.equal(body.days[2].realized,5.72);assert.equal(body.days[2].cards[0].state,'won');assert.equal(body.days[2].potentialProfit,0);
  assert.equal(body.promoted,false);
  for(const q of fake.seen.filter(q=>q.table&&q.table!=='v_ptw_accuracy'))
-  assert.ok(q.filters.some(([op,c,v])=>op==='eq'&&c==='policy_version'&&v==='freeze-ledger-v1'),`${q.table} is policy-scoped`);
+  assert.ok(q.filters.some(([op,c,v])=>op==='eq'&&c==='policy_version'&&v==='freeze-ledger-v2'),`${q.table} is policy-scoped`);
  const window=fake.seen.find(q=>q.table==='freeze_ledger_decisions').filters;
  assert.deepEqual(window.filter(f=>f[0]!=='eq'),[['gte','target_date','2026-12-18'],['lte','target_date','2026-12-20']]);
+});
+
+test('the retired v1 record stays readable when asked for, and v2 is the default',async()=>{
+ const fake=fakeClient({freeze_ledger_decisions:[],v_freeze_ledger_book:[],v_freeze_ledger_balance:[],freeze_ledger_reports:[],v_ptw_accuracy:[]});
+ const response=await withClient(fake,()=>route.GET(request('/api/freeze-ledger?days=1&to=2026-12-20&policy=freeze-ledger-v1',true)));
+ assert.equal(response.status,200);assert.equal((await response.json()).policy,'freeze-ledger-v1');
+ for(const q of fake.seen.filter(q=>q.table&&q.table!=='v_ptw_accuracy'))
+  assert.ok(q.filters.some(([op,c,v])=>op==='eq'&&c==='policy_version'&&v==='freeze-ledger-v1'),`${q.table} reads v1`);
+ const plain=await withClient(fakeClient({freeze_ledger_decisions:[],v_freeze_ledger_book:[],v_freeze_ledger_balance:[],freeze_ledger_reports:[],v_ptw_accuracy:[]}),
+  ()=>route.GET(request('/api/freeze-ledger?days=1&to=2026-12-20',true)));
+ assert.equal((await plain.json()).policy,'freeze-ledger-v2');
 });
 
 test('a bad window is refused, and a failed read is a 503 with nothing substituted',async()=>{
  const fake=fakeClient({});
  await withClient(fake,async()=>{
-  for(const q of ['days=0','days=61','days=2.5','days=x','to=2026-13-40','to=yesterday'])
+  for(const q of ['days=0','days=61','days=2.5','days=x','to=2026-13-40','to=yesterday','policy=freeze-ledger-v3','policy='])
    assert.equal((await route.GET(request('/api/freeze-ledger?'+q,true))).status,400,q);
  });
  const broken=fakeClient({},{fail:'v_freeze_ledger_book'});

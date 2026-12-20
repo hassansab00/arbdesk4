@@ -56,7 +56,7 @@ def cmd_decide(store, args, capture_book=None, budget=None, clock=None):
     now = clock()
     sites = build.roster(store.cities())
     targets = [str(now.date() + dt.timedelta(days=k)) for k in (0, 1, 2)]
-    decided = store.decided(policy.VERSION, targets)
+    decided = store.decided(policy.VERSIONS, targets)
     due, missed = build.schedule(now, sites, targets, decided)
     out = {'due': len(due), 'missed': len(missed), 'decisions': [], 'entries': []}
     for city, target in missed:
@@ -125,7 +125,7 @@ def _unix(value):
 
 
 def cmd_settle(store, args):
-    open_entries = [e for e in store.book(policy.VERSION) if e['state'] == 'open']
+    open_entries = [e for v in policy.VERSIONS for e in store.book(v) if e['state'] == 'open']
     rows = reports.settle(open_entries, store.band_resolution({e['band_id'] for e in open_entries}))
     if not args.dry_run:
         for r in rows:

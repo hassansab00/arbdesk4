@@ -3,6 +3,8 @@ from common import insert, rest, rest_all
 
 from ptw.store import Store as PtwStore, _in
 
+from .build import call_ask
+
 DECISION_COLUMNS = ('policy_version', 'calibration_version', 'calibration_promoted', 'city_key', 'target_date',
                     'station', 'freeze_at', 'status', 'reason', 'model', 'selection', 'call', 'market_id', 'band_id',
                     'bucket', 'side', 'calibration', 'quotes', 'edge_yes', 'edge_no', 'edge', 'observation_note')
@@ -15,7 +17,7 @@ class Store(PtwStore):
     def ad4_calls(self, dates):
         rows = rest_all('prediction_checkpoints', {
             'select': 'checkpoint_id,city_key,target_date,decided_at,engine_version,top_band_id,top_prob,inputs_ok,'
-                      'block_reason', 'checkpoint': 'eq.d1_eve', 'target_date': _in(dates)}, order='checkpoint_id')
+                      'block_reason,market', 'checkpoint': 'eq.d1_eve', 'target_date': _in(dates)}, order='checkpoint_id')
         out = {}
         for r in rows:
             out.setdefault((r['city_key'], str(r['target_date'])), []).append(r)
@@ -32,8 +34,13 @@ class Store(PtwStore):
                         order='forecast_id')
 
     def ad4_outcomes(self):
-        return rest_all('fact_checkpoint_outcome', {'select': 'checkpoint_id,city_key,target_date,decided_at,hit,settled_at',
+        """Settled d1_eve calls, each with `ask`: the YES ask on its top bucket recorded on the call (fl-cal-v2)."""
+        rows = rest_all('fact_checkpoint_outcome', {'select': 'checkpoint_id,city_key,target_date,decided_at,hit,settled_at',
                                                      'checkpoint': 'eq.d1_eve'}, order='checkpoint_id')
+        asks = {r['checkpoint_id']: call_ask(r) for r in rest_all(
+            'prediction_checkpoints', {'select': 'checkpoint_id,top_band_id,market', 'checkpoint': 'eq.d1_eve'},
+            order='checkpoint_id')}
+        return [dict(r, ask=asks.get(r['checkpoint_id'])) for r in rows]
 
     def market_state(self, dates):
         rows = rest_all('markets', {'select': 'market_id,closed', 'resolution_date': _in(dates)}, order='market_id')
@@ -49,8 +56,9 @@ class Store(PtwStore):
                 out[key] = (None if r['err_corr'] is None else float(r['err_corr']), r['n_days'])
         return out
 
-    def decided(self, policy, dates):
-        rows = rest('freeze_ledger_decisions', {'select': 'city_key,target_date', 'policy_version': f'eq.{policy}',
+    def decided(self, policies, dates):
+        """City-days any of these policy versions decided: one decision per city-day across versions."""
+        rows = rest('freeze_ledger_decisions', {'select': 'city_key,target_date', 'policy_version': _in(policies),
                                                 'target_date': _in(dates)})
         return {(r['city_key'], str(r['target_date'])) for r in rows}
 
