@@ -31,17 +31,27 @@ function fakeClient(tables,{fail}={}){
 }
 async function withClient(fake,fn){const prior=auth.serviceClient;auth.serviceClient=()=>fake.client;try{return await fn();}finally{auth.serviceClient=prior;}}
 
-test('no owner session, no FreezeLedger, in either sign-in mode',async()=>{
+test('with sign-in required, no owner session, no FreezeLedger',async()=>{
  const fake=fakeClient({});
- await withClient(fake,async()=>{for(const mode of [undefined,'required']){
-  if(mode)process.env.OPERATOR_SIGN_IN=mode;else delete process.env.OPERATOR_SIGN_IN;
-  const response=await route.GET(request());assert.equal(response.status,401);
-  assert.equal(response.headers.get('cache-control'),'private, no-store, max-age=0');
-  const forged=await route.GET(new Request(site+'/api/freeze-ledger',{headers:{cookie:'ad4-original-side-owner='+'c'.repeat(64)}}));
-  assert.equal(forged.status,401);
- }});
- delete process.env.OPERATOR_SIGN_IN;
+ await withClient(fake,async()=>{process.env.OPERATOR_SIGN_IN='required';
+  try{const response=await route.GET(request());assert.equal(response.status,401);
+   assert.equal(response.headers.get('cache-control'),'private, no-store, max-age=0');
+   const forged=await route.GET(new Request(site+'/api/freeze-ledger',{headers:{cookie:'ad4-original-side-owner='+'c'.repeat(64)}}));
+   assert.equal(forged.status,401);}finally{delete process.env.OPERATOR_SIGN_IN;}
+ });
  assert.ok(fake.seen.every(q=>q.rpc==='verify_original_side_session'),'no table is read before the owner is known');
+});
+
+// Hassan, 20 Dec: "Im the only one using ... So no gating accross the platform".
+test('with sign-in off, FreezeLedger is read without a session and no session is looked up',async()=>{
+ const fake=fakeClient({freeze_ledger_decisions:[decision('kuala_lumpur','2026-12-19','Qualified')],v_freeze_ledger_book:[],
+  v_freeze_ledger_balance:[],freeze_ledger_reports:[],v_ptw_accuracy:[]});
+ await withClient(fake,async()=>{delete process.env.OPERATOR_SIGN_IN;
+  const response=await route.GET(request('/api/freeze-ledger?days=14'));assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'private, no-store, max-age=0');
+ });
+ assert.ok(!fake.seen.some(q=>q.rpc),'no owner RPC with sign-in off');
+ assert.ok(fake.seen.some(q=>q.table==='freeze_ledger_decisions'));
 });
 
 test('the owner reads the ledger for the asked window, read-only and policy-scoped',async()=>{

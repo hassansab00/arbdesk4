@@ -103,11 +103,12 @@ test('route checks session and current account before GitHub and preserves priva
  const f=fixture(),previous=auth.serviceClient,previousFetch=global.fetch,previousToken=process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN;
  auth.serviceClient=()=>f.client;global.fetch=f.fetcher;process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN='fixture-private-read';
  const request=authorized=>new Request('https://desk.example/api/original-sides?op=call&call='+call,{headers:authorized?{cookie:'ad4-original-side-owner='+'a'.repeat(64)}:{}});
- try{let r=await route.GET(request(false));assert.equal(r.status,401);assert.equal(f.calls.length,0);
+ // An anonymous caller is refused when sign-in is required; with it off the server resolves the sole owner.
+ try{process.env.OPERATOR_SIGN_IN='required';let r=await route.GET(request(false));assert.equal(r.status,401);assert.equal(f.calls.length,0);delete process.env.OPERATOR_SIGN_IN;
   r=await route.GET(request(true));assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/private, no-store/);assert.equal((await r.json()).data.call_id,call);
   f.flags({deny:true});f.calls.length=0;r=await route.GET(request(true));assert.equal(r.status,403);assert.equal(f.calls.length,0);
   f.flags({deny:false,upstreamFailure:true});r=await route.GET(request(true));assert.equal(r.status,503);assert.equal((await r.json()).data,null);
- }finally{auth.serviceClient=previous;global.fetch=previousFetch;if(previousToken===undefined)delete process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN;else process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN=previousToken;}
+ }finally{auth.serviceClient=previous;global.fetch=previousFetch;delete process.env.OPERATOR_SIGN_IN;if(previousToken===undefined)delete process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN;else process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN=previousToken;}
 });
 
 test('an empty sealed list reads exactly as a manifest that lists none',async()=>{

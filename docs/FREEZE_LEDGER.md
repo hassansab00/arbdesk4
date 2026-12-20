@@ -281,7 +281,10 @@ The page at `/freeze-ledger` shows these cards per trade date with their
 potential and settled P&L. Every date in the range is listed, including a
 date with no rows, so a missed day is visible. The page also shows both
 ledgers' balances, the reports, and PolyTherm's accuracy against settlement.
-The route is read-only and needs an owner session, like `/api/polytherm`.
+The route is read-only and follows the platform's sign-in switch (Hassan, 20 Dec: "Im the only one using ... So no gating accross the platform"):
+open while sign-in is off, and an owner session or the private operator with
+`OPERATOR_SIGN_IN=required`. `/api/polytherm`, `/api/private-archive` and
+`/api/original-sides` follow the same switch.
 
 ## Run commands
 
@@ -321,8 +324,8 @@ npm test --prefix tests/database        # includes freeze-ledger.cjs
   - the settlement arithmetic;
   - one report per kind and date;
   - append-only rows, and service-only access.
-- `web/tests/freeze-ledger.test.cjs` covers the owner gate in both sign-in
-  modes, the read-only and policy-scoped reads, the window, and the 503 with
+- `web/tests/freeze-ledger.test.cjs` covers the open read with sign-in off and
+  the owner gate with sign-in required, the read-only and policy-scoped reads, the window, and the 503 with
   nothing substituted.
 
 **Not verified or blocked:**

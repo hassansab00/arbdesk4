@@ -8,6 +8,7 @@ node_modules/
 web/node_modules/
 web/.next/
 web/.route-test/
+web/.polytherm-test/
 web/out/
 *.log
 web/tsconfig.tsbuildinfo
