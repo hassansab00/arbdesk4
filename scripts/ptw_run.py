@@ -3,21 +3,25 @@
     python scripts/ptw_run.py fit      [--target YYYY-MM-DD] [--dry-run]
     python scripts/ptw_run.py infer    [--at ISO-UTC] [--dry-run]
     python scripts/ptw_run.py backfill --first YYYY-MM-DD --last YYYY-MM-DD [--dry-run]
-    python scripts/ptw_run.py catchup  [--days N] [--budget S] [--at ISO-UTC] [--dry-run]
+    python scripts/ptw_run.py catchup  [--days N] [--budget S] [--workers W] [--at ISO-UTC] [--dry-run]
     python scripts/ptw_run.py score
     python scripts/ptw_run.py accuracy
 
-`fit` trains once for a target date from verified settlements available
-before now. `infer` writes the d1_eve forecast of every city whose 18:00-local
+`fit` trains for a target date from verified settlements available before
+now. A fitted state is final for its target. A refusal is tried again on a
+later run only when more usable training rows exist than it had, at most
+MAX_FIT_ATTEMPTS times (20261225090000). `infer` writes the d1_eve forecast of every city whose 18:00-local
 freeze fell in the last 75 minutes, from cycles fetched now. `backfill` fetches
 past days' D-1 cycles for training only; those rows can never be forecasts.
 `catchup` is the bounded backfill the hourly tick runs: the newest days of
 tomorrow's training window (D-32..D-2) that still lack a row, at most `--days`
-of them, in chunks of `--chunk` stations, starting no request after
-`--budget` seconds (each request times out after 15 s). A chunk is saved as
-soon as it is fetched; a chunk the budget cut off is not saved and is asked
-again next run. A day the API no longer serves is saved incomplete, so it is
-never asked for again.
+of them, one station-day at a time on `--workers` threads, starting no request
+after `--budget` seconds (each request times out after 15 s). A station-day is
+saved as soon as it is fetched; one the budget cut off is not saved and is
+asked again next run. A station-day the API answered but could not serve is
+saved incomplete and never asked again. One refused only for a transient
+reason (cycles.transient: a timeout, a connection error, a rate limit) is
+asked again as a new attempt, at most MAX_INPUT_ATTEMPTS in all.
 `score` scores made forecasts against confirmed venue winners (ptw_score());
 `accuracy` prints v_ptw_accuracy, v_ptw_coverage and v_ptw_reliability. Those
 two need no engine.
@@ -29,10 +33,13 @@ import datetime as dt
 import json
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from ptw import cycles, engine as engine_mod, runner
 
 CATCHUP_REQUEST_S = 15   # a catch-up request's own timeout: the budget is checked between requests
+MAX_INPUT_ATTEMPTS = 4   # ptw_inputs_attempt_bounds
+MAX_FIT_ATTEMPTS = 24    # ptw_fits_attempt_bounds
 
 
 def _now(at=None):
@@ -49,17 +56,25 @@ def _labels(eng, store, first, last):
 def cmd_fit(eng, store, args, manifest):
     now = _now(args.at)
     target = dt.date.fromisoformat(args.target) if args.target else now.date() + dt.timedelta(days=1)
-    if store.fit_for(runner.POLICY, str(target)):
+    earlier = store.fits_for(runner.POLICY, str(target))
+    if any(f.get('status') == 'fitted' for f in earlier):
         return {'status': 'exists', 'target': str(target)}
+    if len(earlier) >= MAX_FIT_ATTEMPTS:
+        return {'status': 'refused_final', 'target': str(target), 'attempts': len(earlier)}
     stations, excluded = runner.roster(store.cities())
     first, last = runner.training_window(target)
     label_map, label_excluded = _labels(eng, store, first, last)
     record, _ = runner.fit(eng, stations, store.inputs(first, last), label_map,
                            label_excluded + [{'key': s['city_key'], 'reason': s['reason']} for s in excluded],
                            target, now.timestamp(), manifest)
+    record['attempt'] = len(earlier) + 1
+    if earlier and record['status'] != 'fitted' and record['rows'] <= int(earlier[-1].get('row_count') or 0):
+        # Nothing new to learn from: the same refusal is not written again.
+        return {'status': 'unchanged', 'target': str(target), 'rows': record['rows'], 'dates': record['dates'],
+                'attempts': len(earlier), 'refusal': record.get('refusal')}
     if not args.dry_run:
         store.save_fit(record)
-    return {k: record[k] for k in ('status', 'fit_for_target', 'rows', 'dates', 'cycle_mix')} | (
+    return {k: record[k] for k in ('status', 'fit_for_target', 'rows', 'dates', 'cycle_mix', 'attempt')} | (
         {'refusal': record['refusal']} if record['status'] != 'fitted' else {})
 
 
@@ -121,7 +136,8 @@ def cmd_backfill(eng, store, args, manifest, get=None):
             'incomplete': [x for x in out if not x[2]][:20]}
 
 
-def _backfill_day(eng, store, stations, day, have, get, dry_run, out, deadline=None, monotonic=time.monotonic):
+def _backfill_day(eng, store, stations, day, have, get, dry_run, out, deadline=None, monotonic=time.monotonic,
+                  attempt=1):
     group = [s for s in stations if (s[0], str(day)) not in have]
     if not group:
         return []
@@ -129,11 +145,32 @@ def _backfill_day(eng, store, stations, day, have, get, dry_run, out, deadline=N
                                           monotonic=monotonic)
     for station in group:
         row = runner.input_row(eng, station, day, selected[station[0]], receipts, 'training_backfill',
-                               runner.BACKFILL, dt.datetime.now(dt.timezone.utc))
+                               runner.BACKFILL, dt.datetime.now(dt.timezone.utc), attempt=attempt)
         if not dry_run:
             store.save_input(row)
         out.append((station[0], str(day), row['complete'], sorted(row['maxima_c'])))
     return receipts
+
+
+def _work(inputs):
+    """{(city, day): next attempt} for station-days still to ask; others are done.
+
+    Done: a complete input of any purpose; a forecast input; an incomplete
+    backfill whose refusal was not transient (the API answered); or the last
+    allowed attempt. Otherwise the next attempt number.
+    """
+    keys = {}
+    for r in inputs:
+        keys.setdefault((r['city_key'], str(r['target_date'])), []).append(r)
+    todo = {}
+    for key, rows in keys.items():
+        if any(r.get('complete') for r in rows) or any(r.get('purpose') != 'training_backfill' for r in rows):
+            continue
+        last = max(rows, key=lambda r: int(r.get('attempt') or 1))
+        n = int(last.get('attempt') or 1)
+        if n < MAX_INPUT_ATTEMPTS and any(cycles.transient(a) for a in (last.get('attempts') or [])):
+            todo[key] = n + 1
+    return todo, set(keys)
 
 
 def _request_stats(receipts):
@@ -152,39 +189,46 @@ def _request_stats(receipts):
 
 
 def cmd_catchup(eng, store, args, manifest, get=None, monotonic=time.monotonic):
-    """The newest missing days of tomorrow's training window, bounded in days, chunk size and time."""
+    """The newest missing days of tomorrow's training window, bounded in days, workers and time."""
     now = _now(args.at)
     first, last = runner.training_window(now.date() + dt.timedelta(days=1))
     last = min(last, now.date() - dt.timedelta(days=2))   # settled past days only, as `backfill`
     stations, _ = runner.roster(store.cities())
-    have = {(r['city_key'], str(r['target_date'])) for r in store.inputs(first, last)}
-    missing = []
-    day = last
+    retry, seen = _work(store.inputs(first, last))
+    jobs_by_day, day = {}, last
     while day >= first:
-        if any((s[0], str(day)) not in have for s in stations):
-            missing.append(day)
+        for s in stations:
+            key = (s[0], str(day))
+            if key in retry or key not in seen:
+                jobs_by_day.setdefault(day, []).append((s, retry.get(key, 1)))
         day -= dt.timedelta(days=1)
+    missing = sorted(jobs_by_day, reverse=True)
+    chosen = missing[:max(0, args.days)]
+    jobs = [(d, s, n) for d in chosen for s, n in jobs_by_day[d]]
     get = get or cycles.http_get(timeout=CATCHUP_REQUEST_S)
-    started, out, tried, receipts, stopped = monotonic(), [], [], [], None
+    started, out = monotonic(), []
     deadline = started + args.budget
-    chunk = max(1, args.chunk)
-    for day in missing[:max(0, args.days)]:
-        group = [s for s in stations if (s[0], str(day)) not in have]
-        tried.append(str(day))
-        for i in range(0, len(group), chunk):
-            try:
-                receipts += _backfill_day(eng, store, group[i:i + chunk], day, have, get, args.dry_run, out,
-                                          deadline=deadline, monotonic=monotonic)
-            except cycles.OutOfTime as cut:
-                receipts += cut.receipts
-                stopped = f'budget: {day} cut at station {i + 1} of {len(group)}, not saved'
-                break
-        if stopped:
-            break
-    now_have = have | {(x[0], x[1]) for x in out}
-    left = sum(1 for d in missing if any((s[0], str(d)) not in now_have for s in stations))
-    return {'window': [str(first), str(last)], 'missing_days': len(missing), 'tried': tried, 'left': left,
-            'rows': len(out), 'complete': sum(1 for x in out if x[2]), 'stopped': stopped,
+
+    def one(job):
+        d, station, n = job
+        try:
+            return _backfill_day(eng, store, [station], d, set(), get, args.dry_run, out, deadline=deadline,
+                                 monotonic=monotonic, attempt=n), False
+        except cycles.OutOfTime as cut:
+            return cut.receipts, True
+
+    receipts, cut = [], 0
+    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+        for got, was_cut in pool.map(one, jobs):
+            receipts += got
+            cut += was_cut
+    done = {(x[0], x[1]) for x in out}
+    left_keys = {(s[0], str(d)) for d in missing for s, _ in jobs_by_day[d]} - done
+    return {'window': [str(first), str(last)], 'missing_days': len(missing), 'tried': [str(d) for d in chosen],
+            'left': len({k[1] for k in left_keys}), 'left_station_days': len(left_keys),
+            'retried': sum(1 for d, s, n in jobs if n > 1 and (s[0], str(d)) in done),
+            'rows': len(out), 'complete': sum(1 for x in out if x[2]),
+            'stopped': f'budget: {cut} station-day(s) cut, not saved' if cut else None,
             'seconds': round(monotonic() - started, 2), **_request_stats(receipts)}
 
 
@@ -197,7 +241,7 @@ def main(argv=None):
     p.add_argument('--last')
     p.add_argument('--days', type=int, default=2, help='catchup: most days per run')
     p.add_argument('--budget', type=float, default=35.0, help='catchup: start no request after this many seconds')
-    p.add_argument('--chunk', type=int, default=10, help='catchup: stations per saved chunk')
+    p.add_argument('--workers', type=int, default=1, help='catchup: station-days asked at once')
     p.add_argument('--dry-run', action='store_true')
     args = p.parse_args(argv)
     from common import log_run
