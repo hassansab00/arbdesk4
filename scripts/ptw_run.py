@@ -78,7 +78,11 @@ def cmd_fit(eng, store, args, manifest):
         {'refusal': record['refusal']} if record['status'] != 'fitted' else {})
 
 
-def cmd_infer(eng, store, args, manifest, get=None):
+INFER_BUDGET_S = 45.0   # infer: no request starts after this; see cycles.fetch_day_by_family
+
+
+def cmd_infer(eng, store, args, manifest, get=None, monotonic=time.monotonic):
+    deadline = monotonic() + INFER_BUDGET_S
     now = _now(args.at)
     stations, _ = runner.roster(store.cities())
     dates = [str(now.date() + dt.timedelta(days=k)) for k in (0, 1, 2)]
@@ -94,7 +98,8 @@ def cmd_infer(eng, store, args, manifest, get=None):
         by_target.setdefault(target, []).append(station)
     for target, group in sorted(by_target.items()):
         day = dt.date.fromisoformat(target)
-        selected, receipts = cycles.fetch_day(eng, [s[:4] for s in group], day, get)
+        selected, receipts = cycles.fetch_day_by_family(eng, [s[:4] for s in group], day, get,
+                                                        deadline=deadline, monotonic=monotonic)
         fit_record = store.fit_for(runner.POLICY, target)
         training = None
         for station in group:

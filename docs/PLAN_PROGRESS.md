@@ -3087,3 +3087,32 @@ the app only.
     such a refusal now stops the station's family instead of falling back to
     an older cycle, and the tick asks 4 at a time. The 10:36Z rows that may
     have fallen back are kept; their count is not measured.
+
+### The d1_eve forecast is saved even when the weather API is slow, part 8 (20 Dec 2026)
+
+- **What the ticks showed** (from their logs):
+  - 15:36Z (run 50644772255): the first fitted PolyTherm state, for 21 Dec,
+    attempt 7, with 294 rows over 7 dates.
+  - The next step, `ptw_run.py infer`, was killed at its 100 s backstop
+    (exit 124) and printed nothing. It was also killed at 12:38Z. It took
+    87 s at 10:38Z and 57 s at 13:38Z.
+  - The catch-up in the same 15:36Z run saw 7 ReadTimeouts.
+- **Cause:** infer asked the three model families one after another, up to
+  8 requests per day of up to 25 s each. Its rows are saved only after
+  every request returns, so a killed run saved nothing. The hour's freeze
+  window is 75 minutes, so that city-day's forecast is lost: no later run
+  may ask it again.
+- **Fix:**
+  - `cycles.fetch_day_by_family` asks the families side by side, each with
+    `fetch_day`'s own cycle order and acceptance. A test proves it selects
+    and records the same as one after another.
+  - It stops at a deadline rather than raising. A family still pending gets
+    one "out of time" refusal, so the row is saved incomplete and the
+    forecast blocked, with the reason.
+  - `ptw_run.py infer` starts no request after 45 s, and each request takes
+    25 s at most. The tick's backstop for the step goes from 100 s to 115 s,
+    inside its unchanged 2-minute step timeout and the job's unchanged
+    20 minutes.
+- **Not verified:** the first tick on this change. Also not measured: how long
+  infer's training load takes. The fit's took 31 s at 15:36Z.
+

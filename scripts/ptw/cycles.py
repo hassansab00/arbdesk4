@@ -61,8 +61,11 @@ def http_get(session=None, timeout=TIMEOUT_S):
     return get
 
 
+OUT_OF_TIME = 'out of time: the run\'s deadline passed before this cycle was asked'
+
+
 def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None, monotonic=time.monotonic,
-              stop_on_transient=False):
+              stop_on_transient=False, on_deadline='raise'):
     """stations: [(city_key, lat, lon, zone)]. Returns (selected, receipts).
 
     selected: {city_key: {family: packet}}; receipts: one per station, family
@@ -75,6 +78,10 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None
     that family. Falling back is for a cycle the API does not have; after a
     timeout or a rate limit it would train on an older run than the collector
     would have used. The station-day stays incomplete and is asked again.
+    `on_deadline='stop'` (the forward run): instead of raising, every station
+    still pending in a family gets one refused receipt (OUT_OF_TIME, the cycle
+    it would have asked next) and the family stops there, so what was received
+    is kept and the miss is recorded. The station-day is then incomplete.
     """
     clock = clock or (lambda: dt.datetime.now(dt.timezone.utc))
     selected = {s[0]: {} for s in stations}
@@ -91,7 +98,13 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None
                          timezone='UTC', forecast_days=3, hourly=','.join(needed), models=family, run=run)
             url = engine.ENDPOINT + '?' + urlencode(query)
             if deadline is not None and monotonic() >= deadline:
-                raise OutOfTime(receipts)
+                if on_deadline != 'stop':
+                    raise OutOfTime(receipts)
+                for city, *_ in roster:
+                    receipts.append({'city_key': city, 'family': family, 'initialization_at': run + ':00Z',
+                                     'fallback': hour != order[0], 'accepted': False, 'refusal': OUT_OF_TIME,
+                                     'asked_at': None, 'received_at': None, 'source_url': url})
+                break
             asked_at = clock()
             try:
                 result = get(url)
@@ -125,4 +138,29 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None
                     if stop_on_transient and transient(receipt):
                         del pending[city]   # not offered an older cycle; asked again later
                 receipts.append(receipt)
+    return selected, receipts
+
+
+def fetch_day_by_family(engine, stations, day, get, clock=None, deadline=None, monotonic=time.monotonic):
+    """fetch_day with each family's cycles asked in its own thread, stopping (not raising) at `deadline`.
+
+    The forward run (20 Dec, 12:38Z and 15:38Z): the families one after the
+    other, up to 8 requests of up to TIMEOUT_S each, ran past the step's 100 s
+    and saved nothing for the hour's freeze. Each family's cycle order and
+    acceptance are exactly fetch_day's; only the families overlap in time.
+    Receipts come back in the engine's family order.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    families = list(engine.CYCLES.items())
+    with ThreadPoolExecutor(max_workers=len(families)) as pool:
+        futures = [pool.submit(fetch_day, engine, stations, day, get, clock=clock, cycles={family: order},
+                               deadline=deadline, monotonic=monotonic, on_deadline='stop')
+                   for family, order in families]
+        parts = [f.result() for f in futures]
+    selected = {s[0]: {} for s in stations}
+    receipts = []
+    for part_selected, part_receipts in parts:
+        for city, packets in part_selected.items():
+            selected[city].update(packets)
+        receipts.extend(part_receipts)
     return selected, receipts
