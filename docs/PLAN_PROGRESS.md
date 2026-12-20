@@ -3054,3 +3054,29 @@ the app only.
   - The fit for 21 Dec refused with 30 rows over 1 date.
   - The first fit is expected for 22 Dec, at 00:36Z on 21 Dec. That is not
     yet verified.
+
+### A refused request or fit is asked again, part 7 (20 Dec 2026)
+
+- **What the ticks showed** (01:36Z to 09:36Z, 20 Dec, from their logs):
+  - Finishing 17 Dec took 8 runs. Most runs made 3 to 9 requests, most taking
+    the full 15 s (`ReadTimeout`).
+  - The 07:36Z run (50597227520) was refused 144 times by Open-Meteo, "Daily
+    API request limit exceeded". Its 18 station-days were saved incomplete
+    and then counted as done, so they were never asked again.
+  - The fit for 21 Dec, refused at 00:36Z, held all day: `ptw_fits` allowed
+    one row per target.
+- **Fix** (`20261225090000_ptw_retry_after_refusal.sql`, `ptw_run.py`):
+  - `ptw_inputs` and `ptw_fits` gain `attempt`. Rows stay immutable; a retry
+    is a new row. Triggers allow an input retry only after an incomplete
+    attempt (at most 4, training backfill only) and a fit retry only after a
+    refused one, with a later cutoff (at most 24, never after a fitted state).
+  - The catch-up asks again only refusals `cycles.transient` names: a timeout,
+    a connection error, HTTP 429 or 5xx, a request limit. A cycle the API
+    answered but could not serve stays final.
+  - Station-days are asked 6 at a time (`--workers 6`), at most 3 days a run,
+    within the same 35 s budget and 70 s backstop.
+  - A refused fit is retried on a later tick only when more usable rows exist
+    than it had; otherwise nothing is written (`unchanged`).
+  - Training takes a complete attempt over an incomplete one.
+- **Not verified:** the first tick on this change, and whether the runner's
+  daily request limit still holds the catch-up back.

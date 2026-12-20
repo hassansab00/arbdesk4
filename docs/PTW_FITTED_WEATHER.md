@@ -136,20 +136,30 @@ PYTHONPATH=scripts python scripts/ptw_run.py infer --dry-run
 PYTHONPATH=scripts python scripts/ptw_run.py backfill --first 2026-11-17 --last 2026-12-17 --dry-run
 ```
 
-- `fit` trains once for tomorrow's target. Pass `--target` to name another
-  target date.
+- `fit` trains for tomorrow's target. Pass `--target` to name another
+  target date. A fitted state is final for its target. A refusal is tried
+  again on a later run, as the next `attempt`, only when more usable training
+  rows exist than it had, at most 24 attempts
+  (`20261225090000_ptw_retry_after_refusal.sql`).
 - `infer` freezes every city whose 18:00-local freeze fell in the last 75
   minutes.
 - `backfill` fetches past days' cycles for training only.
 - `catchup` is the bounded backfill the hourly tick runs before `fit`.
-  - It takes at most `--days` (2) of the newest days in tomorrow's training
-    window (D-32..D-2, cut to settled days) that still lack a row.
-  - It fetches them `--chunk` (10) stations at a time.
+  - It takes at most `--days` (the tick passes 3) of the newest days in
+    tomorrow's training window (D-32..D-2, cut to settled days) that still
+    lack a row.
+  - It fetches one station-day per call, `--workers` (the tick passes 6) at
+    once.
   - It starts no request after `--budget` (35 s), and each request times out
     after 15 s.
-  - A chunk is saved when it is fetched. A chunk the budget cut is not saved,
-    and the next run asks for it again.
-  - A day the API does not serve is saved incomplete and never asked for again.
+  - A station-day is saved when it is fetched. One the budget cut is not
+    saved, and the next run asks for it again.
+  - A station-day the API answered but could not serve is saved incomplete and
+    never asked for again.
+  - One refused only for a transient reason (`cycles.transient`: a timeout, a
+    connection error, HTTP 429 or 5xx, a request limit) is asked again as a new
+    row with the next `attempt`, at most 4 attempts. Training takes a complete
+    attempt over an incomplete one.
   - It prints its request count, its longest request and any refusals.
 
   The first version checked its budget only between whole days. On the 22:36Z
@@ -175,6 +185,20 @@ PYTHONPATH=scripts python scripts/ptw_run.py backfill --first 2026-11-17 --last 
   - At this pace, 7 full dates (329 rows) take about 11 hours, so the first
     fit should be the one for 22 Dec, at 00:36Z on 21 Dec. That assumes the API
     keeps serving older runs, which is not measured yet.
+
+  The ticks from 01:36Z to 09:36Z on 20 Dec (from their logs) showed why it
+  did not:
+  - Finishing 17 Dec took 8 runs. Most runs made 3 to 9 requests, most of
+    them taking the full 15 s (`ReadTimeout`).
+  - The 07:36Z run was refused 144 times by Open-Meteo, "Daily API request
+    limit exceeded", on the runner. Its 18 station-days were saved incomplete
+    and, until this change, counted as done.
+  - The fit for 21 Dec, refused at 00:36Z, was not tried again all day.
+
+  So, since 20 Dec: station-days are asked 6 at a time, transient refusals are
+  asked again, and a refused fit is retried when it has more rows. Whether the
+  runner's daily request limit still holds the catch-up back is not measured
+  yet.
 - `score` runs `ptw_score()`. `accuracy` prints the three views. Neither needs
   the engine.
 - Without `--dry-run` each command writes and logs to `ingest_log` as
@@ -192,6 +216,10 @@ node tests/database/ptw-fitted-weather.cjs
 
 ```bash
 node tests/database/ptw-accuracy.cjs
+```
+
+```bash
+node tests/database/ptw-retry.cjs
 ```
 
 In CI, `tests/test_ptw.py` runs the runner against a public stand-in engine

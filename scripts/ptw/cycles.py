@@ -11,6 +11,8 @@ credential. Packets themselves are returned to the caller, never cached here:
 a failed refresh cannot fall back to an older packet.
 """
 import datetime as dt
+import re
+import threading
 import time
 from urllib.parse import urlencode
 
@@ -25,11 +27,32 @@ class OutOfTime(Exception):
         self.receipts = receipts
 
 
+# A refusal that says nothing about whether the API serves the cycle: the
+# request did not complete (a requests exception's name), or the API was
+# rate-limited or failing (429, 5xx, its daily or minutely limit). Seen on
+# 20 Dec: "ReadTimeout" and "Daily API request limit exceeded". A cycle the
+# API answered and could not serve is not transient.
+TRANSIENT_STATUS = {429} | set(range(500, 600))
+TRANSIENT_REASON = re.compile(r'Timeout|Connection|ProxyError|SSLError|ChunkedEncoding|limit exceeded|too many requests',
+                              re.IGNORECASE)
+
+
+def transient(receipt):
+    """True when this receipt's refusal can be asked again (see TRANSIENT_REASON)."""
+    if receipt.get('accepted') or not receipt.get('refusal'):
+        return False
+    status = receipt.get('status')
+    return (isinstance(status, int) and status in TRANSIENT_STATUS) or bool(TRANSIENT_REASON.search(receipt['refusal']))
+
+
 def http_get(session=None, timeout=TIMEOUT_S):
     import requests
-    s = session or requests.Session()
+    local = threading.local()   # one session per thread: the catch-up asks stations in parallel
 
     def get(url):
+        s = session or getattr(local, 'session', None)
+        if s is None:
+            s = local.session = requests.Session()
         r = s.get(url, timeout=timeout)
         if r.status_code != 200:
             return {'error': True, 'status': r.status_code, 'reason': (r.text or '')[:200]}
@@ -90,5 +113,7 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None
                     del pending[city]
                 elif isinstance(packet, dict) and packet.get('error'):
                     receipt['refusal'] = str(packet.get('reason') or packet.get('status'))[:200]
+                    if isinstance(packet.get('status'), int):
+                        receipt['status'] = packet['status']
                 receipts.append(receipt)
     return selected, receipts
