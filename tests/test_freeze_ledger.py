@@ -656,7 +656,7 @@ def test_the_fit_step_catches_up_first_and_reports_a_failed_catchup(tmp_path):
         out = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', s['run']],
                              cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30)
         calls = (tmp_path / 'calls.txt').read_text().splitlines()
-        assert calls == ['scripts/ptw_run.py catchup --days 3 --budget 35 --workers 6', 'scripts/ptw_run.py fit']
+        assert calls == ['scripts/ptw_run.py catchup --days 3 --budget 35 --workers 4', 'scripts/ptw_run.py fit']
         assert out.returncode == int(rc), 'the fit runs either way; a failed catch-up fails the step'
 
 

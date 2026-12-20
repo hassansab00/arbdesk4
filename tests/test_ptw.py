@@ -778,3 +778,32 @@ def test_a_refused_fit_is_tried_again_only_when_there_is_more_to_learn_from(monk
     assert fitted['status'] == 'fitted' and fitted['attempt'] == 3
     assert store.fit_for(runner.POLICY, '2026-12-21')['status'] == 'fitted'
     assert ptw_run.cmd_fit(fake, store, args, 'f' * 64)['status'] == 'exists'
+
+
+def test_too_many_concurrent_requests_is_transient():
+    """10:36Z, 20 Dec, 6 workers: 81 refusals with this body."""
+    assert cycles.transient({'accepted': False, 'refusal': '{"error":true,"reason":"Too many concurrent requests"}'})
+
+
+def test_the_catchup_never_trains_on_an_older_cycle_because_of_a_rate_limit():
+    """A fallback cycle is for a run the API does not have. After a transient
+    refusal the station-day stops, stays incomplete and is asked again; after
+    an answer that the run is not available it still falls back."""
+    day = dt.date(2026, 12, 17)
+    station = [s[:4] for s in stations()[:1]]
+    family, order = next((f, list(o)) for f, o in fake.CYCLES.items() if len(list(o)) > 1)
+    asked = []
+
+    def busy(url):
+        asked.append(url)
+        return {'error': True, 'status': 429, 'reason': '{"reason":"Too many concurrent requests"}'}
+    _, receipts = cycles.fetch_day(fake, station, day, busy, stop_on_transient=True)
+    per_family = {}
+    for r in receipts:
+        per_family[r['family']] = per_family.get(r['family'], 0) + 1
+    assert set(per_family.values()) == {1}, 'one cycle asked per family, no older one after a rate limit'
+    asked.clear()
+    _, receipts = cycles.fetch_day(fake, station, day, _refused, stop_on_transient=True)
+    assert sum(1 for r in receipts if r['family'] == family) == len(order), 'an unserved run still falls back'
+    _, receipts = cycles.fetch_day(fake, station, day, busy)
+    assert sum(1 for r in receipts if r['family'] == family) == len(order), 'a forward fetch is unchanged'

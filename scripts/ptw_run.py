@@ -142,7 +142,7 @@ def _backfill_day(eng, store, stations, day, have, get, dry_run, out, deadline=N
     if not group:
         return []
     selected, receipts = cycles.fetch_day(eng, [s[:4] for s in group], day, get, deadline=deadline,
-                                          monotonic=monotonic)
+                                          monotonic=monotonic, stop_on_transient=True)
     for station in group:
         row = runner.input_row(eng, station, day, selected[station[0]], receipts, 'training_backfill',
                                runner.BACKFILL, dt.datetime.now(dt.timezone.utc), attempt=attempt)

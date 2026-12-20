@@ -30,10 +30,11 @@ class OutOfTime(Exception):
 # A refusal that says nothing about whether the API serves the cycle: the
 # request did not complete (a requests exception's name), or the API was
 # rate-limited or failing (429, 5xx, its daily or minutely limit). Seen on
-# 20 Dec: "ReadTimeout" and "Daily API request limit exceeded". A cycle the
+# 20 Dec: "ReadTimeout", "Daily API request limit exceeded" and, with
+# parallel requests, "Too many concurrent requests". A cycle the
 # API answered and could not serve is not transient.
 TRANSIENT_STATUS = {429} | set(range(500, 600))
-TRANSIENT_REASON = re.compile(r'Timeout|Connection|ProxyError|SSLError|ChunkedEncoding|limit exceeded|too many requests',
+TRANSIENT_REASON = re.compile(r'Timeout|Connection|ProxyError|SSLError|ChunkedEncoding|limit exceeded|too many',
                               re.IGNORECASE)
 
 
@@ -60,7 +61,8 @@ def http_get(session=None, timeout=TIMEOUT_S):
     return get
 
 
-def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None, monotonic=time.monotonic):
+def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None, monotonic=time.monotonic,
+              stop_on_transient=False):
     """stations: [(city_key, lat, lon, zone)]. Returns (selected, receipts).
 
     selected: {city_key: {family: packet}}; receipts: one per station, family
@@ -68,6 +70,11 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None
     (the backfill uses the original D-1 order; forward runs use the engine's).
     `deadline` (a `monotonic` value): no request starts after it; OutOfTime is
     raised instead, carrying the receipts so far, and the day is not complete.
+    `stop_on_transient` (the catch-up): a station whose cycle was refused for a
+    transient reason (see `transient`) is not offered the next, older cycle of
+    that family. Falling back is for a cycle the API does not have; after a
+    timeout or a rate limit it would train on an older run than the collector
+    would have used. The station-day stays incomplete and is asked again.
     """
     clock = clock or (lambda: dt.datetime.now(dt.timezone.utc))
     selected = {s[0]: {} for s in stations}
@@ -115,5 +122,7 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None
                     receipt['refusal'] = str(packet.get('reason') or packet.get('status'))[:200]
                     if isinstance(packet.get('status'), int):
                         receipt['status'] = packet['status']
+                    if stop_on_transient and transient(receipt):
+                        del pending[city]   # not offered an older cycle; asked again later
                 receipts.append(receipt)
     return selected, receipts
