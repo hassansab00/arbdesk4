@@ -3138,3 +3138,21 @@ the app only.
     `docs/FREEZE_LEDGER.md` ("v2").
 - **Not verified:** the first v2 decisions on a live tick.
 
+
+### All-City NO Price Filter port, batch 1 (20 Dec 2026)
+
+- **Asked:** Hassan, 20 Dec: "Can u implement the all city no strategy inside
+  the freezeledger section too?", with the build handoff.
+- **Built:**
+  - `scripts/all_city_no/` (policy, pure evaluator) and
+    `scripts/all_city_no_replay.py` (archive replay).
+  - `tests/test_all_city_no.py`: 32 tests. The Istanbul parity test runs only
+    where the private archive is mounted; the archive's receipts are not copied
+    into this public repository.
+- **Parity:** Istanbul 19 Dec matches the handoff from the archived receipts:
+  NO 14°C, 11.14 shares, $4.99663 all-in, P&L +$6.14337 if NO won.
+- **Not done:**
+  - Tokyo 20 Dec: its receipts are only in the live tables.
+  - Operations receipts: none are in either repository.
+  - Batch 2: stored decisions, the shadow step, the panel.
+- Details: `docs/ALL_CITY_NO.md`.
