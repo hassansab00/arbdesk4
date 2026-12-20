@@ -3080,3 +3080,10 @@ the app only.
   - Training takes a complete attempt over an incomplete one.
 - **Not verified:** the first tick on this change, and whether the runner's
   daily request limit still holds the catch-up back.
+- **The first tick on it** (10:36Z, run 50614177974): 365 requests in 36.3 s,
+  87 station-days saved (74 complete), 18 refusals asked again, and the
+  21 Dec fit retried as attempt 2 (156 rows, 4 dates; it needs 7).
+  - 81 requests were refused "Too many concurrent requests". In the catch-up
+    such a refusal now stops the station's family instead of falling back to
+    an older cycle, and the tick asks 4 at a time. The 10:36Z rows that may
+    have fallen back are kept; their count is not measured.

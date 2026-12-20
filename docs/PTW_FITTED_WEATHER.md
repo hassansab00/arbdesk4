@@ -195,10 +195,29 @@ PYTHONPATH=scripts python scripts/ptw_run.py backfill --first 2026-11-17 --last 
     and, until this change, counted as done.
   - The fit for 21 Dec, refused at 00:36Z, was not tried again all day.
 
-  So, since 20 Dec: station-days are asked 6 at a time, transient refusals are
-  asked again, and a refused fit is retried when it has more rows. Whether the
-  runner's daily request limit still holds the catch-up back is not measured
-  yet.
+  So, since 20 Dec: station-days are asked in parallel, transient refusals are
+  asked again, and a refused fit is retried when it has more rows.
+
+  The 10:36Z tick of 20 Dec (run 50614177974, the first on #606, 6 workers):
+  - 365 requests in 36.3 s, the longest 3.02 s. 87 station-days saved over
+    17, 16 and 15 Dec, 74 of them complete; 18 earlier refusals asked again.
+  - 81 requests were refused "Too many concurrent requests".
+  - The fit for 21 Dec was retried as attempt 2: 156 rows over 4 dates,
+    refused (it needs 7 dates).
+
+  Two consequences, fixed the same day:
+  - In the catch-up, a station whose cycle was refused for a transient reason
+    is no longer offered the next, older cycle of that family. Falling back is
+    for a run the API does not have; after a rate limit it trains on an older
+    run than the collector would have used. That station-day stays incomplete
+    and is asked again. A forward fetch (`infer`) is unchanged.
+  - The tick asks 4 at a time instead of 6, and "too many" in a refusal is
+    transient whatever its status.
+
+  In the 10:36Z run, some of the complete station-days may have taken an
+  older cycle after such a refusal. How many is not measured: this session
+  cannot read the database. Each receipt records `fallback`, so they can be
+  counted, and the rows are kept as they are.
 - `score` runs `ptw_score()`. `accuracy` prints the three views. Neither needs
   the engine.
 - Without `--dry-run` each command writes and logs to `ingest_log` as
