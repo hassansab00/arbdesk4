@@ -1,4 +1,4 @@
-# FreezeLedger (`freeze-ledger-v1`)
+# FreezeLedger (`freeze-ledger-v2`; `freeze-ledger-v1` until 20 Dec)
 
 Hassan, 19 Dec: a new daily paper strategy that picks YES or NO on one bucket
 per city at the evening freeze ("regardless of the accuracy of predictions, i
@@ -160,6 +160,76 @@ The database enforces the window, the slot rules, the $5 day, the $30 bankroll
 and the settlement arithmetic as well as the Python
 (`20261224120000_freeze_ledger.sql`). The rows are append-only and
 service-only.
+
+## v2 (20 Dec): the probability counts only calls the market priced alike
+
+Hassan, 20 Dec: "Some bets in freezeledger are illogical.. they seem like
+profitable by are unlikely to win or reach, like chicago dec20". Then "yes
+build the price aware v2".
+
+**What was wrong.** Chicago 20 Dec was a Qualified YES on 44-45 F, at a cost
+of 19.2c a share. Its edge was 11.6c, from a conservative P(YES) of about 0.31,
+which is Chicago's top-bucket record at any price. The market's 19c price on
+that bucket was evidence v1 did not use. In the archive's first `d1_eve` calls
+(25 Sep to 18 Dec, measured 20 Dec):
+
+| YES ask on the call's top bucket | calls | top bucket won |
+|---|---|---|
+| 10-15c | 129 | 7.8% |
+| 15-20c | 139 | 12.9% |
+| 20-30c | 425 | 21.2% |
+
+**What changed.**
+- `fl-cal-v2` (`calibration.conservative_at_price`) keeps every rule of v1:
+  - walk-forward, settled before the decision;
+  - first call per city-day;
+  - Beta posterior shrunk to a pooled prior;
+  - 10th and 90th percentiles;
+  - no cold start.
+- It counts only the calls whose top bucket's YES ask, as recorded on the call
+  itself (`prediction_checkpoints.market`), fell in the same band as this
+  call's.
+  - Live, the settled calls' asks are read from `checkpoint_call_record`
+    through `call_record_history`, which adds the archive's copy of the calls
+    the record's prune has moved out. The tick mounts `call_record` for this.
+    `prediction_checkpoints` keeps only 7 days of target dates, so a join there
+    would have calibrated on one week. Codex found this on #609.
+  - The bands: 0-10c, 10-20c, 20-30c, 30-40c, 40-50c, 50-70c, 70c-1.
+  - The live call's band uses the same recorded ask, so history and today are
+    measured the same way.
+  - A call with no recorded ask, or a band whose pool holds fewer than 12
+    settled calls, is `Blocked`.
+- A PolyTherm fitted-weather call is `Blocked` under v2: its forecasts record
+  no ask yet, so there is no price-conditioned record for it.
+- Nothing else changes. The edge rule, slots, caps, bankroll, fallback and
+  settlement are v1's.
+- `freeze-ledger-v2` keeps its own ledger, with its own $30 per ledger.
+- v1 makes no new decision. A city-day either version decided is not decided
+  again, and v1's open entries still settle. The page reads either version
+  ("Rules").
+
+**Replay, no look-ahead** (`scripts/freeze_ledger_replay.py`, `price_replay`;
+3,332 calls scored by both, 28 Sep to 18 Dec). The YES picks each version
+would make at the YES ask the call recorded. These are research prices, less
+1c, with no fee, not fills:
+
+| version | YES picks | claimed P(YES) | won | mean ask | research P&L per share |
+|---|---|---|---|---|---|
+| v1 | 442 | 0.318 | 10.2% | 15.9c | -6.8c |
+| v2 | 26 | 0.592 | 26.9% | 49.9c | -23.9c |
+
+v2 removes the cheap long-shot YES picks. Its total research loss over the
+period is 6.2 per-share units against v1's 29.9. **It still shows no winning
+YES rule at d1_eve.**
+- The 26 picks that remain are cities whose short record at 50-70c looked
+  strong (Seoul 19 of 23, Paris 17 of 20), and they then won 7 of 26.
+- Requiring 12 or 20 calls of the city's own at that price did not help: 19
+  picks won 4, and 9 picks won 2. It was not adopted, and no other setting was
+  tuned on this archive.
+- Across all calls v2 stays conservative: mean P(YES) 0.273 against 0.397
+  observed, and mean P(NO) 0.455 against 0.603.
+- The NO side cannot be priced here: the calls recorded no NO ask, and 1 minus
+  YES is never a price.
 
 ## The conservative probability: `fl-cal-v1`, a candidate, promotion blocked
 
@@ -344,7 +414,7 @@ npm test --prefix tests/database        # includes freeze-ledger.cjs
 - Model selection on the record: no PolyTherm fitted-weather forecast has been
   scored yet, so every city keeps the ArbDesk4 incumbent.
 - Replay P&L and the All-City NO comparison, for the gaps above.
-- Promoting `fl-cal-v1`.
+- Promoting `fl-cal-v1` or `fl-cal-v2`.
 - Delivery of the 23:00 and 08:00 reports outside the app. Hassan, 19 Dec:
   "Just report in app". Reports are read at `/freeze-ledger`. No other
   channel is wired, and email workflows stay disabled.

@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import * as auth from '../../../lib/operatorAuth';
-import {projectFreezeLedger,window,FREEZE_LEDGER_POLICY} from '../../../lib/freezeLedger';
+import {projectFreezeLedger,window,policyParam} from '../../../lib/freezeLedger';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=30;
@@ -37,8 +37,11 @@ async function everyRow(page:(from:number,to:number)=>PromiseLike<Page>):Promise
 
 export async function GET(request:Request){
  if(auth.signInRequired()&&!await owner(request))return NextResponse.json({error:'Private owner session required for FreezeLedger.'},{status:401,headers});
- const span=window(new URL(request.url).searchParams,new Date());
+ const params=new URL(request.url).searchParams;
+ const span=window(params,new Date());
  if('error' in span)return NextResponse.json({error:span.error},{status:400,headers});
+ const FREEZE_LEDGER_POLICY=policyParam(params);
+ if(typeof FREEZE_LEDGER_POLICY!=='string')return NextResponse.json({error:FREEZE_LEDGER_POLICY.error},{status:400,headers});
  const client=auth.serviceClient();
  if(!client)return NextResponse.json({error:'FreezeLedger reader is not configured.'},{status:503,headers});
  try{
@@ -56,7 +59,7 @@ export async function GET(request:Request){
   if(failed)return NextResponse.json({error:'FreezeLedger could not be read. Nothing was substituted.'},{status:503,headers});
   const truncated=decisions.truncated||(book.data??[]).length>=BOOK_ROWS;
   return NextResponse.json({...projectFreezeLedger({from:span.from,to:span.to,decisions:decisions.rows as never[],book:book.data??[],
-   balances:balances.data??[],reports:reports.data??[],accuracy:accuracy.data??[],capturedAt:new Date().toISOString()}),truncated},{headers});
+   balances:balances.data??[],reports:reports.data??[],accuracy:accuracy.data??[],capturedAt:new Date().toISOString(),policy:FREEZE_LEDGER_POLICY}),truncated},{headers});
  }catch{
   return NextResponse.json({error:'FreezeLedger could not be read. Nothing was substituted.'},{status:503,headers});
  }

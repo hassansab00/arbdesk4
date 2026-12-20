@@ -3116,3 +3116,43 @@ the app only.
 - **Not verified:** the first tick on this change. Also not measured: how long
   infer's training load takes. The fit's took 31 s at 15:36Z.
 
+### FreezeLedger v2: priced against calls the market priced alike, part 9 (20 Dec 2026)
+
+- **Asked:** Hassan, 20 Dec: "Some bets in freezeledger are illogical ... like
+  chicago dec20", then "yes build the price aware v2".
+- **Cause:** v1 priced the city's top-bucket record at any price. In the
+  archive's 3,433 first d1_eve calls, a top bucket asked at 15-20c won 12.9% of
+  the time (139 calls).
+- **Built:**
+  - `fl-cal-v2`: v1's Beta quantile over only the calls whose top bucket's
+    recorded YES ask fell in the same band.
+  - `freeze-ledger-v2`: its own ledger. v1 is retired, but its open entries
+    settle and its record stays readable.
+  - The page has a "Rules" switch, v2 by default.
+  - `price_replay` in `scripts/freeze_ledger_replay.py`.
+  - No migration.
+- **Replay:** YES picks at the recorded ask:
+  - v1: 442 picks, won 10.2%, -6.8c a share.
+  - v2: 26 picks, won 26.9%, -23.9c a share.
+  - So v2 still has no winning YES rule. The details are in
+    `docs/FREEZE_LEDGER.md` ("v2").
+- **Not verified:** the first v2 decisions on a live tick.
+
+
+### All-City NO Price Filter port, batch 1 (20 Dec 2026)
+
+- **Asked:** Hassan, 20 Dec: "Can u implement the all city no strategy inside
+  the freezeledger section too?", with the build handoff.
+- **Built:**
+  - `scripts/all_city_no/` (policy, pure evaluator) and
+    `scripts/all_city_no_replay.py` (archive replay).
+  - `tests/test_all_city_no.py`: 32 tests. The Istanbul parity test runs only
+    where the private archive is mounted; the archive's receipts are not copied
+    into this public repository.
+- **Parity:** Istanbul 19 Dec matches the handoff from the archived receipts:
+  NO 14°C, 11.14 shares, $4.99663 all-in, P&L +$6.14337 if NO won.
+- **Not done:**
+  - Tokyo 20 Dec: its receipts are only in the live tables.
+  - Operations receipts: none are in either repository.
+  - Batch 2: stored decisions, the shadow step, the panel.
+- Details: `docs/ALL_CITY_NO.md`.
