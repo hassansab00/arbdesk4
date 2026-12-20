@@ -251,8 +251,13 @@ jobs:
           TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
           TICK_AT: ${{ github.event.inputs.at }}
         run: |
+          # The three model families are asked side by side and no request
+          # starts after 45 s (INFER_BUDGET_S, each request 25 s at most); a family cut short is saved
+          # as a recorded refusal. 20 Dec, 12:38Z and 15:38Z: asked one
+          # family after another, the step was killed at 100 s and saved
+          # nothing for the hour's freeze, which cannot be asked again later.
           args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
-          timeout 100 .venv/bin/python scripts/ptw_run.py infer "${args[@]}"
+          timeout 115 .venv/bin/python scripts/ptw_run.py infer "${args[@]}"
       - name: FreezeLedger, d1_eve decisions
         id: fl_decide
         if: ${{ !cancelled() }}

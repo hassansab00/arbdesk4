@@ -143,6 +143,16 @@ PYTHONPATH=scripts python scripts/ptw_run.py backfill --first 2026-11-17 --last 
   (`20261225090000_ptw_retry_after_refusal.sql`).
 - `infer` freezes every city whose 18:00-local freeze fell in the last 75
   minutes.
+  - Its three model families are asked side by side
+    (`cycles.fetch_day_by_family`), each in the engine's own cycle order.
+  - No request starts after 45 s (`INFER_BUDGET_S`; each request takes 25 s at most). A family still pending
+    then gets one refused receipt, "out of time", and the city's row is saved
+    incomplete with a blocked forecast. The miss is recorded, not lost.
+  - The tick's backstop for this step goes from 100 s to 115 s, inside its 2-minute step timeout. The job's 20 minutes are unchanged.
+  - On 20 Dec, at 12:38Z and 15:38Z, the families were asked one after
+    another (up to 8 requests of up to 25 s). The step was killed at its 100 s
+    backstop and saved nothing for that hour's freeze, which cannot be asked
+    again later.
 - `backfill` fetches past days' cycles for training only.
 - `catchup` is the bounded backfill the hourly tick runs before `fit`.
   - It takes at most `--days` (the tick passes 3) of the newest days in

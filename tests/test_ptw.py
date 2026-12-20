@@ -725,11 +725,90 @@ def test_catchup_dry_run_writes_nothing():
     assert out['rows'] == len(stations()) and store.saved_inputs == []
 
 
-def test_a_forward_fetch_has_no_deadline():
+def test_without_a_deadline_nothing_is_cut():
     calls = []
     cycles.fetch_day(fake, [s[:4] for s in stations()[:1]], dt.date(2026, 12, 17),
                      lambda url: calls.append(url) or _refused(url), monotonic=lambda: 1e12)
-    assert calls, 'infer passes no deadline, so nothing is cut'
+    assert calls, 'no deadline given, so every cycle is asked'
+
+
+def _newest_refused(url):
+    n = url.count('%2C') // 2 + 1
+    newest = 'run=2026-12-17T12%3A00' in url
+    return [{'ok': not newest, 'max': 30.0} for _ in range(n)] if n > 1 else {'ok': not newest, 'max': 30.0}
+
+
+def _plain(receipts):
+    return sorted((r['city_key'], r['family'], r['initialization_at'], r['fallback'], r['accepted'],
+                   r.get('refusal')) for r in receipts)
+
+
+def test_by_family_selects_and_records_exactly_what_one_after_another_does():
+    group = [s[:4] for s in stations()]
+    day = dt.date(2026, 12, 18)
+    sel_a, rec_a = cycles.fetch_day(fake, group, day, _newest_refused)
+    sel_b, rec_b = cycles.fetch_day_by_family(fake, group, day, _newest_refused)
+    assert sel_a == sel_b and _plain(rec_a) == _plain(rec_b)
+    assert [r['family'] for r in rec_b] == sorted((r['family'] for r in rec_b), key=list(fake.CYCLES).index)
+
+
+def test_by_family_asks_the_families_side_by_side():
+    """12:38Z and 15:38Z, 20 Dec: infer asked the families one after another
+    and was killed at 100 s with nothing saved."""
+    import threading
+    lock, now, most = threading.Lock(), [0], [0]
+    gate = threading.Barrier(len(fake.CYCLES), timeout=5)
+
+    def get(url):
+        with lock:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+        try:
+            gate.wait()
+        except threading.BrokenBarrierError:
+            pass
+        with lock:
+            now[0] -= 1
+        return _newest_refused(url)
+    cycles.fetch_day_by_family(fake, [s[:4] for s in stations()], dt.date(2026, 12, 18), get)
+    assert most[0] == len(fake.CYCLES)
+
+
+def test_by_family_stops_at_the_deadline_and_records_the_miss():
+    calls = []
+    group = [s[:4] for s in stations()]
+    sel, receipts = cycles.fetch_day_by_family(fake, group, dt.date(2026, 12, 18),
+                                               lambda url: calls.append(url) or _newest_refused(url),
+                                               deadline=10.0, monotonic=lambda: 11.0)
+    assert calls == [] and sel == {s[0]: {} for s in group}
+    assert {(r['city_key'], r['family']) for r in receipts} == {(s[0], f) for s in group for f in fake.CYCLES}
+    assert all(r['refusal'] == cycles.OUT_OF_TIME and not r['accepted'] for r in receipts)
+
+
+def test_a_stop_at_the_deadline_keeps_what_was_received():
+    ticks = iter([0.0] + [20.0] * 100)   # the first request starts in time, the next does not
+    sel, receipts = cycles.fetch_day(fake, [stations()[0][:4]], dt.date(2026, 12, 18), _newest_refused,
+                                     cycles={'ecmwf_ifs025': (12, 6, 0)}, deadline=10.0,
+                                     monotonic=lambda: next(ticks), on_deadline='stop')
+    assert sel == {'kuala_lumpur': {}}
+    assert [(r['accepted'], r.get('refusal')) for r in receipts] == [(False, None), (False, cycles.OUT_OF_TIME)]
+
+
+def test_infer_out_of_time_saves_a_blocked_forecast_not_nothing():
+    import argparse
+    import ptw_run
+    store = MemoryStore()
+    fit_args = argparse.Namespace(target='2026-12-19', at='2026-12-18T04:36:00Z', dry_run=False)
+    assert ptw_run.cmd_fit(fake, store, fit_args, 'f' * 64)['status'] == 'fitted'
+    clock = iter([0.0] + [ptw_run.INFER_BUDGET_S + 1] * 1000)
+    infer_args = argparse.Namespace(at='2026-12-18T10:36:00Z', dry_run=False)
+    out = ptw_run.cmd_infer(fake, store, infer_args, 'f' * 64, get=_newest_refused,
+                            monotonic=lambda: next(clock))
+    assert out['due'] == 1 and len(store.forecasts) == 1 and store.forecasts[0]['block_reason']
+    saved = store.saved_inputs[0]
+    assert not saved['complete'] and all(a['refusal'] == cycles.OUT_OF_TIME for a in saved['attempts'])
+    assert ptw_run.cmd_infer(fake, store, infer_args, 'f' * 64, get=_newest_refused)['due'] == 0, \
+        'recorded once; a later run never re-asks the freeze'
 
 
 def test_a_failed_request_is_a_recorded_refusal_for_every_station_in_it():
