@@ -659,3 +659,20 @@ def test_a_forward_fetch_has_no_deadline():
     cycles.fetch_day(fake, [s[:4] for s in stations()[:1]], dt.date(2026, 12, 17),
                      lambda url: calls.append(url) or _refused(url), monotonic=lambda: 1e12)
     assert calls, 'infer passes no deadline, so nothing is cut'
+
+
+def test_a_failed_request_is_a_recorded_refusal_for_every_station_in_it():
+    """23:36Z, 19 Dec: three 10-station requests timed out and the run said
+    `refusals: {}`: an error answer to a multi-station request was dropped."""
+    group = [s[:4] for s in stations()[:3]]
+    _, receipts = cycles.fetch_day(fake, group, dt.date(2026, 12, 17),
+                                   lambda url: {'error': True, 'reason': 'ReadTimeout'})
+    assert receipts and all(r['refusal'] == 'ReadTimeout' and not r['accepted'] for r in receipts)
+    assert {r['city_key'] for r in receipts} == {s[0] for s in group}
+
+
+def test_an_exception_is_a_recorded_refusal_too():
+    def boom(url):
+        raise TimeoutError('slow')
+    _, receipts = cycles.fetch_day(fake, [s[:4] for s in stations()[:2]], dt.date(2026, 12, 17), boom)
+    assert receipts and all(r['refusal'] == 'TimeoutError' for r in receipts)
