@@ -446,3 +446,46 @@ def test_the_runner_reaches_no_order_route_either():
             elif isinstance(node, ast.ImportFrom):
                 names.add(node.module or '')
         assert not any(w in n for n in names for w in ('order', 'exchange', 'clob', 'sign', 'execution')), (path, names)
+
+
+def _three_dates():
+    inputs = {}
+    for day in ('2026-12-19', '2026-12-20', '2026-12-21'):
+        target = dt.date.fromisoformat(day)
+        frozen = dt.datetime.combine(target - dt.timedelta(days=1), dt.time(15, 37, 35), tzinfo=UTC)
+        c = call(frozen=frozen, target=day, call_id=f'call-{day}')
+        quotes, books = pair(c)
+        inputs[day] = ([c], quotes, books, 'read')
+    return inputs
+
+
+def test_a_dry_run_over_several_dates_carries_its_entries_forward():
+    """Codex on #610: each date's cash in a dry run is what a writing run would see."""
+    store = FakeStore(_three_dates())
+    out = _runner().run_decide(store, dt.datetime(2026, 12, 21, 19, tzinfo=UTC), dry_run=True)
+    assert [o['cash_before'] for o in out] == ['30.00', '25.00337', '20.00674'] and store.rows == []
+
+
+def test_with_settlement_writes_on_a_payout_is_recorded_before_the_next_date_is_decided():
+    """Codex on #610: a catch-up run settles confirmed entries before each later date, so a payout verified
+    before that date's quote time counts in its cash; a decision cannot be corrected afterwards."""
+    class SettlingStore(FakeStore):
+        def band_resolution(self, ids):        # 19 Dec's NO won, confirmed before 20 Dec's quote pair
+            return {i: {'resolution_state': 'confirmed', 'winning_token': 'istanbul-no',
+                        'confirmed_at': '2026-12-19T12:00:00Z'} for i in ids}
+
+        def save_settlements(self, rows):
+            super().save_settlements(rows)
+            self.paid.extend({'decision_id': r['decision_id'], 'payout': r['payout'],
+                              'verified_at': r['verified_at']} for r in rows)
+
+        def settlements(self):
+            return [dict(p) for p in {p['decision_id']: p for p in self.paid}.values()]
+
+    store = SettlingStore(_three_dates())
+    out = _runner().run_decide(store, dt.datetime(2026, 12, 21, 19, tzinfo=UTC), dry_run=False, writes_on=True)
+    # 20 Dec: 30 - 4.99663 + 11.14 (paid at 12:00Z on 19 Dec, before 20 Dec's 15:38Z quotes)
+    assert [o['cash_before'] for o in out] == ['30.00', '36.14337', '42.28674']
+    off = SettlingStore(_three_dates())
+    out = _runner().run_decide(off, dt.datetime(2026, 12, 21, 19, tzinfo=UTC), dry_run=False, writes_on=False)
+    assert [o['cash_before'] for o in out] == ['30.00', '25.00337', '20.00674'] and off.saved_settlements == []

@@ -20,7 +20,7 @@ export interface AcnDay {
   calls: number | null; passing: number | null; missingCities: string[];
 }
 export interface AcnView {
-  strategy: string; days: AcnDay[]; capturedAt: string;
+  strategy: string; days: AcnDay[]; capturedAt: string; truncated?: boolean;
   balance: { start: number; available: number; openCost: number; realized: number; entries: number; won: number; lost: number; open: number };
 }
 
@@ -43,9 +43,11 @@ export function day(r: AcnRow): AcnDay {
   };
 }
 
-export function projectAllCityNo(rows: AcnRow[], capturedAt: string): AcnView {
+// `ledger`: every decision ever made (narrow columns), for the balance; `rows`: the cards shown, which may be
+// capped. Without a ledger the shown rows are taken to be the whole ledger.
+export function projectAllCityNo(rows: AcnRow[], capturedAt: string, ledger?: AcnRow[]): AcnView {
   const days = rows.map(day).sort((a, b) => b.date.localeCompare(a.date));
-  const entries = days.filter(x => x.entered);
+  const entries = (ledger ?? rows).map(day).filter(x => x.entered);
   const openCost = entries.filter(x => x.state === 'open').reduce((s, x) => s + (x.allIn ?? 0), 0);
   const settled = entries.filter(x => x.state === 'won' || x.state === 'lost');
   const realized = settled.reduce((s, x) => s + (x.pnl ?? 0), 0);

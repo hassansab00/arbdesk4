@@ -5,7 +5,20 @@ export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=30;
 const headers={'Cache-Control':'private, no-store, max-age=0',Vary:'Cookie, Authorization'};
-const ROWS=366;
+const ROWS=366,PAGE=1000,MAX_PAGES=20;
+// PostgREST stops at 1,000 rows without saying so. The balance counts every entry and settlement ever made
+// (Codex on #610), read in pages of the narrow columns until a short page; only the cards shown are capped.
+type Page={data:unknown[]|null;error:unknown};
+async function everyRow(page:(from:number,to:number)=>PromiseLike<Page>):Promise<{rows:unknown[];error:unknown;complete:boolean}>{
+ const rows:unknown[]=[];
+ for(let i=0;i<MAX_PAGES;i++){
+  const {data,error}=await page(i*PAGE,i*PAGE+PAGE-1);
+  if(error)return {rows,error,complete:false};
+  rows.push(...(data??[]));
+  if((data??[]).length<PAGE)return {rows,error:null,complete:true};
+ }
+ return {rows,error:null,complete:false};
+}
 
 // All-City NO follows the platform's sign-in switch, as FreezeLedger does. Read-only: this route writes nothing and
 // has no order route; the ledger is written only by scripts/all_city_no_run.py with the service key.
@@ -25,10 +38,15 @@ export async function GET(request:Request){
  const client=auth.serviceClient();
  if(!client)return NextResponse.json({error:'All-City NO reader is not configured.'},{status:503,headers});
  try{
-  const book=await client.from('v_all_city_no_book').select('decision_id,target_date,status,reason,evidence_complete,city_key,bucket,shares,all_in,p_no,edge,entered_at,cash_before,decided_at,state,payout,pnl,verified_at,detail')
-   .eq('strategy_id',ACN_STRATEGY).order('target_date',{ascending:false}).limit(ROWS);
-  if(book.error)return NextResponse.json({error:'All-City NO could not be read. Nothing was substituted.'},{status:503,headers});
-  return NextResponse.json({...projectAllCityNo((book.data??[]) as never[],new Date().toISOString()),truncated:(book.data??[]).length>=ROWS},{headers});
+  const [book,whole]=await Promise.all([
+   client.from('v_all_city_no_book').select('decision_id,target_date,status,reason,evidence_complete,city_key,bucket,shares,all_in,p_no,edge,entered_at,cash_before,decided_at,state,payout,pnl,verified_at,detail')
+    .eq('strategy_id',ACN_STRATEGY).order('target_date',{ascending:false}).limit(ROWS),
+   everyRow((from,to)=>client.from('v_all_city_no_book').select('decision_id,target_date,status,all_in,state,pnl')
+    .eq('strategy_id',ACN_STRATEGY).order('target_date',{ascending:false}).range(from,to)),
+  ]);
+  if(book.error||whole.error)return NextResponse.json({error:'All-City NO could not be read. Nothing was substituted.'},{status:503,headers});
+  if(!whole.complete)return NextResponse.json({error:'All-City NO ledger is longer than this reader pages through; its balance would be incomplete, so none is shown.'},{status:503,headers});
+  return NextResponse.json({...projectAllCityNo((book.data??[]) as never[],new Date().toISOString(),whole.rows as never[]),truncated:(book.data??[]).length>=ROWS},{headers});
  }catch{
   return NextResponse.json({error:'All-City NO could not be read. Nothing was substituted.'},{status:503,headers});
  }

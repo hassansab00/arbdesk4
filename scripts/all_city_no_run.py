@@ -26,11 +26,17 @@ def _now(at):
     return dt.datetime.fromisoformat(at.replace('Z', '+00:00')) if at else dt.datetime.now(dt.timezone.utc)
 
 
-def run_decide(store, now, dry_run):
+def run_decide(store, now, dry_run, writes_on=False):
+    """Decide each due date, oldest first. With settlement writes on, confirmed payouts are recorded before
+    every date (Codex on #610): a catch-up run must not record a date as short of cash when an earlier
+    entry's payout was verified before its quote time, because a decision cannot be changed afterwards.
+    A dry run carries its hypothetical entries forward, so its cash matches what a writing run would see."""
     decided = store.decisions()
     last = max((dt.date.fromisoformat(str(d['target_date'])) for d in decided), default=None)
     out = []
     for target in ledger.due_dates(now, store.zones(), last):
+        if writes_on and not dry_run:
+            run_settle(store, dry_run=False, writes_on=True)
         calls, quotes, books, read_at = store.inputs(target)
         firsts = evaluate.first_calls(calls, str(target))
         if not firsts:
@@ -45,6 +51,8 @@ def run_decide(store, now, dry_run):
         if not dry_run:
             store.save_decision(row)
             decided = store.decisions()
+        else:
+            decided = decided + [dict(row, decision_id=f'dry-run-{target}')]
         out.append({'target_date': str(target), 'written': not dry_run, 'status': row['status'],
                     'reason': row['reason'], 'city_key': row.get('city_key'), 'shares': row.get('shares'),
                     'all_in': row.get('all_in'), 'edge': row.get('edge'), 'cash_before': row['cash_before'],
@@ -74,9 +82,10 @@ def main(argv=None):
     from common import log_run
     from all_city_no.store import Store
     store = Store()
+    writes_on = os.environ.get('ACN_SETTLEMENT_WRITES') == 'on'
     result = {'strategy_id': policy.STRATEGY_ID, 'version': policy.VERSION,
-              'decisions': run_decide(store, _now(args.at), args.dry_run),
-              'settlement': run_settle(store, args.dry_run, os.environ.get('ACN_SETTLEMENT_WRITES') == 'on')}
+              'decisions': run_decide(store, _now(args.at), args.dry_run, writes_on),
+              'settlement': run_settle(store, args.dry_run, writes_on)}
     print(json.dumps(result, default=str, indent=1))
     if not args.dry_run:
         log_run(JOB, 'ok', sum(1 for d in result['decisions'] if d['written']),

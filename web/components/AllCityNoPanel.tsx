@@ -44,6 +44,7 @@ export default function AllCityNoPanel(){
   <p className="text-muted">A separate paper strategy, not part of FreezeLedger&apos;s ledgers. For each target date: every city&apos;s first d1_eve call, both direct quotes within 120 s of its freeze, NO bought across at most the three cheapest asks at $4.97-$5.00 all-in, and an entry only at 6¢ or more over a fixed 47-city prior. The first city to qualify by quote time is taken, not the biggest edge. $30 bankroll, one entry a day. Prices are <strong>historical checkpoint quotes, not live</strong>. No order is placed.</p>
   {q.error?<PrivateSideAccess error={q.error} purpose="archive"/>:q.loading&&!data?<p className="text-muted">Loading All-City NO…</p>:data&&<>
    <p>Available <strong>{fmtUsd(data.balance.available)}</strong> of {fmtUsd(data.balance.start)} · settled <span className={pnlColor(data.balance.realized)}>{fmtUsd(data.balance.realized,{signed:true})}</span> · open at cost {fmtUsd(data.balance.openCost)} · {data.balance.entries} entries · {data.balance.won} won · {data.balance.lost} lost · {data.balance.open} open</p>
+   {data.truncated&&<p role="status" className="text-warn">Only the newest {data.days.length} target dates are shown; the balance above counts every one.</p>}
    {data.days.length?<div className="grid gap-2 md:grid-cols-2">{data.days.map(d=><Day key={d.date} d={d}/>)}</div>
     :<p className="text-muted">No All-City NO decision recorded yet. The first is written by the hourly run once every city&apos;s d1_eve freeze for a target date has passed.</p>}
   </>}

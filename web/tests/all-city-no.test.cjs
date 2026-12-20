@@ -14,9 +14,11 @@ const row=(date,extra={})=>({decision_id:`d-${date}`,target_date:date,status:'en
 function fakeClient(rows,{fail}={}){
  const seen=[];
  const builder=(table)=>{const q={table,filters:[]};seen.push(q);
-  const chain={select(){return chain;},eq(c,v){q.filters.push(['eq',c,v]);return chain;},order(){return chain;},limit(n){q.limit=n;return chain;},
+  const chain={select(){return chain;},eq(c,v){q.filters.push(['eq',c,v]);return chain;},order(){return chain;},
+   limit(n){q.limit=n;return chain;},range(a,b){q.range=[a,b];return chain;},
    insert(){throw Error('write');},update(){throw Error('write');},upsert(){throw Error('write');},delete(){throw Error('write');},
-   then(res,rej){return Promise.resolve(fail?{data:null,error:{message:'boom'}}:{data:rows,error:null}).then(res,rej);}};
+   then(res,rej){const page=q.range?rows.slice(q.range[0],q.range[1]+1):q.limit?rows.slice(0,q.limit):rows;
+    return Promise.resolve(fail?{data:null,error:{message:'boom'}}:{data:page,error:null}).then(res,rej);}};
   return chain;};
  return {seen,client:{from:builder,rpc:async(name,args)=>{seen.push({rpc:name});
   return name==='verify_original_side_session'&&args.p_token===token?{data:owner,error:null}:{data:null,error:{message:'no'}};}}};
@@ -39,7 +41,7 @@ test('the route reads only the strategy\'s book view, writes nothing, and says w
  const r=await withClient(fake,()=>route.GET(request()));
  assert.equal(r.status,200);
  const tables=fake.seen.filter(q=>q.table).map(q=>q.table);
- assert.deepEqual(tables,['v_all_city_no_book']);
+ assert.deepEqual(tables,['v_all_city_no_book','v_all_city_no_book'],'the cards, and the whole ledger for the balance');
  assert.ok(fake.seen[0].filters.some(([op,c,v])=>op==='eq'&&c==='strategy_id'&&v==='ALL_CITY_NO_PRICE_FILTER_PAPER'));
  const failed=await withClient(fakeClient([],{fail:true}),()=>route.GET(request()));
  assert.equal(failed.status,503);
@@ -61,4 +63,17 @@ test('the projection: newest first, cash counts open entries at cost and only se
  const none=v.days[0];
  assert.equal(none.entered,false);assert.equal(none.shares,null);assert.equal(none.evidenceComplete,false);
  assert.deepEqual(none.missingCities,['oslo_x','lima_y']);
+});
+
+test('the balance counts every decision, not only the cards shown (Codex on #610)',async()=>{
+ // 400 days: one open entry and 399 settled wins; the cards stop at 366, the balance does not
+ const rows=[];
+ for(let i=0;i<400;i++){const d=new Date(Date.UTC(2027,0,1)+i*86400000).toISOString().slice(0,10);
+  rows.push(row(d,i===399?{}:{state:'won',payout:'11.14',pnl:'6.14337',verified_at:d+'T06:00:00Z'}));}
+ rows.reverse();
+ const r=await withClient(fakeClient(rows),()=>route.GET(request()));
+ const v=await r.json();
+ assert.equal(v.days.length,366);assert.equal(v.truncated,true);
+ assert.equal(v.balance.entries,400);assert.equal(v.balance.won,399);assert.equal(v.balance.open,1);
+ assert.equal(v.balance.realized,Math.round(399*6.14337*1e5)/1e5);
 });
