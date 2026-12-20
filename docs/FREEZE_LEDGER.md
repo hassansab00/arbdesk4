@@ -189,6 +189,11 @@ that bucket was evidence v1 did not use. In the archive's first `d1_eve` calls
 - It counts only the calls whose top bucket's YES ask, as recorded on the call
   itself (`prediction_checkpoints.market`), fell in the same band as this
   call's.
+  - Live, the settled calls' asks are read from `checkpoint_call_record`
+    through `call_record_history`, which adds the archive's copy of the calls
+    the record's prune has moved out. The tick mounts `call_record` for this.
+    `prediction_checkpoints` keeps only 7 days of target dates, so a join there
+    would have calibrated on one week. Codex found this on #609.
   - The bands: 0-10c, 10-20c, 20-30c, 30-40c, 40-50c, 50-70c, 70c-1.
   - The live call's band uses the same recorded ask, so history and today are
     measured the same way.

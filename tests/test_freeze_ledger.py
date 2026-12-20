@@ -767,3 +767,42 @@ def test_a_city_day_v1_decided_is_not_decided_again_and_v1_entries_still_settle(
             return {}
     out = fl.cmd_settle(Books(), argparse.Namespace(dry_run=True))
     assert set(Books.asked) == {'freeze-ledger-v1', 'freeze-ledger-v2'} and out['open'] == 2
+
+
+def test_v2_reads_every_settled_calls_ask_from_the_call_record_not_the_7_day_table(monkeypatch):
+    """Codex on #609: prediction_checkpoints keeps 7 days, so joining asks there left every older outcome
+    without one and fl-cal-v2 calibrated on a week. The asks come from checkpoint_call_record through
+    call_record_history, which adds the archive's copy of what the record's prune moved out."""
+    from freeze_ledger import store as fl_store
+    reads = []
+
+    def fake_rest_all(name, params, order=None, page_size=1000):
+        reads.append(name)
+        assert name == 'fact_checkpoint_outcome', name
+        return [{'checkpoint_id': 'old', 'city_key': 'chicago', 'target_date': '2026-10-01',
+                 'decided_at': '2026-09-30T23:00:00Z', 'hit': False, 'settled_at': '2026-10-02T06:00:00Z'},
+                {'checkpoint_id': 'new', 'city_key': 'chicago', 'target_date': '2026-12-18',
+                 'decided_at': '2026-12-17T23:00:00Z', 'hit': True, 'settled_at': '2026-12-19T06:00:00Z'}]
+
+    def fake_history(name, params, *, rest_fn=None, rest_all_fn, order, **kw):
+        reads.append(name)
+        assert name == 'checkpoint_call_record' and rest_all_fn is fake_rest_all and rest_fn is not None
+        assert dict(params)['checkpoint'] == 'eq.d1_eve'
+        return [{'checkpoint_id': 'old', 'top_band_id': 'b1', 'market': {'b1': {'ask': 0.15}}},   # archived
+                {'checkpoint_id': 'new', 'top_band_id': 'b2', 'market': {'b2': {'ask': 0.42}}}]
+
+    monkeypatch.setattr(fl_store, 'rest_all', fake_rest_all)
+    monkeypatch.setattr(fl_store.call_record_history, 'read', fake_history)
+    out = {r['checkpoint_id']: r['ask'] for r in fl_store.Store.ad4_outcomes(object.__new__(fl_store.Store))}
+    assert out == {'old': 0.15, 'new': 0.42}
+    assert 'prediction_checkpoints' not in reads
+
+
+def test_the_tick_mounts_the_call_record_archive_before_freezeledger_decides():
+    import shlex
+    steps = _tick_steps()
+    prep = next(s for s in steps if 'scripts/private_capture_prepare.py' in s.get('run', ''))
+    args = shlex.split(prep['run'])
+    assert 'call_record' in args[args.index('--with-history') + 1].split(',')
+    decide_step = next(s for s in steps if s.get('id') == 'fl_decide')
+    assert steps.index(prep) < steps.index(decide_step)
