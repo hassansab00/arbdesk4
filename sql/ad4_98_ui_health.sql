@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 350 of them - and for each MISSING one names the
+-- and function the app reads - 353 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -17,6 +17,8 @@
 
 with expected(rel, owner, used_by) as (values
     ('ad4_view_restore', 'ad4_00_preflight.sql', ''),
+    ('all_city_no_decisions', 'supabase/migrations/20261226090000_all_city_no.sql', ''),
+    ('all_city_no_settlements', 'supabase/migrations/20261226090000_all_city_no.sql', ''),
     ('anomalies', 'ad4_00_preflight.sql', ''),
     ('anomaly_rules', 'ad4_phase2.sql', ''),
     ('archive_city_rollup', 'supabase/migrations/20260913091000_phase1d_databank_city_rollup.sql', ''),
@@ -152,6 +154,7 @@ with expected(rel, owner, used_by) as (values
     ('temperature_calls', 'ad4_temperature_forward.sql', ''),
     ('temperature_scores', 'ad4_temperature_forward.sql', ''),
     ('trades_observed', 'ad4_00_preflight.sql', ''),
+    ('v_all_city_no_book', 'supabase/migrations/20261226090000_all_city_no.sql', ''),
     ('v_anon_rpc_allowlist', 'supabase/migrations/20260923120000_revoke_public_execute.sql', ''),
     ('v_archive_by_city', 'ad4_35_databank_inventory.sql', '/databank'),
     ('v_archive_daily', 'ad4_35_databank_inventory.sql', '/databank'),
@@ -389,6 +392,8 @@ begin
   create temp table _ad4_expected(rel text, owner text, used_by text) on commit drop;
   insert into _ad4_expected values
     ('ad4_view_restore', 'ad4_00_preflight.sql', ''),
+    ('all_city_no_decisions', 'supabase/migrations/20261226090000_all_city_no.sql', ''),
+    ('all_city_no_settlements', 'supabase/migrations/20261226090000_all_city_no.sql', ''),
     ('anomalies', 'ad4_00_preflight.sql', ''),
     ('anomaly_rules', 'ad4_phase2.sql', ''),
     ('archive_city_rollup', 'supabase/migrations/20260913091000_phase1d_databank_city_rollup.sql', ''),
@@ -524,6 +529,7 @@ begin
     ('temperature_calls', 'ad4_temperature_forward.sql', ''),
     ('temperature_scores', 'ad4_temperature_forward.sql', ''),
     ('trades_observed', 'ad4_00_preflight.sql', ''),
+    ('v_all_city_no_book', 'supabase/migrations/20261226090000_all_city_no.sql', ''),
     ('v_anon_rpc_allowlist', 'supabase/migrations/20260923120000_revoke_public_execute.sql', ''),
     ('v_archive_by_city', 'ad4_35_databank_inventory.sql', '/databank'),
     ('v_archive_daily', 'ad4_35_databank_inventory.sql', '/databank'),

@@ -267,6 +267,10 @@ TABLES = {
     "ptw_fits":                      append("recorded_at", "fit_id"),
     "ptw_forecasts":                 append("frozen_at", "forecast_id"),
     "ptw_scores":                    append("scored_at", "forecast_id"),
+    # --- All-City NO price filter (20 Dec) ----------------------------------
+    # Append-only, service-only, never pruned; mirrored like FreezeLedger's.
+    "all_city_no_decisions":         append("decided_at", "decision_id"),
+    "all_city_no_settlements":       append("recorded_at", "settlement_id"),
 }
 
 # Every public table the mirror does NOT copy, and why. A table in neither

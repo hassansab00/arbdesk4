@@ -49,6 +49,8 @@
     "../components/OriginalSideResults.tsx",
     "../components/RegressionAudit.tsx",
     "../lib/freezeLedger.ts",
-    "../app/api/freeze-ledger/route.ts"
+    "../app/api/freeze-ledger/route.ts",
+    "../lib/allCityNo.ts",
+    "../app/api/all-city-no/route.ts"
   ]
 }
