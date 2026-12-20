@@ -1,9 +1,11 @@
 # Private archive web reader
 
-`/api/private-archive` uses the existing strict private owner session (the
-Original sides HttpOnly owner cookie or an authorized bearer session). Legacy
-single-user mode does not bypass this gate. Anonymous and revoked sessions
-receive 401 before any GitHub data request.
+`/api/private-archive` follows the platform's sign-in switch (Hassan, 20 Dec: "Im the only one using ... So no gating accross the platform").
+With sign-in off it reads without a session; every file is still pinned and
+digest-verified. With `OPERATOR_SIGN_IN=required` it needs the private owner
+session (the Original sides HttpOnly owner cookie or an authorized bearer
+session), and anonymous and revoked sessions receive 401 before any GitHub data
+request.
 
 The deployed server needs `AD4_PRIVATE_ARCHIVE_READ_TOKEN`, a credential with
 Contents read access only to `hassansab00/Arbdesk4-archive-001`. Enter it in the
