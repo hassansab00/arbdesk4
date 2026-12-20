@@ -163,9 +163,18 @@ PYTHONPATH=scripts python scripts/ptw_run.py backfill --first 2026-11-17 --last 
     one station was dropped. It is now a recorded refusal for each station in
     it, for forward fetches too.
   - The tick now asks for one station per request (`--chunk 1`), to measure
-    whether a smaller request is answered in time. If it is not, the past
-    runs are not practically served, and the catch-up should be switched off
-    on that evidence.
+    whether a smaller request is answered in time.
+
+  The 00:36Z tick of 20 Dec (run 50560182970) answered that:
+  - It made 98 one-station requests. The longest took 4.95 s, and they took
+    24.2 s in all.
+  - It saved 31 station-days for 18 Dec, 30 of them complete. The budget
+    stopped it at station 32 of 47, and the rest is left for the next run.
+  - The fit for 21 Dec refused with 30 rows over 1 date. It needs 60 rows over
+    7 dates.
+  - At this pace, 7 full dates (329 rows) take about 11 hours, so the first
+    fit should be the one for 22 Dec, at 00:36Z on 21 Dec. That assumes the API
+    keeps serving older runs, which is not measured yet.
 - `score` runs `ptw_score()`. `accuracy` prints the three views. Neither needs
   the engine.
 - Without `--dry-run` each command writes and logs to `ingest_log` as

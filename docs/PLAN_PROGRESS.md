@@ -3048,3 +3048,9 @@ the app only.
     (it was dropped).
   - The catch-up asks one station per request, to measure whether past runs
     are answered at all.
+- **The 00:36Z tick of 20 Dec answered it** (run 50560182970):
+  - 98 one-station requests, the longest 4.95 s.
+  - 31 station-days of 18 Dec saved, 30 of them complete.
+  - The fit for 21 Dec refused with 30 rows over 1 date.
+  - The first fit is expected for 22 Dec, at 00:36Z on 21 Dec. That is not
+    yet verified.
