@@ -83,11 +83,69 @@ other than the day before its target is rejected. A bucket a later reading has
 already exceeded cannot reach the decision path. An evidence gap is a rejection,
 not a forecast miss.
 
-## Not built, pending approval
+## Batch 2: stored ledger, hourly step and panel (20 Dec)
 
-- Batch 2: the stored decisions and ledger (a migration), a read-only shadow
-  step that reads the live receipts (this gives the Tokyo parity), and the
-  All-City NO panel on the FreezeLedger page.
-- Native scheduling, settlement writes in production, and any change to the
-  existing Dot publisher. The Dot report remains the official sender.
+Hassan approved this on 20 Dec ("Yes proceed").
+
+**Live database.** Two migrations are applied: `20261226090000_all_city_no` and
+`20261226100000_the_tick_has_room_for_all_city_no`.
+
+- `public.all_city_no_inputs(target)` reads one target date's d1_eve
+  original-side calls, their quote receipts and the books they captured. It is
+  read-only and the service role alone may run it.
+- `all_city_no_decisions` holds one immutable row per (strategy_id,
+  target_date). The database refuses:
+  - a second row for a date;
+  - an earlier date after a later one (no backfill);
+  - a target before 19 Dec;
+  - an entry outside $4.97-$5.00 all-in, or under 6c of edge;
+  - an entry whose recorded `cash_before` differs from the ledger's own count;
+  - an entry its cash cannot cover.
+  A trigger serialises writers with an advisory lock.
+- `all_city_no_settlements` holds at most one row per entry. A replay is
+  ignored. The payout must be shares x (1 if the NO token won), and the winning
+  token must be one of the entry's two tokens.
+- `v_all_city_no_book` gives each decision with its settlement. The service role
+  alone may read it.
+- `tests/database/all-city-no.cjs` checks all of these. Two writers at once is
+  not tested, because PGlite has one connection.
+
+**The hourly step** (`scripts/all_city_no_run.py`, tick step `acn_run`,
+timeout 1 minute):
+
+- It decides each target date once, oldest first, starting at 19 Dec.
+- A date is due once the latest registry city's 18:00 freeze on the day before
+  has passed by 1 h 17 min. That allows for the hourly freeze, the 120 s window
+  and 15 minutes of margin. In winter that is about 03:17 UTC for Los Angeles,
+  so the 03:36 UTC run decides.
+- A date with no call in the database is not decided: the run stops there and
+  says so.
+- A city without a call is listed, and the decision's `evidence_complete` is
+  false.
+- The tick job's timeout goes from 20 to 21 minutes, and the watchdog window
+  from 30 to 31 minutes.
+
+**Settlement** uses the venue's confirmed winning token
+(`v_venue_band_resolution`), as FreezeLedger does. It is **computed every run
+and written only when the repository variable `ACN_SETTLEMENT_WRITES` is `on`**.
+It is off until Hassan says, as the handoff requires. While it is off, open
+entries stay open, and cash counts them at cost.
+
+**The panel** sits on the FreezeLedger page, below FreezeLedger's own ledgers
+(`/api/all-city-no`, read-only). It shows each target's entry or zero-entry
+reason, the cash, and whether the evidence was complete. Prices are labelled as
+historical checkpoint quotes, not live. There is no order button.
+
+**Not verified yet:**
+
+- Whether the live database still holds the 19 Dec and 20 Dec receipts. The
+  first hourly run after merge will log it: it decides 19 Dec first, or stops
+  there if those receipts are gone.
+- Tokyo 20 Dec parity: the run's own decision for 20 Dec is the check.
+
+## Still off, pending approval
+
+- Settlement writes in production (`ACN_SETTLEMENT_WRITES`).
+- The daily card at 08:00 Beirut, and any native publishing. The Dot report
+  remains the official sender.
 - No order route, signing key, notification or live price exists.

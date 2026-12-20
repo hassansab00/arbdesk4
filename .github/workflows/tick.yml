@@ -74,7 +74,7 @@ jobs:
     # steps below carry 10 minutes of step timeouts between them (Hassan
     # approved the wiring, 19 Dec). Their run time is NOT MEASURED yet; the
     # timeouts are upper bounds. Dispatch cadence is unchanged.
-    timeout-minutes: 20
+    timeout-minutes: 21
     steps:
       # THE DEADLINE. Every step after the fixed ones may use only the time
       # left before it: 220 s after this step. Until 9 Oct it was 48 s, to
@@ -296,6 +296,21 @@ jobs:
         run: |
           args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
           timeout 50 .venv/bin/python scripts/freeze_ledger_run.py report "${args[@]}"
+      - name: All-City NO price filter, paper decision and settlement
+        # Paper only (docs/ALL_CITY_NO.md). Decides each target date once, after every registry city's
+        # d1_eve freeze and quote window has passed, from the original-side receipts; settles from the
+        # venue's confirmed winning token only when ACN_SETTLEMENT_WRITES is on (off until Hassan says).
+        id: acn_run
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          TICK_AT: ${{ github.event.inputs.at }}
+          ACN_SETTLEMENT_WRITES: ${{ vars.ACN_SETTLEMENT_WRITES }}
+        run: |
+          args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
+          timeout 50 .venv/bin/python scripts/all_city_no_run.py "${args[@]}"
       - name: Shared weather forward test
         id: shared_weather
         if: ${{ !cancelled() && github.event.inputs.dry_run != 'true' }}
@@ -415,7 +430,7 @@ jobs:
       # Complete independent capture and settlement work before reporting a
       # research failure. continue-on-error above must not hide a failed run.
       - name: Report research stage failures
-        if: ${{ !cancelled() && (steps.shared_weather.outcome == 'failure' || steps.temperature_research.outcome == 'failure' || steps.ptw_fit.outcome == 'failure' || steps.ptw_infer.outcome == 'failure' || steps.fl_decide.outcome == 'failure' || steps.ptw_score.outcome == 'failure' || steps.fl_settle.outcome == 'failure' || steps.fl_report.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.shared_weather.outcome == 'failure' || steps.temperature_research.outcome == 'failure' || steps.ptw_fit.outcome == 'failure' || steps.ptw_infer.outcome == 'failure' || steps.fl_decide.outcome == 'failure' || steps.ptw_score.outcome == 'failure' || steps.fl_settle.outcome == 'failure' || steps.fl_report.outcome == 'failure' || steps.acn_run.outcome == 'failure') }}
         run: |
           echo "::error::A research stage failed; inspect Shared weather forward test, Temperature research forward capture and the FreezeLedger / PolyTherm fitted weather steps."
           exit 1

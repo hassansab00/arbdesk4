@@ -6,6 +6,8 @@
 // view created by ad4_31 and told the reader to run preflight.
 export const SQL_OWNER: Record<string, string> = {
   "ad4_view_restore": "ad4_00_preflight.sql",
+  "all_city_no_decisions": "supabase/migrations/20261226090000_all_city_no.sql",
+  "all_city_no_settlements": "supabase/migrations/20261226090000_all_city_no.sql",
   "anomalies": "ad4_00_preflight.sql",
   "anomaly_rules": "ad4_phase2.sql",
   "archive_city_rollup": "supabase/migrations/20260913091000_phase1d_databank_city_rollup.sql",
@@ -141,6 +143,7 @@ export const SQL_OWNER: Record<string, string> = {
   "temperature_calls": "ad4_temperature_forward.sql",
   "temperature_scores": "ad4_temperature_forward.sql",
   "trades_observed": "ad4_00_preflight.sql",
+  "v_all_city_no_book": "supabase/migrations/20261226090000_all_city_no.sql",
   "v_anon_rpc_allowlist": "supabase/migrations/20260923120000_revoke_public_execute.sql",
   "v_archive_by_city": "ad4_35_databank_inventory.sql",
   "v_archive_daily": "ad4_35_databank_inventory.sql",

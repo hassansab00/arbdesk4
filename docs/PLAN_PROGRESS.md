@@ -3156,3 +3156,17 @@ the app only.
   - Operations receipts: none are in either repository.
   - Batch 2: stored decisions, the shadow step, the panel.
 - Details: `docs/ALL_CITY_NO.md`.
+
+### All-City NO Price Filter port, batch 2 (20 Dec 2026)
+
+- **Approved:** Hassan, 20 Dec: "Yes proceed".
+- **Live database:** migrations `20261226090000_all_city_no` and
+  `20261226100000_the_tick_has_room_for_all_city_no` are applied. They add the
+  read-only input lookup, the immutable decisions and settlements, and the book
+  view.
+- **Hourly step:** `acn_run` (`scripts/all_city_no_run.py`). The tick's timeout
+  goes from 20 to 21 minutes.
+- **Panel:** All-City NO on the FreezeLedger page.
+- **Off:** settlement writes, behind `ACN_SETTLEMENT_WRITES`.
+- **Not verified:** the first live decision, and Tokyo 20 Dec parity. Both come
+  from the first hourly runs after merge. Details: `docs/ALL_CITY_NO.md`.

@@ -1,0 +1,52 @@
+"use client";
+import {useEffect,useState} from 'react';
+import {operatorFetch} from '../lib/operator';
+import {useQuery} from '../lib/useQuery';
+import {fmtUsd,fmtPct,pnlColor} from '../lib/format';
+import {PrivateSideAccess} from './OriginalSideResults';
+import type {AcnView,AcnDay} from '../lib/allCityNo';
+
+const beirut=(v:string|null)=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Asia/Beirut',dateStyle:'medium',timeStyle:'short'})+' Beirut':'—';
+const STATE_TONE:Record<string,string>={open:'text-accent',won:'text-good',lost:'text-bad'};
+const city=(c:string|null)=>c?c.replace(/_/g,' '):'—';
+
+function Day({d}:{d:AcnDay}){
+ return <article className="rounded-lg border border-border bg-panel2 p-3 text-xs" aria-label={`All-City NO ${d.date}`}>
+  <header className="flex flex-wrap items-baseline justify-between gap-2">
+   <h4 className="text-sm font-semibold">Target {d.date} · {d.entered?<>{city(d.city)} · <span className="text-bad">NO</span> {d.bucket??'—'}</>:'no entry'}</h4>
+   {d.entered&&<span className={`font-medium uppercase ${STATE_TONE[d.state??'open']}`}>{d.state}</span>}
+  </header>
+  {d.entered&&<dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+   <dt className="text-muted">Shares</dt><dd>{d.shares}</dd>
+   <dt className="text-muted">All-in, fees included</dt><dd>{fmtUsd(d.allIn)} <span className="text-muted">({d.allIn?.toFixed(5)})</span></dd>
+   <dt className="text-muted">Cost a share</dt><dd>{d.costPerShare===null?'—':(d.costPerShare*100).toFixed(2)+'¢'}</dd>
+   <dt className="text-muted">p(NO), fixed prior</dt><dd>{fmtPct(d.pNo,2)}</dd>
+   <dt className="text-muted">Edge</dt><dd>{d.edge===null?'—':(d.edge*100).toFixed(2)+'¢'}</dd>
+   <dt className="text-muted">If NO wins</dt><dd className="text-good">{fmtUsd(d.profitIfWin,{signed:true})}</dd>
+   <dt className="text-muted">If NO loses</dt><dd className="text-bad">{fmtUsd(d.allIn===null?null:-d.allIn,{signed:true})}</dd>
+   <dt className="text-muted">Settled P&amp;L</dt><dd className={pnlColor(d.pnl)}>{d.pnl===null?'awaiting verified payout':fmtUsd(d.pnl,{signed:true})}</dd>
+  </dl>}
+  <p className="mt-2 text-muted">{d.reason}</p>
+  <p className="mt-1 text-muted">{d.calls??'—'} first calls · {d.passing??'—'} passing{d.evidenceComplete?'':` · evidence incomplete: no call for ${d.missingCities.length} cit${d.missingCities.length===1?'y':'ies'}${d.missingCities.length?` (${d.missingCities.map(city).join(', ')})`:''}`} · decided {beirut(d.decidedAt)}{d.enteredAt?` · quote pair complete ${beirut(d.enteredAt)}`:''}{d.verifiedAt?` · payout verified ${beirut(d.verifiedAt)}`:''}</p>
+ </article>;
+}
+
+export default function AllCityNoPanel(){
+ const [session,setSession]=useState(0);
+ useEffect(()=>{const refresh=()=>setSession(n=>n+1);window.addEventListener('ad4-private-evidence',refresh);return()=>window.removeEventListener('ad4-private-evidence',refresh);},[]);
+ const q=useQuery<AcnView>(async()=>{
+  const response=await operatorFetch('/api/all-city-no');const data=await response.json();
+  return response.ok?{data,error:null}:{data:null,error:{message:data.error||'All-City NO read failed.'}};
+ },[session],300000);
+ const data=q.data;
+ return <section className="space-y-3 rounded-lg border border-border bg-panel p-4 text-xs" aria-label="All-City NO price filter">
+  <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">All-City NO price filter · paper</h2><button className="text-accent" onClick={q.refresh}>Refresh</button></div>
+  <p className="text-muted">A separate paper strategy, not part of FreezeLedger&apos;s ledgers. For each target date: every city&apos;s first d1_eve call, both direct quotes within 120 s of its freeze, NO bought across at most the three cheapest asks at $4.97-$5.00 all-in, and an entry only at 6¢ or more over a fixed 47-city prior. The first city to qualify by quote time is taken, not the biggest edge. $30 bankroll, one entry a day. Prices are <strong>historical checkpoint quotes, not live</strong>. No order is placed.</p>
+  {q.error?<PrivateSideAccess error={q.error} purpose="archive"/>:q.loading&&!data?<p className="text-muted">Loading All-City NO…</p>:data&&<>
+   <p>Available <strong>{fmtUsd(data.balance.available)}</strong> of {fmtUsd(data.balance.start)} · settled <span className={pnlColor(data.balance.realized)}>{fmtUsd(data.balance.realized,{signed:true})}</span> · open at cost {fmtUsd(data.balance.openCost)} · {data.balance.entries} entries · {data.balance.won} won · {data.balance.lost} lost · {data.balance.open} open</p>
+   {data.truncated&&<p role="status" className="text-warn">Only the newest {data.days.length} target dates are shown; the balance above counts every one.</p>}
+   {data.days.length?<div className="grid gap-2 md:grid-cols-2">{data.days.map(d=><Day key={d.date} d={d}/>)}</div>
+    :<p className="text-muted">No All-City NO decision recorded yet. The first is written by the hourly run once every city&apos;s d1_eve freeze for a target date has passed.</p>}
+  </>}
+ </section>;
+}

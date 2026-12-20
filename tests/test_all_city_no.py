@@ -266,14 +266,16 @@ def test_unverified_or_disputed_payouts_do_not_settle():
 
 def test_the_port_cannot_reach_an_order_route():
     """Paper only: nothing in the package imports an order, signing or execution module."""
-    allowed = {'datetime', 'decimal', 'zoneinfo', 'original_side_finance', 'all_city_no', '.'}
+    # common: the service-role REST helpers (rest, rest_all, insert, upsert, rpc) the store reads and
+    # writes the paper ledger with; it holds no order, signing or exchange route.
+    allowed = {'datetime', 'decimal', 'json', 'zoneinfo', 'original_side_finance', 'all_city_no', 'common', '.'}
     root = pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'all_city_no'
     for path in root.glob('*.py'):
         for node in ast.walk(ast.parse(path.read_text())):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else (
                 [node.module or '.'] if isinstance(node, ast.ImportFrom) else [])
             for name in names:
-                assert name.split('.')[0] in allowed or node.level, f'{path.name} imports {name}'
+                assert name.split('.')[0] in allowed or getattr(node, 'level', 0), f'{path.name} imports {name}'
     import original_side_finance as f
     assert 'budget_order' in dir(f)      # the sizing adapter only; it simulates, it does not submit
 
@@ -293,3 +295,197 @@ def test_istanbul_19_dec_parity_from_the_archived_receipts():
     assert (e['start_ask'], e['shares'], e['all_in']) == (Decimal('0.44'), Decimal('11.14'), Decimal('4.99663'))
     assert d['ordering'][1][1] == 'moscow' and Decimal(d['ordering'][1][3]) > e['edge']   # bigger edge, later
     assert d['reject_breakdown'].get('frozen before activation') == 16
+
+
+# --------------------------------------------------------------------------- batch 2: the stored ledger
+from all_city_no import ledger  # noqa: E402
+
+ZONES = {c: 'UTC' for c in policy.PRIORS}
+
+
+def test_a_target_is_due_only_after_the_latest_citys_freeze_lag():
+    zones = dict(ZONES, los_angeles='America/Los_Angeles', wellington='Pacific/Auckland')
+    # 18:00 PST on 19 Dec is 02:00Z on 20 Dec; + 1 h, 120 s and 15 min
+    assert ledger.due_at(dt.date(2026, 12, 20), zones) == dt.datetime(2026, 12, 20, 3, 17, tzinfo=UTC)
+    before = dt.datetime(2026, 12, 20, 3, 16, 59, tzinfo=UTC)
+    assert ledger.due_dates(before, zones, dt.date(2026, 12, 19)) == []
+    assert ledger.due_dates(before + dt.timedelta(seconds=1), zones, dt.date(2026, 12, 19)) == [dt.date(2026, 12, 20)]
+
+
+def test_due_dates_start_at_the_first_target_and_never_go_behind_a_decision():
+    now = dt.datetime(2026, 12, 21, 6, 0, tzinfo=UTC)
+    assert ledger.due_dates(now, ZONES, None) == [dt.date(2026, 12, 19), dt.date(2026, 12, 20), dt.date(2026, 12, 21)]
+    assert ledger.due_dates(now, ZONES, dt.date(2026, 12, 20)) == [dt.date(2026, 12, 21)]
+    with pytest.raises(ValueError, match='no time zone'):
+        ledger.due_dates(now, {k: v for k, v in ZONES.items() if k != 'tokyo'}, None)
+
+
+def _istanbul_decision(**kw):
+    c = call()
+    quotes, books = pair(c)
+    return evaluate.decide('2026-12-19', [c], quotes, books, evidence_complete=False, **kw)
+
+
+def test_the_decision_row_carries_the_entry_and_its_evidence():
+    row = ledger.decision_row(_istanbul_decision(), '2026-12-19T03:36:10Z')
+    assert row['strategy_id'] == 'ALL_CITY_NO_PRICE_FILTER_PAPER'
+    assert row['record_type'] == 'all_city_no_price_filter_daily'
+    assert (row['status'], row['city_key'], row['shares'], row['all_in']) == ('entered', 'istanbul', '11.14', '4.99663')
+    assert row['entered_at'] == iso(FREEZE + dt.timedelta(seconds=34.6))      # the quote pair's clock
+    assert row['cash_before'] == '30.00' and row['evidence_complete'] is False
+    d = row['detail']
+    assert d['quotes_are'] == 'historical checkpoint quotes, not live'
+    assert d['entry']['no_quote'] == 'call-istanbul-NO-q' and len(d['entry']['levels']) == 2
+    assert 'tokyo' in d['missing_cities'] and 'seoul' not in d['missing_cities']
+    json.dumps(row)                                                           # every value serialises
+
+
+def test_a_no_entry_row_has_no_position_fields():
+    c = call()
+    quotes, books = pair(c, no_asks=[('0.90', '100')])                     # edge far below 6c
+    row = ledger.decision_row(evaluate.decide('2026-12-19', [c], quotes, books), 'now')
+    assert row['status'] == 'no_entry' and 'shares' not in row and 'call_id' not in row
+    assert row['reason'].startswith('no qualifier')
+
+
+def test_settlement_needs_a_confirmed_winner_that_is_one_of_the_entrys_tokens():
+    d = {'decision_id': 'd1', 'band_id': 'b-istanbul', 'token_yes': 'istanbul-yes', 'token_no': 'istanbul-no',
+         'shares': '11.14', 'all_in': '4.99663'}
+    res = lambda **r: {'b-istanbul': dict({'resolution_state': 'confirmed', 'winning_token': 'istanbul-no',
+                                           'confirmed_at': '2026-12-20T06:00:00Z'}, **r)}
+    rows, blocked = ledger.settlement_rows([d], res())
+    assert rows == [{'decision_id': 'd1', 'outcome': 'won', 'winning_token': 'istanbul-no', 'payout_per_share': 1,
+                     'payout': '11.14', 'pnl': '6.14337', 'verified_at': '2026-12-20T06:00:00Z'}] and not blocked
+    rows, _ = ledger.settlement_rows([d], res(winning_token='istanbul-yes'))
+    assert (rows[0]['outcome'], rows[0]['payout'], rows[0]['pnl']) == ('lost', '0.00', '-4.99663')
+    for pending in (res(resolution_state='proposed'), res(winning_token=None), res(confirmed_at=None), {}):
+        assert ledger.settlement_rows([d], pending) == ([], [])
+    rows, blocked = ledger.settlement_rows([d], res(winning_token='someone-else'))
+    assert rows == [] and blocked[0]['reason'] == 'winning token is neither side of the entry'
+
+
+class FakeStore:
+    def __init__(self, inputs, zones=ZONES):
+        self._inputs, self._zones = inputs, zones
+        self.rows, self.paid, self.saved_settlements = [], [], []
+
+    def zones(self):
+        return self._zones
+
+    def inputs(self, target):
+        return self._inputs.get(str(target), ([], [], {}, 'read'))
+
+    def decisions(self):
+        return [dict(r, decision_id=f'd-{r["target_date"]}') for r in self.rows]
+
+    def settlements(self):
+        return self.paid
+
+    def band_resolution(self, ids):
+        return {i: {'resolution_state': 'confirmed', 'winning_token': 'istanbul-no',
+                    'confirmed_at': '2026-12-20T06:00:00Z'} for i in ids}
+
+    def save_decision(self, row):
+        assert all(r['target_date'] != row['target_date'] for r in self.rows), 'one decision per date'
+        self.rows.append(row)
+
+    def save_settlements(self, rows):
+        self.saved_settlements.extend(rows)
+
+
+def _runner():
+    import importlib
+    return importlib.import_module('all_city_no_run')
+
+
+def test_the_runner_decides_each_date_once_and_a_rerun_writes_nothing():
+    c = call()
+    quotes, books = pair(c)
+    store = FakeStore({'2026-12-19': ([c], quotes, books, 'read')})
+    now = dt.datetime(2026, 12, 19, 4, 0, tzinfo=UTC)
+    out = _runner().run_decide(store, now, dry_run=False)
+    assert [(o['target_date'], o['status'], o['written']) for o in out] == [('2026-12-19', 'entered', True)]
+    assert _runner().run_decide(store, now, dry_run=False) == [] and len(store.rows) == 1
+
+
+def test_a_date_with_no_calls_stops_the_run_rather_than_write_an_empty_decision():
+    store = FakeStore({})
+    out = _runner().run_decide(store, dt.datetime(2026, 12, 21, 6, tzinfo=UTC), dry_run=False)
+    assert out == [{'target_date': '2026-12-19', 'written': False,
+                    'stopped': 'no d1_eve call in the database for this date; later dates wait'}]
+    assert store.rows == []
+
+
+def test_a_dry_run_writes_nothing():
+    c = call()
+    quotes, books = pair(c)
+    store = FakeStore({'2026-12-19': ([c], quotes, books, 'read')})
+    out = _runner().run_decide(store, dt.datetime(2026, 12, 19, 4, tzinfo=UTC), dry_run=True)
+    assert out[0]['written'] is False and store.rows == []
+
+
+def test_settlement_writes_stay_off_until_switched_on():
+    c = call()
+    quotes, books = pair(c)
+    store = FakeStore({'2026-12-19': ([c], quotes, books, 'read')})
+    _runner().run_decide(store, dt.datetime(2026, 12, 19, 4, tzinfo=UTC), dry_run=False)
+    off = _runner().run_settle(store, dry_run=False, writes_on=False)
+    assert off['settlement_writes'].startswith('off') and len(off['would_write']) == 1
+    assert store.saved_settlements == []
+    on = _runner().run_settle(store, dry_run=False, writes_on=True)
+    assert len(on['written']) == 1 and store.saved_settlements[0]['pnl'] == '6.14337'
+
+
+def test_the_runner_reaches_no_order_route_either():
+    root = pathlib.Path(__file__).resolve().parents[1] / 'scripts'
+    for path in [root / 'all_city_no_run.py', *sorted((root / 'all_city_no').glob('*.py'))]:
+        names = set()
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Import):
+                names |= {a.name for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                names.add(node.module or '')
+        assert not any(w in n for n in names for w in ('order', 'exchange', 'clob', 'sign', 'execution')), (path, names)
+
+
+def _three_dates():
+    inputs = {}
+    for day in ('2026-12-19', '2026-12-20', '2026-12-21'):
+        target = dt.date.fromisoformat(day)
+        frozen = dt.datetime.combine(target - dt.timedelta(days=1), dt.time(15, 37, 35), tzinfo=UTC)
+        c = call(frozen=frozen, target=day, call_id=f'call-{day}')
+        quotes, books = pair(c)
+        inputs[day] = ([c], quotes, books, 'read')
+    return inputs
+
+
+def test_a_dry_run_over_several_dates_carries_its_entries_forward():
+    """Codex on #610: each date's cash in a dry run is what a writing run would see."""
+    store = FakeStore(_three_dates())
+    out = _runner().run_decide(store, dt.datetime(2026, 12, 21, 19, tzinfo=UTC), dry_run=True)
+    assert [o['cash_before'] for o in out] == ['30.00', '25.00337', '20.00674'] and store.rows == []
+
+
+def test_with_settlement_writes_on_a_payout_is_recorded_before_the_next_date_is_decided():
+    """Codex on #610: a catch-up run settles confirmed entries before each later date, so a payout verified
+    before that date's quote time counts in its cash; a decision cannot be corrected afterwards."""
+    class SettlingStore(FakeStore):
+        def band_resolution(self, ids):        # 19 Dec's NO won, confirmed before 20 Dec's quote pair
+            return {i: {'resolution_state': 'confirmed', 'winning_token': 'istanbul-no',
+                        'confirmed_at': '2026-12-19T12:00:00Z'} for i in ids}
+
+        def save_settlements(self, rows):
+            super().save_settlements(rows)
+            self.paid.extend({'decision_id': r['decision_id'], 'payout': r['payout'],
+                              'verified_at': r['verified_at']} for r in rows)
+
+        def settlements(self):
+            return [dict(p) for p in {p['decision_id']: p for p in self.paid}.values()]
+
+    store = SettlingStore(_three_dates())
+    out = _runner().run_decide(store, dt.datetime(2026, 12, 21, 19, tzinfo=UTC), dry_run=False, writes_on=True)
+    # 20 Dec: 30 - 4.99663 + 11.14 (paid at 12:00Z on 19 Dec, before 20 Dec's 15:38Z quotes)
+    assert [o['cash_before'] for o in out] == ['30.00', '36.14337', '42.28674']
+    off = SettlingStore(_three_dates())
+    out = _runner().run_decide(off, dt.datetime(2026, 12, 21, 19, tzinfo=UTC), dry_run=False, writes_on=False)
+    assert [o['cash_before'] for o in out] == ['30.00', '25.00337', '20.00674'] and off.saved_settlements == []

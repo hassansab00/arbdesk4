@@ -454,5 +454,13 @@
   "weather_resolution_evidence": {
     "kind": "append",
     "time_column": "captured_at"
+  },
+  "all_city_no_decisions": {
+    "kind": "append",
+    "time_column": "decided_at"
+  },
+  "all_city_no_settlements": {
+    "kind": "append",
+    "time_column": "recorded_at"
   }
 }
