@@ -343,6 +343,7 @@ export const SQL_OWNER: Record<string, string> = {
   "v_signal_scorecard": "supabase/migrations/20260919190000_signals_learn_from_settlement.sql",
   "v_signal_scorecard_by_version": "supabase/migrations/20260919190000_signals_learn_from_settlement.sql",
   "v_station_day_max": "ad4_82_settlement_agreement.sql",
+  "v_storage_indexes": "supabase/migrations/20261227115000_daily_rewrite_rounds.sql",
   "v_storage_outside_public": "supabase/migrations/20261215100000_storage_receipt_says_what_a_rewrite_frees.sql",
   "v_storage_report": "ad4_29_retention.sql",
   "v_strategy_board": "ad4_33_control.sql",
