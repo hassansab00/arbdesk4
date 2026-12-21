@@ -3261,7 +3261,7 @@ text is left out and named in `_shared_with_served`
 (`scripts/city_validation_share.py`); the served report is stored whole.
 `v_city_prediction_validation` puts the named parts back from the served row
 (`sql/ad4_city_validation_trim.sql`, migration
-`20261224110000_city_validation_trim.sql`), so every reader of the view (the
+`20261226130000_city_validation_trim.sql`), so every reader of the view (the
 city accuracy table, the frozen learning status, the city guide) gets the same
 text as before. The table's direct readers read served rows only
 (`predictive_validation.py`'s fingerprints and model selection,
