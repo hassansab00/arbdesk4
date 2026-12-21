@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 373 of them - and for each MISSING one names the
+-- and function the app reads - 376 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -27,6 +27,7 @@ with expected(rel, owner, used_by) as (values
     ('archive_daily_city_presence', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
     ('archive_daily_rollup', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
     ('archived_guarded_payload_parts', 'ad4_guarded_payload_strips.sql', ''),
+    ('archived_more_payload_parts', 'ad4_more_payload_strips.sql', ''),
     ('archived_payload_parts', 'ad4_payload_strips.sql', ''),
     ('backtest_results', 'ad4_00_preflight.sql', '/backtest'),
     ('backtest_runs', 'ad4_00_preflight.sql', '/backtest'),
@@ -311,11 +312,13 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_call_record', 'ad4_call_record_history.sql', ''),
     ('v_prunable_capacity', 'ad4_short_windows.sql', ''),
+    ('v_prunable_checkpoint_contexts', 'ad4_more_payload_strips.sql', ''),
     ('v_prunable_city_correlation', 'ad4_prune_city_correlation.sql', ''),
     ('v_prunable_city_presence', 'ad4_forecast_history_3.sql', ''),
     ('v_prunable_day_review_payloads', 'ad4_payload_strips.sql', ''),
     ('v_prunable_edge_history', 'ad4_80_prune_edge_history.sql', ''),
     ('v_prunable_edges', 'ad4_books_prices_edges_history.sql', ''),
+    ('v_prunable_evidence_raw_payloads', 'ad4_more_payload_strips.sql', ''),
     ('v_prunable_forecast_latest', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_forecast_skill', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_hit_forecasts', 'ad4_forecast_history_2.sql', ''),
@@ -422,6 +425,7 @@ begin
     ('archive_daily_city_presence', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
     ('archive_daily_rollup', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
     ('archived_guarded_payload_parts', 'ad4_guarded_payload_strips.sql', ''),
+    ('archived_more_payload_parts', 'ad4_more_payload_strips.sql', ''),
     ('archived_payload_parts', 'ad4_payload_strips.sql', ''),
     ('backtest_results', 'ad4_00_preflight.sql', '/backtest'),
     ('backtest_runs', 'ad4_00_preflight.sql', '/backtest'),
@@ -706,11 +710,13 @@ begin
     ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_call_record', 'ad4_call_record_history.sql', ''),
     ('v_prunable_capacity', 'ad4_short_windows.sql', ''),
+    ('v_prunable_checkpoint_contexts', 'ad4_more_payload_strips.sql', ''),
     ('v_prunable_city_correlation', 'ad4_prune_city_correlation.sql', ''),
     ('v_prunable_city_presence', 'ad4_forecast_history_3.sql', ''),
     ('v_prunable_day_review_payloads', 'ad4_payload_strips.sql', ''),
     ('v_prunable_edge_history', 'ad4_80_prune_edge_history.sql', ''),
     ('v_prunable_edges', 'ad4_books_prices_edges_history.sql', ''),
+    ('v_prunable_evidence_raw_payloads', 'ad4_more_payload_strips.sql', ''),
     ('v_prunable_forecast_latest', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_forecast_skill', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_hit_forecasts', 'ad4_forecast_history_2.sql', ''),

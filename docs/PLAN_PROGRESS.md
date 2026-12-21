@@ -3745,6 +3745,97 @@ nights it runs.
 ### Daily rewrite rounds, 22 to 26 Dec (21 Dec 2026)
 Hassan, 21 Dec: "we only ve 7 days left". Round A of `20261219110000` took the database from 1,360.8 MiB (20 Dec 02:36 UTC) to 994.7 MiB (21 Dec 02:36 UTC), both storage receipts; its rounds B and C run only on 24 and 27 Dec, over the tables listed when it applied. `20261227115000_daily_rewrite_rounds.sql` adds rounds on 22, 23, 25 and 26 Dec. At 04:40 UTC a one-off job calls `arbdesk_private.schedule_rewrite_round`, which reads the tables of 1 MiB or more in `public` and `arbdesk_private` then (and `cron.job_run_details`, 22.8 MiB on 21 Dec and never rewritten, only when the job's role owns it) and schedules one `VACUUM (FULL, ANALYZE)` per table from 04:50, three minutes apart and never in minutes 30-49, then a `storage_pressure()` receipt in `ingest_log` (`rewrite_rounds`). Every job is named `ad4_rewrite_dec_...`, so the 27 Dec 23:50 UTC cleanup removes them. A day already past or within the hour is skipped. It deletes no row and changes no value. Space freed: not measured until each round's receipt and the next nightly receipt.
 
+### Two more append-only tables' bulky jsonb to the archive; market rules keep 16 days (27 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 15 Dec:
+"Supabase keeps recent data only, full history in the private archive, the
+platform reads history from the archive"; 18 Dec: all history out of Supabase
+before 28 Dec). `sql/ad4_more_payload_strips.sql` (migration
+`20261227180000`), stacked on the payload strips of 26 Dec. Every row stays.
+
+**Sizes.** Not measured: no live database was read for this change.
+`more_payload_receipt()` reads what `weather_resolution_evidence` and
+`prediction_checkpoints` hold and what each dataset may take, and the
+migration logs it once (`ingest_log`, job `more_payload_receipt`).
+
+**The guard.** Both tables carry `arbdesk_private.immutable_record()`. The
+strip exemption added on 26 Dec is used unchanged: each prune names its table
+in the transaction-local `arbdesk.stripping` around its own update, after
+every refusal, and gives it back (`tests/test_archive_exemption.py` now lists
+the two new claims). Neither table has another trigger on UPDATE.
+
+**What moves** (each part as Postgres's own text with its sha256 and the
+whole column's; `archived_more_payload_parts`, append-only and service role
+only, keeps per row the keys or none for a whole column, the row's date, both
+sha256s and the length; `column || part::jsonb` is the column as it was, which
+each prune checks by sha256 before it commits):
+
+| dataset | table and column | offered | keep / floor |
+|---|---|---|---|
+| `evidence_raw_payloads` | `weather_resolution_evidence.raw_payload` to `'{}'` | dated before the UTC date 15 days ago, the city-day's newest evidence verified and captured before today's UTC midnight, no temperature call on the city-day | 16 / 15 days |
+| `checkpoint_context_payloads` | `prediction_checkpoints.predictive_context` minus `early_forecast_audit`, `ensemble_early`, `forecast_input` | decided before yesterday's UTC midnight, never the first call of its slot without an `original_side_calls` row | 1 / 1 day (whole UTC days) |
+
+Both are `mirror_first` (the mirror appends the tables by `captured_at` and
+`decided_at`) and each prune refuses a row the mirror may not have. The
+contexts prune runs before `checkpoint_rows` (`PRUNE_BEFORE`), whose prune
+of a week-old call would otherwise move its count; `checkpoint_rows` itself is
+unchanged, and its file of a stripped call holds the row without the three
+keys (they are in this dataset's file and the mirror).
+
+**Who reads `raw_payload`**, one by one (file and line in the SQL header):
+`weather_evidence_review` (review, dispute) and `weather_evidence_recovery`
+read a stored reply, and no script, tool or workflow calls them (a test pins
+that); `weather_outcomes` reads 14 days of evidence without the column and
+skips a verified city-day; `temperature_export` returns whole evidence rows of
+every city-day a temperature call is on, which `temperature_points` reads, so
+the view never offers such a city-day and those rows keep the column;
+`v_verified_weather_outcomes` returns twelve columns without it. A manual
+dispute of a reply older than 15 days would read it from the archive or the
+mirror, not the database.
+
+**Who reads the three context keys:** the tick writes them on the call it
+freezes; `ensemble_early.capture`, the Day Max desk (calls frozen within 90
+minutes), the forward trials (5 minutes) and `publish_day_max_prediction` read
+fresh calls; `original_side_source` reads `forecast_input` of a first call it
+rebuilds from the live row, so an unregistered first call is never offered (a
+registered call is read from its stored row, a later one raises first);
+predictive validation reads 30 days of them through
+`scripts/checkpoint_history.py`. That read now asks `archived_more_payload_parts`
+which of the database's rows were stripped and puts exactly those keys back
+from the mirror's copy of the same call, in jsonb's key order; the rest of the
+context must equal the mirror's or the read refuses, as it does when the
+mirror is not mounted or lacks the call. `tests/test_more_payload_strips.py`
+proves the read after the strip equals the read before it, as values and as
+JSON text with its key order, with and without the week's prune, and when the
+strip commits between the rows and the record.
+
+**Market rules keep 16 days.** `prune_market_rules` is restated with its floor
+16 (was 30) and nothing else changed (a test compares the bodies); the
+dataset keeps 16 (wanted and floor). Its one reader with a window is
+`weather_outcomes` (14 days daily, and it skips a verified city-day before it
+reads the rules; the view offers only those); the mirror copies a market 9
+days after its date and the prune still refuses a younger one.
+
+**Paper ledger payloads keep 7 days**, their floor (30 asked for before): no
+reader reads the moved keys at any age, each desk's newest 100 are never
+offered, and a plan's evidence is read only while it waits for approval,
+which the view never offers. `paper_ledger_receipt()` still reports what is
+archivable at 30 days; it was not restated.
+
+Space freed: not measured. Nothing is deleted, so no reclaim is requested;
+the files shrink when the tables are rewritten.
+
+Not verified:
+
+* How many rows each dataset offers, and how many first calls are
+  unregistered (those keep their context): not measured.
+* A manual `weather_evidence_review` or recovery of a city-day older than 15
+  days, finalized, would find `raw_payload` empty and refuse; it would need
+  the archive's or the mirror's copy.
+* `checkpoint_history` asks the record for every stripped call from the
+  read's first date; how long that read takes on the live record is not
+  measured.
+
 ### The calibration refresh no longer runs past 120 s (21 Dec 2026)
 
 `pipeline_daily` failed on 20 and 21 Dec (it passed 15-19 Dec): the capacity

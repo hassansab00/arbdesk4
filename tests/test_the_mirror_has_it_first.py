@@ -39,8 +39,9 @@ BY_DAY = sorted(set(MIRRORED) - set(BY_DATE))
 
 
 def test_the_datasets_the_mirror_copies_by_day_are_marked():
-    assert MIRRORED == ["band_day_volume", "books", "call_record", "capacity", "checkpoint_rows",
-                        "correlation", "day_review_payloads", "forecast_features", "forecast_latest",
+    assert MIRRORED == ["band_day_volume", "books", "call_record", "capacity", "checkpoint_context_payloads",
+                        "checkpoint_rows", "correlation", "day_review_payloads", "evidence_raw_payloads",
+                        "forecast_features", "forecast_latest",
                         "forecast_models", "forecast_skill", "forecast_variables", "hit_forecasts",
                         "job_log", "job_log_details", "live_capture", "market_rules", "model_configs",
                         "model_payloads", "model_predictions", "model_skill", "probabilities",
@@ -76,6 +77,9 @@ REFUSES_UNMIRRORED = {
     # S10's day-before inputs' bulky jsonb (26 Dec): the rows stay
     "s10_inputs_payloads": ("ad4_guarded_payload_strips.sql", "fetched_at"),
     "capacity": ("ad4_short_windows.sql", "computed_at"),
+    # two more append-only tables' bulky jsonb (27 Dec): the rows stay
+    "evidence_raw_payloads": ("ad4_more_payload_strips.sql", "captured_at"),
+    "checkpoint_context_payloads": ("ad4_more_payload_strips.sql", "decided_at"),
 }
 
 

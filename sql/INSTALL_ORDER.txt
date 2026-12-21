@@ -379,3 +379,16 @@ ad4_guarded_payload_strips.sql
 # (it seeds its job_sla row). live_capture and the convergence views are
 # examined and left as they are (the file says why).
 ad4_short_windows.sql
+
+# Two more append-only tables' bulky jsonb of old rows leaves through the
+# verified archive (weather_resolution_evidence.raw_payload of finalized
+# city-days with no temperature call; prediction_checkpoints.predictive_context's
+# early_forecast_audit, ensemble_early and forecast_input of calls decided
+# before yesterday's UTC midnight, except an unregistered first call); every
+# row stays, and archived_more_payload_parts keeps each part's sha256 and
+# date (27 Dec). It also restates prune_market_rules with the floor 16. After
+# the guarded payload strips (the guard's strip exemption it uses), ad4_70,
+# ad4_temperature_forward.sql (temperature_calls, which its view reads),
+# ad4_bands_markets_history.sql (whose prune_market_rules it restates) and
+# ad4_91 (it seeds its job_sla rows).
+ad4_more_payload_strips.sql

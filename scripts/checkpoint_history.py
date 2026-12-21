@@ -59,6 +59,21 @@ Every mirror file is verified against the private snapshot's committed
 receipt and the manifest's hash and row count before it is parsed. With no
 private mirror configured the read refuses whenever it would need one; the
 public checkout is not a fallback.
+
+KEYS THE ARCHIVE STRIPPED (27 Dec, sql/ad4_more_payload_strips.sql). The
+archive's checkpoint_context_payloads dataset removes early_forecast_audit,
+ensemble_early and forecast_input from predictive_context of calls decided
+before yesterday's UTC midnight, while the row stays in the database, and
+archived_more_payload_parts names each stripped call (row_key), its
+target_date (row_date) and the keys it lost. When a read selects
+predictive_context, every database row that record names gets exactly those
+keys back from the mirror's copy of the same call, which was taken before the
+strip; the rest of its context must equal the mirror's, key for key, or the
+read refuses. The record is read after the database read, so a call stripped
+in between is named too and gets back the keys it still had: the same value.
+A stripped call the mirror does not hold, or a stripped call with no mirror
+mounted, refuses the read. Before the record exists (the migration not yet
+applied), nothing can have been stripped and nothing is put back.
 """
 import csv
 import datetime as dt
@@ -78,6 +93,11 @@ SOURCES = {
     "variant_shadow_checkpoints": "shadow_id",
     "s10_shadow_checkpoints": "checkpoint_id",
 }
+# The context keys the archive may strip, per table: (column, the record's
+# dataset). scripts/archive_observations.py "checkpoint_context_payloads".
+STRIPPED = {"prediction_checkpoints": ("predictive_context", "checkpoint_context_payloads")}
+STRIPPED_KEYS = ("early_forecast_audit", "ensemble_early", "forecast_input")
+PARTS = "archived_more_payload_parts"
 MARGIN_DAYS = 3
 TRIPWIRE_DAYS = 2
 # How far back a mounted mirror reaches (private_capture_prepare
@@ -282,6 +302,91 @@ def mirrored(table, lo, before, filters, *, root, commit, now, verify=None):
 
 
 # --------------------------------------------------------------------------
+# context keys the archive stripped from rows the database still holds
+# --------------------------------------------------------------------------
+
+def _missing_relation(exc):
+    """A PostgREST read of a relation that does not exist (HTTP 404)."""
+    return getattr(getattr(exc, "response", None), "status_code", None) == 404
+
+
+def stripped_calls(table, select, rows, lo, rest_all_fn):
+    """{pk: (row_date, [keys])} of the database rows in `rows` whose context
+    the archive stripped, read from archived_more_payload_parts after the rows.
+    Empty when the read does not select the column, or nothing was stripped."""
+    if table not in STRIPPED or STRIPPED[table][0] not in select or not rows:
+        return {}
+    column, dataset = STRIPPED[table]
+    pk = SOURCES[table]
+    have = {str(r[pk]) for r in rows}
+    try:
+        parts = rest_all_fn(PARTS, [("select", "row_key,row_date,column_name,moved_keys"),
+                                    ("dataset", f"eq.{dataset}"), ("row_date", f"gte.{lo}")],
+                            order="row_key.asc", page_size=1000)
+    except Exception as exc:
+        # The record and the prune that strips come in one migration: with no
+        # record, no row was stripped.
+        if _missing_relation(exc):
+            return {}
+        raise
+    out = {}
+    for p in parts:
+        if str(p["row_key"]) not in have:
+            continue
+        keys = list(p.get("moved_keys") or [])
+        if p.get("column_name") != column or not keys or set(keys) - set(STRIPPED_KEYS):
+            raise HistoryUnavailable(f"{PARTS} names {p['row_key']} with {p.get('column_name')} {keys}, "
+                                     f"not {column} keys of {STRIPPED_KEYS}")
+        out[str(p["row_key"])] = (str(p["row_date"])[:10], keys)
+    return out
+
+
+def jsonb_order(value):
+    """A JSON value with every object's keys in the order Postgres's jsonb
+    keeps and PostgREST returns them: shorter keys first, then by their UTF-8
+    bytes. The mirror wrote its cells with sorted keys (_cell); this gives a
+    put-back key the order the database read had."""
+    if isinstance(value, dict):
+        return {k: jsonb_order(value[k]) for k in sorted(value, key=lambda k: (len(k.encode()), k.encode()))}
+    if isinstance(value, list):
+        return [jsonb_order(v) for v in value]
+    return value
+
+
+def restored(table, rows, stripped, *, root, commit, now, verify=None):
+    """`rows` with each stripped row's keys put back from the mirror's copy of
+    the same call. Every other key of its context must be the mirror's."""
+    column, _ = STRIPPED[table]
+    pk = SOURCES[table]
+    dates = sorted(d for d, _ in stripped.values())
+    upto = (dt.date.fromisoformat(dates[-1]) + dt.timedelta(days=1)).isoformat()
+    copies = {str(r[pk]): r for r in mirrored(table, dates[0], upto, [], root=root, commit=commit,
+                                              now=now, verify=verify)
+              if str(r[pk]) in stripped}
+    out = []
+    for row in rows:
+        key = str(row[pk])
+        if key not in stripped:
+            out.append(row)
+            continue
+        _, keys = stripped[key]
+        copy = copies.get(key)
+        if copy is None:
+            raise HistoryUnavailable(f"{table} {key} lost {keys} to the archive and is not in the private mirror")
+        live, whole = row.get(column), copy.get(column)
+        if not isinstance(live, dict) or not isinstance(whole, dict):
+            raise HistoryUnavailable(f"{table} {key}: {column} is not an object in the database and the mirror")
+        # The database's context is the mirror's less the stripped keys (or,
+        # stripped after the database read, with them still there).
+        if (any(k not in whole for k in keys) or set(live) - set(whole)
+                or any(live.get(k, whole[k]) != whole[k] for k in keys)
+                or {k: v for k, v in whole.items() if k not in keys} != {k: v for k, v in live.items() if k not in keys}):
+            raise HistoryUnavailable(f"{table} {key}: the database's {column} is not the mirror's less {keys}")
+        out.append(dict(row, **{column: jsonb_order({**live, **{k: whole[k] for k in keys}})}))
+    return out
+
+
+# --------------------------------------------------------------------------
 # the read
 # --------------------------------------------------------------------------
 
@@ -305,6 +410,16 @@ def read(table, params, *, rest_fn, rest_all_fn, order, page_size=None, now=None
     after = oldest_date(table, rest_fn)
     if before != after:
         raise HistoryUnavailable(f"{table} was pruned during the read ({before} -> {after}); read again")
+    now = now or dt.datetime.now(dt.timezone.utc)
+    stripped = stripped_calls(table, select, rows, max(lo, after) if after else lo, rest_all_fn)
+    if stripped:
+        if root is None:
+            mount = configured()
+            if mount is None:
+                raise HistoryUnavailable(f"{len(stripped)} {table} rows lost context keys to the archive, "
+                                         f"and no private mirror is mounted ({ROOT_ENV}) to put them back")
+            root, commit = mount
+        rows = restored(table, rows, stripped, root=root, commit=commit, now=now, verify=verify)
     if after is not None and after <= lo:
         return rows if pk in select else [{c: r.get(c) for c in select} for r in rows]
 
@@ -314,7 +429,6 @@ def read(table, params, *, rest_fn, rest_all_fn, order, page_size=None, now=None
             raise HistoryUnavailable(f"{table} holds nothing dated before {after}, the read starts at {lo}, "
                                      f"and no private mirror is mounted ({ROOT_ENV})")
         root, commit = mount
-    now = now or dt.datetime.now(dt.timezone.utc)
     upto = after or (now.date() + dt.timedelta(days=MARGIN_DAYS)).isoformat()
     have = {str(r[pk]) for r in rows}
     rows = list(rows)

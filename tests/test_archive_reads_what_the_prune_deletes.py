@@ -138,6 +138,10 @@ EXPORT_SOURCE = {
     "paper_activity_payloads": "v_prunable_paper_activity_payloads",
     "resolution_payloads": "v_prunable_resolution_payloads",
     "s10_inputs_payloads": "v_prunable_s10_inputs_payloads",
+    # two more append-only tables' bulky jsonb, as text with its sha256; the
+    # rows stay (27 Dec)
+    "evidence_raw_payloads": "v_prunable_evidence_raw_payloads",
+    "checkpoint_context_payloads": "v_prunable_checkpoint_contexts",
     # capacity computations a newer one of their city superseded, below the
     # 500 newest rows, with the three-column key joined into one (26 Dec)
     "capacity": "v_prunable_capacity",
@@ -253,6 +257,8 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_paper_activity_payloads": "ad4_guarded_payload_strips.sql",
         "v_prunable_resolution_payloads": "ad4_guarded_payload_strips.sql",
         "v_prunable_s10_inputs_payloads": "ad4_guarded_payload_strips.sql",
+        "v_prunable_evidence_raw_payloads": "ad4_more_payload_strips.sql",
+        "v_prunable_checkpoint_contexts": "ad4_more_payload_strips.sql",
         "v_prunable_capacity": "ad4_short_windows.sql",
         "v_prunable_hit_forecasts": "ad4_forecast_history_2.sql",
         "v_unarchived_ladders":           "../supabase/migrations/20261007190000_a_decided_bands_last_ladder_goes_to_the_repo.sql",

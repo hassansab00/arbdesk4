@@ -1940,6 +1940,14 @@ export const VIEW_TABLES: Record<string, string[]> = {
   "v_prunable_capacity": [
     "derived_capacity"
   ],
+  "v_prunable_checkpoint_contexts": [
+    "prediction_checkpoints",
+    "bands",
+    "day_max_day_ahead_calls",
+    "market_rule_receipts",
+    "markets",
+    "weather_resolution_evidence"
+  ],
   "v_prunable_city_correlation": [
     "derived_city_correlation"
   ],
@@ -1958,6 +1966,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "fact_band_outcome",
     "markets",
     "cities"
+  ],
+  "v_prunable_evidence_raw_payloads": [
+    "weather_resolution_evidence"
   ],
   "v_prunable_forecast_latest": [
     "bands",
