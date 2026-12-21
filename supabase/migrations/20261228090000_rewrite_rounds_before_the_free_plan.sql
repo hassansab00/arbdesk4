@@ -9,8 +9,8 @@
 -- files; they shrink only when a table is rewritten. Measured on 21 Dec
 -- (notebook "Free tier: live bytes across every table v2", pgstattuple_approx):
 -- 981.3 MiB in the 120 relations of 256 KiB or more, 723.6 MiB of it live
--- rows and their share of the indexes; cron.job_run_details took 22.84 MiB for
--- 1.05 MiB of live rows, and it is outside the earlier rounds' schemas.
+-- rows and their share of the indexes. Tables made since 19 Dec are not in
+-- the earlier rounds' fixed list.
 --
 -- Two rounds, each after a nightly removal run:
 --   * round D, 29 Dec from 04:50 UTC
@@ -19,7 +19,10 @@
 --
 -- Which tables: every table of 256 KiB or more in public, arbdesk_private,
 -- cron and net that the applying role owns (VACUUM FULL needs the owner; a
--- table it does not own would only fail its job), biggest first, read when
+-- table it does not own would only fail its job). The cron and net tables
+-- belong to supabase_admin on 21 Dec (cron.job_run_details: 22.84 MiB for
+-- 1.05 MiB of live rows), so they are left out unless that changes. Biggest
+-- first, read when
 -- this applies. VACUUM (FULL, ANALYZE) writes a table's live rows and indexes
 -- into new files and drops the old ones. It deletes no row and changes no
 -- value. While a table is rewritten its reads and writes wait for it.
