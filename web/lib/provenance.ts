@@ -1988,6 +1988,13 @@ export const VIEW_TABLES: Record<string, string[]> = {
   "v_prunable_model_skill": [
     "derived_forecast_skill_model"
   ],
+  "v_prunable_paper_order_payloads": [
+    "paper_orders"
+  ],
+  "v_prunable_paper_plan_payloads": [
+    "paper_orders",
+    "paper_trade_plans"
+  ],
   "v_prunable_prediction_checkpoints": [
     "prediction_checkpoints"
   ],

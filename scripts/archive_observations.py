@@ -325,6 +325,73 @@ TABLES = {
                                   "call by it; the archived ladder rejoins its call by it",
         "content_addressed": True,
     },
+    # THE PAPER DESK LEDGER'S BULKY PAYLOAD KEYS (26 Dec; Hassan, 15 Dec:
+    # "Supabase keeps recent data only, full history in the private archive";
+    # 18 Dec: all history out of Supabase before 28 Dec). Every order and plan
+    # row stays (the desk's record is never deleted, and the integrity view
+    # sums whole histories); only the keys no reader reads leave: an order's
+    # result venue_metadata and context quotes and signal, a plan's evidence
+    # quotes and signal. Offered once a row is final, made before today's UTC
+    # midnight with 100 or more rows of its desk made after it (the desk page
+    # reads the newest 100), and not a Day Max order (its guard refuses any
+    # change but status and result). Each part is exported as Postgres's own
+    # text with its sha256 and the whole column's sha256;
+    # paper_ledger_payloads_archived keeps both, and the prune rolls back
+    # unless column || part hashes to the column as it was. Every reader, one
+    # by one, is in sql/ad4_paper_ledger_history.sql and docs/PLAN_PROGRESS.md
+    # (26 Dec). The mirror snapshots both tables whole every night
+    # (mirror_to_repo, "snapshot"), so its earlier files hold every row as it
+    # was; a snapshot has no `through`, so these prunes refuse a row that
+    # became final since yesterday's UTC midnight instead of `mirror_first`.
+    # A row can become offered later inside an archived range (its desk's
+    # newer rows push it out of the newest 100), so the file name carries
+    # its content.
+    "paper_order_payloads": {
+        "table": "paper_orders",
+        "read_from": "v_prunable_paper_order_payloads",
+        "pk": "order_id",
+        "cutoff_col": "requested_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_paper_order_payloads",
+        "tag": "paper-order-payloads-archive",
+        "columns": ["order_id", "account_id", "strategy_id", "status", "requested_at", "expires_at",
+                    "result_sha256", "result_moved", "result_moved_sha256",
+                    "context_sha256", "context_moved", "context_moved_sha256"],
+        # 30 wanted, 7 the floor: no reader reads the moved keys at any age;
+        # orders expire within minutes, and the newest 100 per desk are never
+        # offered. prune_paper_order_payloads refuses under 7.
+        "keep_days": 30,
+        "min_keep_days": 7,
+        "needs_feature_cache": False,
+        # NOT MEASURED in Postgres: 15.3 MiB on the 19 Dec storage receipt is
+        # the table with its indexes; paper_ledger_receipt() reads what the
+        # moved keys take.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the order row stays in Postgres, and order_id is how the archived "
+                                  "parts rejoin it (and paper_ledger_payloads_archived's sha256 checks them)",
+        "content_addressed": True,
+    },
+    "paper_plan_payloads": {
+        "table": "paper_trade_plans",
+        "read_from": "v_prunable_paper_plan_payloads",
+        "pk": "plan_id",
+        "cutoff_col": "created_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_paper_plan_payloads",
+        "tag": "paper-plan-payloads-archive",
+        "columns": ["plan_id", "account_id", "strategy_id", "status", "created_at", "expires_at",
+                    "evidence_sha256", "evidence_moved", "evidence_moved_sha256"],
+        # 30 wanted, 7 the floor: a plan's evidence is read only while it waits
+        # for approval (queue_plan); prune_paper_plan_payloads refuses under 7.
+        "keep_days": 30,
+        "min_keep_days": 7,
+        "needs_feature_cache": False,
+        # NOT MEASURED in Postgres: 12.0 MiB on the 19 Dec storage receipt.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the plan row stays in Postgres, and plan_id is how the archived "
+                                  "part rejoins it (and paper_ledger_payloads_archived's sha256 checks it)",
+        "content_addressed": True,
+    },
     # OLD MARKETS' RULES TEXT (25 Dec; Hassan, 15 Dec: "Supabase keeps recent
     # data only, full history in the private archive"; 18 Dec: all history out
     # of Supabase before 28 Dec). The market row stays (foreign keys and every
