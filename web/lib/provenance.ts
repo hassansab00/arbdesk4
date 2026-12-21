@@ -1149,6 +1149,10 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "cities",
     "weather_observations"
   ],
+  "v_band_price_marks_due": [
+    "cities",
+    "fact_band_outcome"
+  ],
   "v_band_volume": [
     "bands",
     "markets",
@@ -1287,6 +1291,16 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "live_weather",
     "derived_climb_profile",
     "weather_observations"
+  ],
+  "v_city_day_price_due": [
+    "band_probabilities",
+    "bands",
+    "markets"
+  ],
+  "v_city_day_price_live": [
+    "band_probabilities",
+    "bands",
+    "markets"
   ],
   "v_city_day_readiness": [
     "band_probabilities",

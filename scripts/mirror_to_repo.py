@@ -200,6 +200,13 @@ TABLES = {
     # days. A mark is written once and never rewritten, so it is copied the
     # night after it is frozen.
     "derived_edge_marks":            append("frozen_at", "band_id", "mark"),
+    # 26 Dec: each banked band's pre-day, eve and priced prices, and each
+    # city-day's published centre and width, which the whole-history readers
+    # take once band_probabilities' rows of the band have gone to the archive
+    # (sql/ad4_band_price_marks.sql). Written once, never rewritten, so copied
+    # the night after they are frozen.
+    "derived_band_price_marks":      append("frozen_at", "band_id"),
+    "derived_city_day_price":        append("frozen_at", "city_key", "for_date"),
     "derived_band_day_volume":       closed("trade_date", "band_id", "trade_date"),
     "derived_city_day_volume":       closed("trade_date", "city_key", "trade_date"),
     "markets":                       closed("resolution_date", "market_id"),

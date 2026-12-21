@@ -70,7 +70,10 @@ def test_the_price_prune_locks_counts_and_rolls_back_a_different_delete():
     fact_band_outcome and edges, which the lock does not hold, so the delete
     also checks its own row count and rolls back on any difference."""
     for path in (ROOT / "sql" / "ad4_96_prune_band_probabilities.sql",
-                 ROOT / "supabase" / "migrations" / "20260929140000_the_prices_readers_use_stay.sql"):
+                 ROOT / "supabase" / "migrations" / "20260929140000_the_prices_readers_use_stay.sql",
+                 # re-stated with the frozen marks (26 Dec)
+                 ROOT / "sql" / "ad4_band_price_marks.sql",
+                 ROOT / "supabase" / "migrations" / "20261226200000_band_price_marks.sql"):
         sql = _normalized(path)
         assert "lock table public.band_probabilities in share row exclusive mode" in sql, path.name
         assert "p_expected_rows is required for a committed prune" in sql, path.name

@@ -127,6 +127,14 @@
     "kind": "append",
     "time_column": "frozen_at"
   },
+  "derived_band_price_marks": {
+    "kind": "append",
+    "time_column": "frozen_at"
+  },
+  "derived_city_day_price": {
+    "kind": "append",
+    "time_column": "frozen_at"
+  },
   "derived_forecast_latest": {
     "kind": "closed",
     "time_column": "for_date"

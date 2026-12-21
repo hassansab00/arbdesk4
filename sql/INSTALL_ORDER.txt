@@ -346,3 +346,15 @@ ad4_bands_markets_history.sql
 # paper_orders and paper_trade_plans added to their list, and seeds its job_sla
 # rows (ad4_91).
 ad4_paper_ledger_history.sql
+
+# A banked band's pre-day, eve and priced prices, and a city-day's published
+# centre and width, are frozen into derived_band_price_marks and
+# derived_city_day_price; the five whole-history readers (v_calibration_evidence,
+# v_city_hit_history_live, v_hit_ladders, v_probability_reliability,
+# v_trajectory_evidence) read them first, and v_prunable_band_probabilities
+# offers every other row of such a band but its newest and one an edge cites;
+# prune_band_probabilities freezes before it deletes (26 Dec). After ad4_18
+# (fact_band_outcome), ad4_75, ad4_85, ad4_86, ad4_88, ad4_89 (the readers it
+# replaces, each only where it exists) and ad4_96 (the view and prune it
+# re-states).
+ad4_band_price_marks.sql

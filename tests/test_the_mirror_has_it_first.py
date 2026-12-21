@@ -53,7 +53,7 @@ REFUSES_UNMIRRORED = {
     "model_skill": ("ad4_model_skill_archive.sql", "computed_at"),
     "forecast_features": ("ad4_93_prune_forecast_features.sql", "captured_at"),
     "forecast_models": ("ad4_95_prune_forecast_models.sql", "observed_at"),
-    "probabilities": ("ad4_96_prune_band_probabilities.sql", "computed_at"),
+    "probabilities": ("ad4_band_price_marks.sql", "computed_at"),
     "correlation": ("ad4_prune_city_correlation.sql", "computed_at"),
     "forecast_variables": ("ad4_prune_forecast_payloads.sql", "observed_at"),
     "model_payloads": ("ad4_prune_forecast_payloads.sql", "predicted_at"),

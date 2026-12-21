@@ -1033,6 +1033,16 @@ TABLES = {
     # mirror_to_repo copies the table by computed_at after the prune;
     # prune_band_probabilities refuses a row computed since yesterday's
     # midnight.
+    # A BANKED BAND'S MARKS ARE FROZEN, THEN ITS ROWS GO (26 Dec,
+    # sql/ad4_band_price_marks.sql): once fact_band_outcome holds a band, its
+    # pre-day, eve and priced rows are copied into derived_band_price_marks,
+    # and a city-day's published ladder into derived_city_day_price, and the
+    # readers take them from there; the view then offers every row of such a
+    # band but its newest and one an edge cites. Which rows it offers does not
+    # depend on whether the marks are frozen yet, so the export and the prune
+    # count the same rows. prune_band_probabilities freezes them itself before
+    # it deletes; `freeze_rpc` does it once before the export too, so the
+    # prune's own transaction has little left to copy.
     "probabilities": {
         "table": "band_probabilities",
         "read_from": "v_prunable_band_probabilities",
@@ -1040,6 +1050,7 @@ TABLES = {
         "cutoff_col": "resolution_date",
         "cutoff_is_date": True,
         "prune_rpc": "prune_band_probabilities",
+        "freeze_rpc": "freeze_band_price_marks",
         "tag": "probabilities-archive",
         "columns": ["prob_id", "band_id", "computed_at", "forecast_version", "calibration_version",
                     "raw_prob", "calibrated_prob", "input_forecast_run", "input_book_snapshot",
@@ -2199,12 +2210,27 @@ def export_one(spec, name, args):
                                           "keep_days": keep_days, "storage": pressure})
             return 1
 
+    # 1d - MARKS FROZEN BEFORE THE EXPORT (26 Dec). Idempotent, and the rows
+    # the view offers do not depend on it: it only leaves the prune less to
+    # copy inside its own transaction, which freezes whatever is still due
+    # before it deletes. A failure here is logged and the export goes on.
+    freeze = None
+    if spec.get("freeze_rpc"):
+        try:
+            freeze = _rpc(spec["freeze_rpc"])
+            print(f"{spec['freeze_rpc']}: {freeze}")
+        except Exception as e:
+            freeze = {"ok": False, "error": str(e)[:300]}
+            print(f"  ! {spec['freeze_rpc']} failed ({e}); the prune freezes before it deletes",
+                  file=sys.stderr)
+
     # 2 - export
     print(f"reading {read_source(spec)} older than {cutoff.isoformat()} ...")
     blob, n_rows, lo, hi = export_cold(spec, cutoff)
     if not n_rows:
         print(f"nothing older than {cutoff} - nothing to archive.")
-        log_run(job, "ok", 0, {"keep_days": keep_days, "storage": pressure})
+        log_run(job, "ok", 0, {"keep_days": keep_days, "storage": pressure,
+                               **({"freeze": freeze} if freeze is not None else {})})
         return 0
 
     asset_name = archive_asset_name(name, spec, lo, hi, blob)
@@ -2263,6 +2289,8 @@ def export_one(spec, name, args):
         "cutoff": prune_args["p_before"], "keep_days": keep_days, "storage": pressure,
         "exported_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
+    if freeze is not None:
+        pending[name]["freeze"] = freeze
     save_pending(pending)
     return 0
 
