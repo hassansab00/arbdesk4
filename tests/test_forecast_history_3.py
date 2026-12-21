@@ -83,7 +83,17 @@ def test_the_prune_counts_what_it_removes_in_the_same_transaction():
     insert = fn.index("insert into public.archive_city_presence_pruned")
     delete = fn.index("delete from public.archive_daily_city_presence p where p.day<v_before")
     assert insert < delete
-    assert "count(*) filter (where q.before_day is null or p.day>=q.before_day)" in fn
+    # Day-level membership: a day already removed adds nothing; any other day
+    # joins pruned_days. A count and a boundary could not tell a day written
+    # again from an old day never seen before.
+    assert "and (q.pruned_days is null or not (p.day=any(q.pruned_days)))" in fn
+    assert "array_agg(distinct p.day order by p.day) as new_days" in fn
+    assert "before_day" not in fn
+    table = SQL[SQL.index("create table if not exists public.archive_city_presence_pruned"):]
+    table = table[:table.index(");")]
+    assert "pruned_days  date[]      not null" in table
+    assert "check (days = cardinality(pruned_days))" in table
+    assert "before_day" not in table
     assert "raise exception 'prune_city_presence: counted %, then %, deleted %; rollback'" in fn
     for guard in ("p_dry_run must be explicit", "p_expected_rows is required", "signed city presence",
                   "archive row count mismatch", "set_config('lock_timeout','2s',true)",
@@ -98,6 +108,9 @@ def test_the_by_city_view_is_replaced_only_where_it_reads_the_table_and_proven_e
     assert "raise exception 'v_archive_by_city with the removed presence days differs: %'" in block
     assert "raise exception 'v_archive_by_city options changed'" in block
     assert "from public.archive_city_presence_pruned z" in block
+    assert "and (z.pruned_days is null or not (p.day = any(z.pruned_days)))" in block
+    assert "select z.city_key, cardinality(z.pruned_days)" in block
+    assert "before_day" not in block
 
 
 def test_no_other_reader_of_the_presence_table_exists():

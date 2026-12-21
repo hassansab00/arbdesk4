@@ -3192,16 +3192,24 @@ never pruned. Its readers, one by one (every script, tool, page, n8n template,
 * `v_archive_by_city` (the body in `20260913091000`; the Data Bank page reads
   it as anon) counts every observed day per city (`obs_days`, and from it
   `readings_per_day` and the verdict). A new table,
-  `archive_city_presence_pruned`, holds per dataset and city how many rows the
-  archive removed and the day before which every row was counted; the prune
+  `archive_city_presence_pruned`, holds per dataset and city every day whose
+  presence row the archive removed (`pruned_days`, sorted and distinct) and
+  their number (`days`, held equal to the array's size by a check); the prune
   writes it in the same transaction as the delete. Where the live body reads
-  the presence table, the migration rebuilds it to count the rows held from
-  that day on plus the removed ones, and refuses unless it returns exactly
-  what the old body returned (EXCEPT ALL both ways) with the same options.
+  the presence table, the migration rebuilds it to count the rows held for
+  days not in `pruned_days` plus the removed days, and refuses unless it
+  returns exactly what the old body returned (EXCEPT ALL both ways) with the
+  same options.
   `sql/ad4_35`'s body counts days from the readings themselves and is left as
   it is. Which of the two bodies is live is not read from here; the migration
-  handles both. A row the trigger writes again for a day already counted is
-  not counted twice, and the next prune takes it without counting it again.
+  handles both. The trigger writes a row for whatever day the inserted
+  reading carries, so a late or backfilled insert can add a row older than
+  the cutoff. A row written again for a day already removed is not counted
+  twice, and the next prune takes it without adding a day; a row for an old
+  day the city was never seen on is counted at once, and the next prune adds
+  that day as it removes the row. A review found that the first draft (a
+  count and a boundary day) treated such a new old day as already counted and
+  lost it for good; the days are kept one by one for that reason.
 * `prune_trades` reads the presence rows of the trade city-days it deletes
   (trades keep one day). `prune_city_presence` refuses while
   `trades_observed` holds a trade dated before its cutoff.
