@@ -487,3 +487,21 @@ def test_nightly_projected_inputs_reach_the_real_seven_source_learner(tmp_path,m
     assert detail['ensemble_eligibility']==dict(input_rows=1,first_calls=1,eligible_rows=1,
         exclusions={},first_eligible_date='2026-10-16',last_eligible_date='2026-10-16')
     assert original_call==before, 'learning must preserve the frozen packet'
+
+
+def test_without_sharing_a_city_and_checkpoint_is_never_split_across_requests(monkeypatch):
+    # Codex on #611: once the table holds trimmed non-served rows, writing the
+    # served row in one request and its scopes in the next would let those
+    # rows read a served report newer than themselves if the second request
+    # failed. Whole reports keep the group in one request too.
+    batches=[]
+    monkeypatch.setattr(v,'upsert_replace',lambda table,batch,key,chunk:batches.append([dict(r) for r in batch]) or len(batch))
+    rows=[dict(city_key=f'c{i}',checkpoint='noon',scope=s,report={'n':i,'scope':s})
+          for i in range(9) for s in ('served','wxrd3','wxrd3_raw')]
+    assert v.publish_reports(rows,share=False)==len(rows)
+    for batch in batches:
+        assert len(batch)<=v.REPORT_BATCH_ROWS
+    where={}
+    for n,batch in enumerate(batches):
+        for r in batch:where.setdefault(r['city_key'],set()).add(n)
+    assert len(batches)>1 and all(len(s)==1 for s in where.values())
