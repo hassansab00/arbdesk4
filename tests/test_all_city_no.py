@@ -533,7 +533,8 @@ def test_the_card_is_built_from_the_stored_decision_with_settlements_since_the_l
                       payout='10.15', pnl='5.15114', verified_at='2026-12-20T05:00:00+00:00'),
             _book_row('2026-12-21', city_key='busan', shares='8.03', all_in='4.99752')]
     assert card.build('2026-12-22', book, now) is None, 'no decision, no card'
-    row = card.build('2026-12-21', book, now)
+    since = dt.datetime(2026, 12, 20, 6, 0, tzinfo=UTC)    # the 20 Dec card's build time
+    row = card.build('2026-12-21', book, now, since=since)
     p = row['payload']
     assert row['report_date'] == row['target_date'] == '2026-12-21' and row['decision_id'] == 'd-2026-12-21'
     d = p['decision']
@@ -543,12 +544,12 @@ def test_the_card_is_built_from_the_stored_decision_with_settlements_since_the_l
     assert d['local_freeze'] and d['city_zone'] == 'Europe/Istanbul' and d['start_ask'] == '0.44'
     assert d['reject_breakdown'] == {'below edge': 31}
     assert p['quotes_are'] == 'historical checkpoint quotes, not live' and p['paper_only'] is True
-    # since 08:00 Beirut on 20 Dec (06:00Z): 19 Dec's payout at 05:00Z on 21 Dec counts, Tokyo's at 05:00Z on 20 Dec does not
+    # since the 20 Dec card (06:00Z): 19 Dec's payout at 05:00Z on 21 Dec counts, Tokyo's at 05:00Z on 20 Dec does not
     assert [(s['target_date'], s['pnl']) for s in p['settled_since_last_card']] == [('2026-12-19', '6.14337')]
     b = p['balance']
     assert (b['realized'], b['open_cost'], b['available']) == ('11.29451', '4.99752', '36.29699')
     assert (b['entries'], b['won'], b['lost'], b['open']) == (3, 2, 0, 1)
-    again = card.build('2026-12-21', book, now)
+    again = card.build('2026-12-21', book, now, since=since)
     assert again['payload_sha256'] == row['payload_sha256'], 'the same inputs build the same card'
 
 
@@ -565,16 +566,16 @@ def test_a_no_entry_day_gets_a_card_with_its_reason():
 
 class CardStore:
     def __init__(self, book):
-        self._book, self.cards = book, []
+        self._book, self.saved = book, []
 
-    def cards_written(self):
-        return [c['report_date'] for c in self.cards]
+    def cards(self):
+        return [{'report_date': c['report_date'], 'built_at': c['payload']['built_at']} for c in self.saved]
 
     def book(self):
         return self._book
 
     def save_card(self, row):
-        self.cards.append(row)
+        self.saved.append(row)
 
 
 def test_the_runner_writes_the_card_once_waits_without_a_decision_and_a_dry_run_writes_nothing():
@@ -582,10 +583,33 @@ def test_the_runner_writes_the_card_once_waits_without_a_decision_and_a_dry_run_
     store = CardStore([_book_row('2026-12-21')])
     assert run(store, dt.datetime(2026, 12, 21, 5, 36, tzinfo=UTC), False)['state'] == 'early'
     dry = run(store, dt.datetime(2026, 12, 21, 6, 36, tzinfo=UTC), True)
-    assert dry['state'] == 'would_write' and store.cards == []
+    assert dry['state'] == 'would_write' and store.saved == []
     out = run(store, dt.datetime(2026, 12, 21, 6, 36, tzinfo=UTC), False)
-    assert out['state'] == 'written' and out['city_key'] == 'istanbul' and len(store.cards) == 1
+    assert out['state'] == 'written' and out['city_key'] == 'istanbul' and len(store.saved) == 1
     assert run(store, dt.datetime(2026, 12, 21, 7, 36, tzinfo=UTC), False)['state'] == 'written'
-    assert len(store.cards) == 1, 'a rerun writes nothing'
+    assert len(store.saved) == 1, 'a rerun writes nothing'
     waiting = run(CardStore([]), dt.datetime(2026, 12, 22, 6, 36, tzinfo=UTC), False)
     assert waiting['state'].startswith('waiting')
+
+
+def test_each_settlement_is_on_exactly_one_card_even_when_a_card_is_late_or_a_day_is_skipped():
+    """Codex on #616: a window starting at the nominal 08:00 listed a settlement verified between 08:00 and
+    the previous card's actual build twice, and a skipped day lost settlements. The window now starts at
+    the previous stored card's build time."""
+    from all_city_no import card
+    run = _runner().run_card
+    book = [_book_row(f'2026-12-{d}') for d in (21, 22, 23, 24)]
+    store = CardStore(book)
+    # 21 Dec's card is built at 06:36Z; a settlement verified at 06:20Z on 21 Dec is on that card only
+    book[0].update(state='won', payout='11.14', pnl='6.14337', verified_at='2026-12-21T06:20:00+00:00')
+    run(store, dt.datetime(2026, 12, 21, 6, 36, tzinfo=UTC), False)
+    # a settlement verified at 06:50Z on 21 Dec, after that card was built, is on the next one
+    book[1].update(state='lost', payout='0', pnl='-4.99663', verified_at='2026-12-21T06:50:00+00:00')
+    run(store, dt.datetime(2026, 12, 22, 6, 36, tzinfo=UTC), False)
+    # 23 Dec's card is skipped (no run that day); a settlement verified on 23 Dec still reaches 24 Dec's card
+    book[2].update(state='won', payout='11.14', pnl='6.14337', verified_at='2026-12-23T12:00:00+00:00')
+    run(store, dt.datetime(2026, 12, 24, 6, 36, tzinfo=UTC), False)
+    listed = {c['report_date']: [x['target_date'] for x in c['payload']['settled_since_last_card']] for c in store.saved}
+    assert listed == {'2026-12-21': ['2026-12-21'], '2026-12-22': ['2026-12-22'], '2026-12-24': ['2026-12-23']}
+    assert card.previous_cutoff(store.cards(), '2026-12-21') is None, 'the first card lists every settlement'
+

@@ -43,9 +43,10 @@ class Store:
         return rest_all('v_all_city_no_book', {'select': '*', 'strategy_id': f'eq.{policy.STRATEGY_ID}'},
                         order='target_date')
 
-    def cards_written(self):
-        return [r['report_date'] for r in rest_all('all_city_no_cards', {
-            'select': 'report_date', 'strategy_id': f'eq.{policy.STRATEGY_ID}'}, order='report_date')]
+    def cards(self):
+        """Every stored card's date and the instant it was built (its settlement window's end)."""
+        return rest_all('all_city_no_cards', {'select': 'report_date,built_at:payload->>built_at',
+                                               'strategy_id': f'eq.{policy.STRATEGY_ID}'}, order='report_date')
 
     def save_card(self, row):
         # unique (strategy_id, report_date): a rerun or a second job at once leaves the first card

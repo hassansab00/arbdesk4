@@ -77,10 +77,11 @@ def run_settle(store, dry_run, writes_on):
 
 def run_card(store, now, dry_run):
     """Today's 08:00 Beirut card for today's target date, once; built from the stored decision only."""
-    state, report_date = card.due(now, store.cards_written())
+    cards = store.cards()
+    state, report_date = card.due(now, [c['report_date'] for c in cards])
     if state != 'due':
         return {'report_date': report_date, 'state': state}
-    row = card.build(report_date, store.book(), now)
+    row = card.build(report_date, store.book(), now, since=card.previous_cutoff(cards, report_date))
     if row is None:
         return {'report_date': report_date, 'state': 'waiting: no decision for this target date yet'}
     if not dry_run:

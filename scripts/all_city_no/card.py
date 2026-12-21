@@ -40,12 +40,6 @@ def _s(v):
     return None if v is None else str(v)
 
 
-def _since(report_date):
-    """The previous card's time: 08:00 Beirut the day before."""
-    day = dt.date.fromisoformat(report_date) - dt.timedelta(days=1)
-    return dt.datetime.combine(day, dt.time(*AT), tzinfo=ZoneInfo(ZONE))
-
-
 def _ts(v):
     return dt.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
 
@@ -62,10 +56,22 @@ def balance(book):
             'open': sum(1 for r in entered if r.get('state') == 'open')}
 
 
-def build(report_date, book, now):
+def previous_cutoff(cards, report_date):
+    """The build time of the newest stored card before `report_date`, or None if there is none.
+
+    cards: [{'report_date', 'built_at'}]. The next card lists settlements verified after this instant,
+    so consecutive cards never list one twice and a skipped day loses none (Codex on #616).
+    """
+    earlier = [c for c in cards if str(c['report_date']) < report_date and c.get('built_at')]
+    return _ts(max(earlier, key=lambda c: str(c['report_date']))['built_at']) if earlier else None
+
+
+def build(report_date, book, now, since=None):
     """The card row for target date `report_date`, or None while that date has no decision.
 
     book: v_all_city_no_book rows (each decision with its settlement state, payout, pnl, verified_at).
+    since: the previous card's build time (previous_cutoff); settlements verified after it and at or
+    before `now` are listed. None (the first card): every settlement verified by `now`.
     """
     today = [r for r in book if str(r['target_date']) == report_date]
     if not today:
@@ -90,13 +96,12 @@ def build(report_date, book, now):
         'reject_breakdown': detail.get('reject_breakdown'), 'missing_cities': detail.get('missing_cities'),
         'state': d.get('state'), 'decided_at': _s(d.get('decided_at')),
     }
-    since = _since(report_date)
     settled = [{'target_date': str(r['target_date']), 'city_key': r.get('city_key'), 'bucket': r.get('bucket'),
                 'state': r.get('state'), 'payout': _s(r.get('payout')), 'pnl': _s(r.get('pnl')),
                 'verified_at': _s(r.get('verified_at'))}
                for r in sorted(book, key=lambda r: str(r['target_date']))
                if r.get('state') in ('won', 'lost') and r.get('verified_at')
-               and since < _ts(r['verified_at']) <= now]
+               and (since is None or since < _ts(r['verified_at'])) and _ts(r['verified_at']) <= now]
     payload = {'kind': KIND, 'strategy_id': policy.STRATEGY_ID, 'record_type': policy.RECORD_TYPE,
                'version': policy.VERSION, 'report_date': report_date, 'target_date': report_date,
                'zone': ZONE, 'at': '%02d:%02d' % AT, 'built_at': now.isoformat(),
