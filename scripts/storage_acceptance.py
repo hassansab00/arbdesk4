@@ -114,6 +114,51 @@ def read_outside():
     return out
 
 
+INDEX_VIEW = 'v_storage_indexes'  # read only
+INDEX_ROWS = 1000
+INDEX_LARGEST = 40
+
+
+def index_space(rows):
+    """Where the index space is, in MiB: the total, the part no scan has used
+    since the statistics were last reset and that backs no constraint, and the
+    largest indexes with their scan counts. It names candidates; it drops
+    nothing, and a count of 0 is only since the last statistics reset."""
+    total = unused = 0
+    largest = []
+    for row in rows or []:
+        size, scans = row.get('index_bytes'), row.get('scans')
+        for value in (size, scans):
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or value < 0):
+                raise ValueError('invalid index size row')
+        total += size
+        if scans == 0 and not row.get('backs_constraint') and not row.get('is_unique'):
+            unused += size
+        if len(largest) < INDEX_LARGEST:
+            largest.append({'index': f"{row.get('schema_name')}.{row.get('index_name')}",
+                            'table': row.get('table_name'), 'mib': round(size / 1048576, 1),
+                            'scans': scans, 'unique': bool(row.get('is_unique')),
+                            'constraint': bool(row.get('backs_constraint'))})
+    return {'indexes': len(rows or []), 'index_mib': round(total / 1048576, 1),
+            'unscanned_plain_index_mib': round(unused / 1048576, 1),
+            'largest_indexes': largest}
+
+
+def read_index_space():
+    """One bounded GET of every index, largest first, like the breakdown."""
+    import common
+    response = common._get(f"{common._cfg()['url']}/rest/v1/{INDEX_VIEW}",
+                           headers=common._headers(), timeout=BREAKDOWN_TIMEOUT_S,
+                           params={'select': '*', 'order': 'index_bytes.desc',
+                                   'limit': str(INDEX_ROWS)})
+    response.raise_for_status()
+    rows = response.json()
+    if len(rows) >= INDEX_ROWS:
+        raise ValueError(f'{len(rows)} indexes: the total would be cut short')
+    return index_space(rows)
+
+
 # The stored rows, not the view: since 24 Dec a non-served report stores only
 # what differs from its served report and the view puts the rest back
 # (sql/ad4_city_validation_trim.sql), so the view would weigh what the table
@@ -196,6 +241,11 @@ def main():
     except Exception as exc:
         report['largest_outside_public'] = None
         report['largest_outside_public_error'] = f'{type(exc).__name__}: {exc}'[:200]
+    try:
+        report['index_space'] = read_index_space()
+    except Exception as exc:
+        report['index_space'] = None
+        report['index_space_error'] = f'{type(exc).__name__}: {exc}'[:200]
     try:
         report['city_validation_report_weight'] = read_report_weight()
     except Exception as exc:
