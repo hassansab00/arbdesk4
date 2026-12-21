@@ -129,6 +129,21 @@ EXPORT_SOURCE = {
     # every forecast outcome column, numbers as text, with the four-column key
     # joined into one to page on (26 Dec)
     "forecast_outcomes": "v_prunable_forecast_outcomes",
+    # five tables' bulky columns of old rows, as text with their sha256; the
+    # rows stay (26 Dec)
+    "job_log_details": "v_prunable_job_log_details",
+    "signal_payloads": "v_prunable_signal_payloads",
+    "model_configs": "v_prunable_model_configs",
+    "mos_payloads": "v_prunable_mos_payloads",
+    "day_review_payloads": "v_prunable_day_review_payloads",
+    # the bulky jsonb of old rows in three append-only tables, as text with
+    # its sha256; the rows stay (26 Dec)
+    "paper_activity_payloads": "v_prunable_paper_activity_payloads",
+    "resolution_payloads": "v_prunable_resolution_payloads",
+    "s10_inputs_payloads": "v_prunable_s10_inputs_payloads",
+    # capacity computations a newer one of their city superseded, below the
+    # 500 newest rows, with the three-column key joined into one (26 Dec)
+    "capacity": "v_prunable_capacity",
     "hit_forecasts": "v_prunable_hit_forecasts",
     # pg_cron's run history with each job's name joined in (16 Dec)
     "scheduler_runs": "v_prunable_scheduler_runs",
@@ -234,6 +249,15 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_paper_order_payloads": "ad4_paper_ledger_history.sql",
         "v_prunable_paper_plan_payloads": "ad4_paper_ledger_history.sql",
         "v_prunable_forecast_outcomes": "ad4_forecast_outcome_totals.sql",
+        "v_prunable_job_log_details": "ad4_payload_strips.sql",
+        "v_prunable_signal_payloads": "ad4_payload_strips.sql",
+        "v_prunable_model_configs": "ad4_payload_strips.sql",
+        "v_prunable_mos_payloads": "ad4_payload_strips.sql",
+        "v_prunable_day_review_payloads": "ad4_payload_strips.sql",
+        "v_prunable_paper_activity_payloads": "ad4_guarded_payload_strips.sql",
+        "v_prunable_resolution_payloads": "ad4_guarded_payload_strips.sql",
+        "v_prunable_s10_inputs_payloads": "ad4_guarded_payload_strips.sql",
+        "v_prunable_capacity": "ad4_short_windows.sql",
         "v_prunable_hit_forecasts": "ad4_forecast_history_2.sql",
         "v_unarchived_ladders":           "../supabase/migrations/20261007190000_a_decided_bands_last_ladder_goes_to_the_repo.sql",
         "v_forecast_features_export":     "ad4_93_prune_forecast_features.sql",

@@ -127,7 +127,10 @@ def test_no_reader_reads_venue_metadata():
     allowed = {"scripts/paper_worker.py", "scripts/paper_plans.py", "sql/ad4_paper_ledger_history.sql",
                "supabase/migrations/20261226150000_paper_ledger_history.sql",
                "web/tests/render/fixtures/paper-2026-10-06.json", "tests/test_paper_ledger_history.py",
-               "tests/database/paper-ledger-history.cjs", "scripts/archive_observations.py", "sql/INSTALL_ORDER.txt"}
+               "tests/database/paper-ledger-history.cjs", "scripts/archive_observations.py", "sql/INSTALL_ORDER.txt",
+               # the activity rows' copy of the key, archived by the next change (26 Dec)
+               "sql/ad4_guarded_payload_strips.sql", "supabase/migrations/20261227130000_guarded_payload_strips.sql",
+               "tests/test_guarded_payload_strips.py", "tests/database/guarded-payload-strips.cjs"}
     found = set()
     for top in ("scripts", "sql", "supabase", "web", "tools", "n8n", "tests"):
         for path in (ROOT / top).rglob("*"):
@@ -153,6 +156,8 @@ def test_the_reclaim_allow_list_is_ad4_66s_plus_the_two_open_ones():
     ours = listed(SQL)
     ad4_66 = listed((ROOT / "sql" / "ad4_66_reclaim_archived_tables.sql").read_text())
     assert len(ours) == len(set(ours))
+    # derived_capacity (26 Dec, sql/ad4_short_windows.sql) gets ad4_66's
+    # autovacuum settings but asks for no receipt, so it is not on this list.
     assert set(ours) == set(ad4_66) | {"archive_daily_city_presence", "markets"}
     assert {"paper_orders", "paper_trade_plans"} <= set(ad4_66)
 

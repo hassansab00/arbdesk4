@@ -167,7 +167,7 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
     # outrun (derived_city_day_features, _hours, derived_station_day_sources,
     # derived_hit_forecasts, derived_forecast_latest).
     limits = {"observations": 32, "forecasts": 30, "trades": 90, "research": 2,
-              "resolution": 1, "books": 3, "edges": 2, "decisions": 30, "ladders": 1,
+              "resolution": 1, "books": 2, "edges": 2, "decisions": 30, "ladders": 1,
               # book proof: its readers take proof no older than 900 s (P1.6, 28 Sep)
               "book_evidence": 1,
               # past forecast features: weather_model reads from today on, and the
@@ -263,7 +263,32 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # fact_forecast_outcome_compact beside the table, and
               # forecast_postprocess its 365 days through the archive
               # (forecast_outcome_history)
-              "forecast_outcomes": 46}
+              "forecast_outcomes": 46,
+              # five tables' bulky columns of old rows (26 Dec): every row
+              # stays; each keep is the widest window a reader of the column
+              # reads (v_run_arrivals 7 days of the clock's detail; the
+              # databank 7 days of signals; no reader of model configs, the
+              # mirror a night; the engine 36 hours of MOS rows; and
+              # predictive validation reads 30 days of a review's surprises,
+              # with all four of its parts moving together)
+              "job_log_details": 7,
+              "signal_payloads": 7,
+              "model_configs": 2,
+              "mos_payloads": 2,
+              "day_review_payloads": 31,
+              # the bulky jsonb of three append-only tables (26 Dec): no
+              # reader reads a paper activity row's venue record at any age
+              # (each desk's newest 100 are never offered); a cited proof's
+              # band is paid and nothing on it is open (1, as resolution);
+              # the tick reads S10 inputs of a city's local today and
+              # yesterday (2). Every row stays
+              "paper_activity_payloads": 30,
+              "resolution_payloads": 1,
+              "s10_inputs_payloads": 2,
+              # superseded capacity computations (26 Dec): every reader takes
+              # a city's newest computation or the 500 newest rows, which never
+              # leave; 2 keeps the prune behind the mirror
+              "capacity": 2}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")
