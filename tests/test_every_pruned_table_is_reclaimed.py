@@ -20,11 +20,18 @@ def test_the_one_table_outside_public_asks_for_no_receipt():
     assert all(s["reclaim"] is False and s["reclaim_note"] for s in outside)
 
 def test_a_dataset_that_asks_no_receipt_says_why():
+    """reclaim False is a decision, so it carries its reason; and only the
+    datasets that delete nothing, stamp rather than delete, or are an
+    extension's own table may take it."""
     quiet = {n: s for n, s in ao.TABLES.items() if s.get("reclaim", True) is False}
-    # pg_cron's run history, the ladders' stamp, and the five payload strips (26 Dec)
+    # pg_cron's run history, the ladders' stamp, and the eight payload strips (26 Dec)
     assert set(quiet) == {"scheduler_runs", "ladders", "job_log_details", "signal_payloads", "model_configs",
-                          "mos_payloads", "day_review_payloads"}
-    assert all(s.get("reclaim_note") for n, s in quiet.items() if n != "ladders")
+                          "mos_payloads", "day_review_payloads", "paper_activity_payloads",
+                          "resolution_payloads", "s10_inputs_payloads"}
+    for name, s in quiet.items():
+        assert s["reclaim"] is False
+        if name not in ("ladders", "scheduler_runs"):
+            assert "nothing deleted" in s["reclaim_note"]
     sql = (ROOT / "sql/ad4_payload_strips.sql").read_text()
     for t in ("model_versions", "derived_mos_forecast", "derived_day_review"):
         assert "'" + t + "'" in sql.split("5. Routine autovacuum", 1)[1]

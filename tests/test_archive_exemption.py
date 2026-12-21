@@ -40,14 +40,77 @@ def _code():
                      if not l.strip().startswith("--"))
 
 
-def test_the_exemption_is_delete_only():
-    """An UPDATE is still an edit to evidence. A TRUNCATE still takes rows
-    nobody counted. Neither is ever an archive."""
-    code = _code()
-    assert "tg_op = 'DELETE'" in code, (
-        "without this the exemption would cover UPDATE and TRUNCATE too")
-    assert "raise exception 'Append-only record" in code, (
-        "every path that is not the archive must still raise")
+def _guard(text):
+    start = text.index("create or replace function arbdesk_private.immutable_record()")
+    return text[start:text.index("$fn$;", start) + 5]
+
+
+def _branches():
+    """The guard's two exemptions, each as the code between its `if` and the
+    `end if;` that closes it."""
+    body = _guard(_code())
+    archive = body[body.index("if tg_op = 'DELETE'"):]
+    archive = archive[:archive.index("end if;")]
+    strip = body[body.index("if tg_op = 'UPDATE'"):]
+    strip = strip[:strip.index("return new;")]
+    return body, archive, strip
+
+
+def test_the_archive_exemption_is_delete_only():
+    """A TRUNCATE still takes rows nobody counted, and arbdesk.archiving still
+    allows nothing but a DELETE."""
+    body, archive, strip = _branches()
+    assert "tg_op = 'DELETE'" in archive and "arbdesk.archiving" in archive, (
+        "without this the archive's exemption would cover UPDATE and TRUNCATE too")
+    assert "return old;" in archive
+    assert "arbdesk.archiving" not in strip, "the archive's setting must not unlock an UPDATE"
+    assert body.count("arbdesk.archiving") == 1
+    assert body.rstrip().endswith("raise exception 'Append-only record; write a linked correction instead';\nend\n$fn$;"), (
+        "every path that is not an exemption must still raise")
+
+
+def test_the_strip_exemption_is_an_update_that_only_removes_jsonb():
+    """26 Dec (sql/ad4_guarded_payload_strips.sql; Hassan, 21 Dec: "Yes, move
+    it too"). An UPDATE passes only under arbdesk.stripping naming this table,
+    row by row, and only when every non-jsonb column is unchanged and every
+    jsonb column is the same type, contained in the old value and, when an
+    object, has only lost top-level keys. tests/database/guarded-payload-strips.cjs
+    proves each refusal against real Postgres."""
+    body, archive, strip = _branches()
+    assert "tg_op = 'UPDATE' and tg_level = 'ROW'" in strip
+    assert "current_setting('arbdesk.stripping', true) = tg_table_name" in strip
+    assert "a.atttypid = 'pg_catalog.jsonb'::pg_catalog.regtype" in strip
+    assert "(v_old - v_json)::text is distinct from (v_new - v_json)::text" in strip, (
+        "a non-jsonb column could change")
+    assert "jsonb_typeof(v_old -> v_col) is distinct from pg_catalog.jsonb_typeof(v_new -> v_col)" in strip
+    assert "not ((v_old -> v_col) @> (v_new -> v_col))" in strip
+    assert "((v_old -> v_col) -> e.key)::text is distinct from e.value::text" in strip, (
+        "containment alone lets a strip duplicate or reorder array elements")
+    assert strip.count("raise exception 'Append-only record") == 2
+    assert "arbdesk.stripping" not in archive
+
+
+def test_the_guard_is_the_same_in_both_files_that_install_it():
+    """ad4_70 and the strips' file both state the guard; whichever runs last
+    must leave the same function."""
+    strips = (ROOT / "sql" / "ad4_guarded_payload_strips.sql").read_text(encoding="utf-8")
+    assert _guard(SQL.read_text(encoding="utf-8")) == _guard(strips)
+
+
+def test_only_the_strip_prunes_claim_the_strip_exemption():
+    """Every set_config of arbdesk.stripping in the repository is one of the
+    three prunes', transaction-local, naming its own table and given back."""
+    import re
+    found = {}
+    for path in list((ROOT / "sql").glob("*.sql")) + list((ROOT / "supabase" / "migrations").glob("*.sql")):
+        for m in re.finditer(r"set_config\('arbdesk\.stripping',\s*'([^']*)',\s*(\w+)\)", path.read_text(encoding="utf-8")):
+            found.setdefault(path.name, []).append((m.group(1), m.group(2)))
+    want = [("paper_activity", "true"), ("", "true"), ("paper_resolution_evidence", "true"), ("", "true"),
+            ("s10_day1_inputs", "true"), ("", "true")]
+    assert found == {"ad4_guarded_payload_strips.sql": want,
+                     "20261226180000_guarded_payload_strips.sql": want}
+    scripts = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "scripts").rglob("*.py"))
+    assert not re.search(r"['\"]arbdesk\.stripping['\"]", scripts), "a script names the setting"
 
 
 def test_the_exemption_names_one_table_at_a_time():

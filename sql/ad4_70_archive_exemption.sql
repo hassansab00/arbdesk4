@@ -51,6 +51,24 @@
 --   SERVICE ROLE ONLY. Only prune_research_captures sets it, it is SECURITY
 --                      DEFINER, and execute is granted to service_role alone.
 --
+-- A SECOND EXEMPTION, 26 DEC (sql/ad4_guarded_payload_strips.sql, which
+-- restates this function byte for byte). Hassan, 21 Dec, about the paper desk
+-- activity rows: "Yes, move it too". Three tables whose rows cannot go whole
+-- (paper_activity, paper_resolution_evidence, s10_day1_inputs) give up their
+-- bulky jsonb to the archive and keep the row. That is an UPDATE, so it gets
+-- the same four narrowings, and one more:
+--   UPDATE ONLY, AND ONLY A REMOVAL. Every column that is not jsonb exactly
+--                      as it was; every jsonb column the same type, contained
+--                      in the old value, and, as an object, only top-level
+--                      keys gone, every kept key holding exactly its old text.
+--                      Adding a key or changing a value still raises.
+--   ONE TABLE AT A TIME, TRANSACTION-LOCAL, SERVICE ROLE ONLY: the
+--                      transaction-local arbdesk.stripping setting must name
+--                      tg_table_name, and only the three SECURITY DEFINER
+--                      prunes in that file set it, around their own update.
+-- DELETE stays the only thing arbdesk.archiving allows, and TRUNCATE stays
+-- forbidden.
+--
 -- RUN ORDER: after ad4_69_prune_research_captures.sql. Re-runnable.
 -- ===========================================================================
 
@@ -59,13 +77,54 @@ returns trigger
 language plpgsql
 set search_path to ''
 as $fn$
+declare
+  v_old  jsonb;
+  v_new  jsonb;
+  v_json text[];
+  v_col  text;
 begin
-  -- THE ONE EXEMPTION, and it is a move rather than an edit: an archive that
-  -- has already uploaded these rows and counted them back. See the header for
-  -- why this is four separate narrowings rather than a flag.
+  -- THE FIRST EXEMPTION, and it is a move rather than an edit: an archive that
+  -- has already exported these rows and counted them back. The header of
+  -- sql/ad4_70_archive_exemption.sql says why this is four separate
+  -- narrowings rather than a flag.
   if tg_op = 'DELETE'
      and current_setting('arbdesk.archiving', true) = tg_table_name then
     return old;
+  end if;
+
+  -- THE SECOND (26 Dec), a move too: a prune that has exported a row's bulky
+  -- jsonb with its sha256 takes it out of the row and keeps the row. Only
+  -- while arbdesk.stripping names this table, only an UPDATE, and only one
+  -- that removes jsonb content: every other column exactly as it was, every
+  -- jsonb column of the same type, contained in the old value, and when an
+  -- object, only top-level keys removed (sql/ad4_guarded_payload_strips.sql).
+  if tg_op = 'UPDATE' and tg_level = 'ROW'
+     and current_setting('arbdesk.stripping', true) = tg_table_name then
+    select coalesce(array_agg(a.attname::text order by a.attnum), '{}'::text[])
+      into v_json
+      from pg_catalog.pg_attribute a
+     where a.attrelid = tg_relid
+       and a.attnum > 0
+       and not a.attisdropped
+       and a.atttypid = 'pg_catalog.jsonb'::pg_catalog.regtype;
+    v_old := pg_catalog.to_jsonb(old);
+    v_new := pg_catalog.to_jsonb(new);
+    if (v_old - v_json)::text is distinct from (v_new - v_json)::text then
+      raise exception 'Append-only record; write a linked correction instead'
+        using detail = 'a strip may change only jsonb columns';
+    end if;
+    foreach v_col in array v_json loop
+      if pg_catalog.jsonb_typeof(v_old -> v_col) is distinct from pg_catalog.jsonb_typeof(v_new -> v_col)
+         or not ((v_old -> v_col) @> (v_new -> v_col))
+         or (case when pg_catalog.jsonb_typeof(v_old -> v_col) = 'object'
+                  then exists (select 1 from pg_catalog.jsonb_each(v_new -> v_col) e
+                                where ((v_old -> v_col) -> e.key)::text is distinct from e.value::text)
+                  else (v_old -> v_col)::text is distinct from (v_new -> v_col)::text end) then
+        raise exception 'Append-only record; write a linked correction instead'
+          using detail = pg_catalog.format('a strip may only remove top-level keys of %s', v_col);
+      end if;
+    end loop;
+    return new;
   end if;
 
   raise exception 'Append-only record; write a linked correction instead';
@@ -73,7 +132,7 @@ end
 $fn$;
 
 comment on function arbdesk_private.immutable_record() is
-  'Refuses every UPDATE, DELETE and TRUNCATE on the append-only evidence tables, except a DELETE from an archive that has named this exact table in the transaction-local arbdesk.archiving setting - which only prune_research_captures does, and only after the rows are verified in a Release.';
+  'Refuses every UPDATE, DELETE and TRUNCATE on the append-only evidence tables, with two exemptions: a DELETE from an archive that has named this exact table in the transaction-local arbdesk.archiving setting, after the rows are verified in the repository; and an UPDATE that only removes jsonb content (every other column unchanged, every jsonb column the same type, contained in the old value and, when an object, only top-level keys removed) while the transaction-local arbdesk.stripping setting names this exact table, which only the prunes in sql/ad4_guarded_payload_strips.sql set, after the parts are verified in the repository.';
 
 
 -- --------------------------------------------------------------------------

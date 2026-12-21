@@ -3078,6 +3078,103 @@ in-repo archive job (`archive_observations.py` run whole, disabled) prunes in
 name order, which would put `signal_inputs` before `signal_payloads`; the
 live path is `private_retirement.py`, which orders them.
 
+### Three append-only tables' bulky jsonb to the archive (26 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
+Hassan, 21 Dec, about the paper desk activity rows' bulky detail: "Yes, move
+it too", knowing it means those rows are no longer locked against every
+change. `sql/ad4_guarded_payload_strips.sql` (migration `20261226180000`).
+Every row stays; only jsonb no reader reads leaves through the archive.
+
+**Sizes.** On the 21 Dec storage receipt `paper_activity` took 10.3 MiB,
+`paper_resolution_evidence` 23.8 MiB and `s10_day1_inputs` 5.5 MiB (each
+table with its indexes). What the moved parts take, and so what this frees,
+is not measured; `guarded_payload_receipt()` reads it and the migration logs
+it once (`ingest_log`, job `guarded_payload_receipt`).
+
+**The guard.** All three tables carry `arbdesk_private.immutable_record()`,
+which refused every UPDATE; its one exemption was a DELETE under
+`arbdesk.archiving`. It gets a second exemption, restated byte for byte in
+`sql/ad4_70_archive_exemption.sql` and the new file: an UPDATE passes only
+while the transaction-local `arbdesk.stripping` names that exact table, and
+only when it removes jsonb content: every non-jsonb column exactly as it was
+(compared as text, so even a numeric's scale), every jsonb column of the same
+type, contained in the old value, and, as an object, only top-level keys gone
+with every kept key holding exactly its old text. Containment alone was not
+enough: Postgres says `'[1]' @> '[1,1]'` and `'{"a":[1,2]}' @> '{"a":[2,1]}'`
+(checked in PGlite), so it would let an update duplicate or reorder array
+elements. Only the three prunes set the setting, around their own update and
+after every refusal (`tests/test_archive_exemption.py` checks every
+`set_config` of it in `sql/` and the migrations). DELETE stays the only thing
+`arbdesk.archiving` allows; TRUNCATE stays forbidden. The function is shared
+by every append-only table, so the exemption reaches any table only when a
+transaction names it; the service role holds SELECT and INSERT only on these
+three, and the prunes are SECURITY DEFINER for the service role alone.
+
+**What moves** (each part as Postgres's own text, with its sha256 and the
+whole column's sha256; `archived_guarded_payload_parts`, append-only and
+service role only, keeps per row and column the keys or none for a whole
+column, both sha256s and the length; the column comes back exactly as
+`column || part::jsonb`, which each prune checks by sha256 before it commits):
+
+| dataset | table and columns | offered | floor |
+|---|---|---|---|
+| `paper_activity_payloads` | `paper_activity.payload` minus `venue_metadata` | made before today's UTC midnight with 100 or more of its desk's rows made after it (by `event_id`) | 7 days (30 asked for) |
+| `resolution_payloads` | `paper_resolution_evidence.gamma`, `clob` to `'{}'` | a proof a settlement cites, with no position holding shares and no queued or working order on its band | 1 day |
+| `s10_inputs_payloads` | `s10_day1_inputs.hourly`, `models` to `'{}'` | a local date before the UTC date two days ago | 2 days |
+
+**Who reads these columns**, one by one (file and line in the SQL header):
+
+* `paper_activity.payload`: the integrity view sums every row's `cash_delta`
+  and reads `realized_pnl`, `basis_written_off` and `positions_cleared` of
+  `trades_archived` and `account_reset` rows; the control and board views read
+  `by_strategy`, `trades` and `realized_pnl` of `trades_archived` rows; the
+  portfolio activation counts rows; the desk page and the edge function read a
+  desk's newest 100 by `event_id`, never offered. `venue_metadata` is written
+  by `complete_paper_order` from the worker's fill result and read nowhere.
+  The mirror snapshots the table whole nightly and has no `through`, so the
+  prune refuses a row made since yesterday's UTC midnight instead of
+  `mirror_first`.
+* `paper_resolution_evidence.gamma` and `clob`: `settle_paper_inventory`
+  reads the proof it is given, and the settlement sweep gives it the newest
+  stored proof of a band it holds (shares above 0) or a fresh one; a proof is
+  offered only while nothing on its band is open (no shares, no live order).
+  `v_venue_band_resolution` reads identity and winner only. The `resolution`
+  dataset already deletes uncited proofs whole, so the two never overlap. The
+  table is not mirrored: the archive's file is the only copy of a stripped
+  payload.
+* `s10_day1_inputs.hourly` and `models`: the tick reads each city's local
+  today and the dates of checkpoints due within 75 minutes, all on the
+  target day; the oldest is a city's local yesterday, which can be the UTC
+  date two days ago and is never offered. The mirror appends the table by
+  `fetched_at`; the dataset is `mirror_first` and the prune refuses a row
+  fetched since yesterday's UTC midnight.
+
+The prunes have the 7-, 1- and 2-day floors, an explicit dry run, the
+archive's exact count for a commit, no signed dataset (by dataset or table
+name), a two-second lock limit and a lock, and a count and sha256 check that
+rolls back. They delete no row. `request_reclaim` is not restated: nothing is
+deleted, so the three datasets declare `reclaim: False` with a note, and
+`tests/test_every_pruned_table_is_reclaimed.py` now asks the receipt list
+only of datasets that request one. Autovacuum is tuned on the three tables
+and `job_sla` has a row per dataset.
+
+Space freed: not measured. The emptied jsonb frees TOAST space for reuse;
+the files shrink when the tables are rewritten.
+
+Not verified:
+
+* A position opened on a band after its proof was stripped (a new order on a
+  market resolved a day before) would make the settlement sweep raise on the
+  stripped proof (`scripts/paper_settlement.py:297-298`) instead of capturing
+  a new one. Nothing in the code opens one; the failure would show as
+  `attention` in its job log.
+* Another BEFORE UPDATE trigger on these tables that ran after the guard and
+  changed NEW would not be seen by it; none exists in `sql/` or
+  `supabase/migrations` today.
+* Live sizes, row counts and how many rows each dataset offers: not measured
+  (no live database was touched).
+
 ### PolyTherm fitted weather inside ArbDesk4, part 1 of the FreezeLedger work (19 Dec 2026)
 
 Outside the plan, at Hassan's request (19 Dec): PolyTherm's fitted weather

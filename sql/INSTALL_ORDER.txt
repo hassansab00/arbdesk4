@@ -357,3 +357,15 @@ ad4_paper_ledger_history.sql
 # decision_inputs first) and the tables it strips (supabase/migrations); it
 # seeds its job_sla rows (ad4_91). It does not restate request_reclaim.
 ad4_payload_strips.sql
+
+# The bulky jsonb of old rows in three append-only tables (paper_activity's
+# payload venue_metadata, the gamma and clob of resolution proofs a settlement
+# cites, S10's day-before hourly and models) leaves through the verified
+# archive; every row stays, and archived_guarded_payload_parts keeps each
+# part's sha256 (26 Dec; Hassan, 21 Dec: "Yes, move it too"). It restates
+# arbdesk_private.immutable_record() exactly as ad4_70 does, with the second,
+# strip-only exemption. After the paper desk, resolution and S10 tables
+# (supabase/migrations), ad4_70 (the guard), ad4_74 (the resolution view whose
+# uncited proofs it never takes) and the paper ledger file above (the order
+# payloads beside it); seeds its job_sla rows (ad4_91).
+ad4_guarded_payload_strips.sql

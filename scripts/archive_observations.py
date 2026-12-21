@@ -436,7 +436,7 @@ TABLES = {
                                   "detail rejoins it (and archived_payload_parts' sha256 checks it)",
         "content_addressed": True,
         "reclaim": False,
-        "reclaim_note": "every row stays; the space comes back at the table rewrites",
+        "reclaim_note": "every row stays, nothing deleted; the space comes back at the table rewrites",
     },
     # A banked signal's payload, 7 days after it fired, but band_ids and
     # basket_group (the strategy board's v_signal_mark) and the
@@ -467,7 +467,7 @@ TABLES = {
                                   "keys rejoin it (and archived_payload_parts' sha256 checks them)",
         "content_addressed": True,
         "reclaim": False,
-        "reclaim_note": "every row stays; the space comes back at the table rewrites",
+        "reclaim_note": "every row stays, nothing deleted; the space comes back at the table rewrites",
     },
     # A model version's config, 2 days after it was made. Nothing reads config
     # (the lookup and the views read kind and label, which stay); the mirror
@@ -495,7 +495,7 @@ TABLES = {
                                   "decisions refer to it), and version_id is how the archived config rejoins it",
         "content_addressed": True,
         "reclaim": False,
-        "reclaim_note": "every row stays; the space comes back at the table rewrites",
+        "reclaim_note": "every row stays, nothing deleted; the space comes back at the table rewrites",
     },
     # A station MOS forecast's calibration and inputs, 2 days after
     # computed_at, for a date before yesterday. The engine reads rows computed
@@ -526,7 +526,7 @@ TABLES = {
         "bytes_per_row": None,
         "content_addressed": True,
         "reclaim": False,
-        "reclaim_note": "every row stays; the space comes back at the table rewrites",
+        "reclaim_note": "every row stays, nothing deleted; the space comes back at the table rewrites",
     },
     # A day review's calls, afternoon and models 10 days after target_date,
     # its surprises 31 days after (predictive_validation reads 30 days of
@@ -559,7 +559,111 @@ TABLES = {
         "bytes_per_row": None,
         "content_addressed": True,
         "reclaim": False,
-        "reclaim_note": "every row stays; the space comes back at the table rewrites",
+        "reclaim_note": "every row stays, nothing deleted; the space comes back at the table rewrites",
+    },
+    # THE BULKY JSON OF OLD ROWS IN THREE APPEND-ONLY TABLES (26 Dec; Hassan,
+    # 15 Dec: "Supabase keeps recent data only, full history in the private
+    # archive"; 18 Dec: all history out of Supabase before 28 Dec; 21 Dec,
+    # about the paper desk activity rows: "Yes, move it too"). Every row stays;
+    # only jsonb no reader reads leaves: paper_activity's payload
+    # venue_metadata (the fill's venue record, the same as the order's), the
+    # gamma and clob of resolution proofs a settlement cites (the ones the
+    # `resolution` dataset never takes), and S10's day-before hourly and
+    # models. Each part is exported as Postgres's own text with its sha256 and
+    # the whole column's; archived_guarded_payload_parts keeps both, and each
+    # prune rolls back unless column || part hashes to the column as it was.
+    # The append-only guard lets these UPDATEs through only while the prune
+    # names the table in arbdesk.stripping and only when they remove jsonb
+    # content (sql/ad4_guarded_payload_strips.sql, where every reader is cited,
+    # and docs/PLAN_PROGRESS.md, 26 Dec). Nothing is deleted, so no reclaim
+    # request: the table rewrites return the space. A row can become offered
+    # later inside an archived range (a desk's newer rows, a settled band), so
+    # the file name carries its content.
+    "paper_activity_payloads": {
+        "table": "paper_activity",
+        "read_from": "v_prunable_paper_activity_payloads",
+        "pk": "event_id",
+        "cutoff_col": "occurred_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_paper_activity_payloads",
+        "tag": "paper-activity-payloads-archive",
+        "columns": ["event_id", "account_id", "order_id", "event_type", "occurred_at",
+                    "payload_sha256", "payload_moved", "payload_moved_sha256"],
+        # 30 wanted, 7 the floor: no reader reads venue_metadata at any age, and
+        # each desk's newest 100 (the desk page) are never offered;
+        # prune_paper_activity_payloads refuses under 7. The mirror snapshots
+        # the table whole every night (no `through`), so the prune refuses a
+        # row made since yesterday's UTC midnight instead of `mirror_first`.
+        "keep_days": 30,
+        "min_keep_days": 7,
+        "needs_feature_cache": False,
+        # NOT MEASURED in Postgres: 10.3 MiB on the 21 Dec storage receipt is
+        # the table with its indexes; guarded_payload_receipt() reads what the
+        # moved key takes.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the activity row stays in Postgres, and event_id is how the archived "
+                                  "part rejoins it (and archived_guarded_payload_parts' sha256 checks it)",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays: the payload key is stripped, nothing deleted; "
+                        "the space returns at the table rewrites",
+    },
+    "resolution_payloads": {
+        "table": "paper_resolution_evidence",
+        "read_from": "v_prunable_resolution_payloads",
+        "pk": "proof_id",
+        "cutoff_col": "captured_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_resolution_payloads",
+        "tag": "resolution-payloads-archive",
+        "columns": ["proof_id", "condition_id", "token_yes", "token_no", "winning_token", "captured_at",
+                    "gamma_sha256", "gamma_moved", "clob_sha256", "clob_moved"],
+        # 1, wanted and floor, as `resolution`: a cited proof's band is paid,
+        # and the view offers none whose band has shares or a live order;
+        # prune_resolution_payloads refuses under 1. The table is not mirrored,
+        # so this file is the only copy of what it strips.
+        "keep_days": 1,
+        "min_keep_days": 1,
+        "needs_feature_cache": False,
+        # NOT MEASURED in Postgres: 23.8 MiB on the 21 Dec storage receipt is
+        # the table with its indexes.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the proof row stays in Postgres and its settlements cite it by "
+                                  "proof_id; the archived payloads rejoin it by it (and "
+                                  "archived_guarded_payload_parts' sha256 checks them)",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays: gamma and clob are emptied, nothing deleted; "
+                        "the space returns at the table rewrites",
+    },
+    "s10_inputs_payloads": {
+        "table": "s10_day1_inputs",
+        "read_from": "v_prunable_s10_inputs_payloads",
+        # The key's two columns joined into one to page on; the columns are
+        # exported, the joined key is not.
+        "pk": "input_key",
+        "pk_joins": ["city_key", "local_date"],
+        "cutoff_col": "local_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_s10_inputs_payloads",
+        "tag": "s10-inputs-payloads-archive",
+        "columns": ["city_key", "local_date", "fetched_at",
+                    "hourly_sha256", "hourly_moved", "models_sha256", "models_moved"],
+        # 2, wanted and floor: the tick reads a city's local today, and just
+        # after local midnight its yesterday, which can be the UTC date two
+        # days ago; prune_s10_inputs_payloads refuses under 2 and the view
+        # never offers that date. The mirror appends the table by fetched_at.
+        "keep_days": 2,
+        "min_keep_days": 2,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED in Postgres: 5.5 MiB on the 21 Dec storage receipt is
+        # the table with its indexes.
+        "bytes_per_row": None,
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays: hourly and models are emptied, nothing deleted; "
+                        "the space returns at the table rewrites",
     },
     # OLD MARKETS' RULES TEXT (25 Dec; Hassan, 15 Dec: "Supabase keeps recent
     # data only, full history in the private archive"; 18 Dec: all history out

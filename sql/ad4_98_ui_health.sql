@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 366 of them - and for each MISSING one names the
+-- and function the app reads - 370 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -25,6 +25,7 @@ with expected(rel, owner, used_by) as (values
     ('archive_city_rollup', 'supabase/migrations/20260913091000_phase1d_databank_city_rollup.sql', ''),
     ('archive_daily_city_presence', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
     ('archive_daily_rollup', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
+    ('archived_guarded_payload_parts', 'ad4_guarded_payload_strips.sql', ''),
     ('archived_payload_parts', 'ad4_payload_strips.sql', ''),
     ('backtest_results', 'ad4_00_preflight.sql', '/backtest'),
     ('backtest_runs', 'ad4_00_preflight.sql', '/backtest'),
@@ -323,12 +324,15 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_model_predictions', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_model_skill', 'ad4_model_skill_archive.sql', ''),
     ('v_prunable_mos_payloads', 'ad4_payload_strips.sql', ''),
+    ('v_prunable_paper_activity_payloads', 'ad4_guarded_payload_strips.sql', ''),
     ('v_prunable_paper_order_payloads', 'ad4_paper_ledger_history.sql', ''),
     ('v_prunable_paper_plan_payloads', 'ad4_paper_ledger_history.sql', ''),
     ('v_prunable_prediction_checkpoints', 'ad4_checkpoint_archive.sql', ''),
     ('v_prunable_resolution_attempts', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_resolution_evidence', 'ad4_74_prune_resolution_evidence.sql', ''),
+    ('v_prunable_resolution_payloads', 'ad4_guarded_payload_strips.sql', ''),
     ('v_prunable_resolution_verdicts', 'ad4_settlement_history.sql', ''),
+    ('v_prunable_s10_inputs_payloads', 'ad4_guarded_payload_strips.sql', ''),
     ('v_prunable_s10_shadow', 'ad4_s10_shadow_archive.sql', ''),
     ('v_prunable_scheduler_runs', 'ad4_scheduler_run_archive.sql', ''),
     ('v_prunable_signal_payloads', 'ad4_payload_strips.sql', ''),
@@ -413,6 +417,7 @@ begin
     ('archive_city_rollup', 'supabase/migrations/20260913091000_phase1d_databank_city_rollup.sql', ''),
     ('archive_daily_city_presence', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
     ('archive_daily_rollup', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
+    ('archived_guarded_payload_parts', 'ad4_guarded_payload_strips.sql', ''),
     ('archived_payload_parts', 'ad4_payload_strips.sql', ''),
     ('backtest_results', 'ad4_00_preflight.sql', '/backtest'),
     ('backtest_runs', 'ad4_00_preflight.sql', '/backtest'),
@@ -711,12 +716,15 @@ begin
     ('v_prunable_model_predictions', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_model_skill', 'ad4_model_skill_archive.sql', ''),
     ('v_prunable_mos_payloads', 'ad4_payload_strips.sql', ''),
+    ('v_prunable_paper_activity_payloads', 'ad4_guarded_payload_strips.sql', ''),
     ('v_prunable_paper_order_payloads', 'ad4_paper_ledger_history.sql', ''),
     ('v_prunable_paper_plan_payloads', 'ad4_paper_ledger_history.sql', ''),
     ('v_prunable_prediction_checkpoints', 'ad4_checkpoint_archive.sql', ''),
     ('v_prunable_resolution_attempts', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_resolution_evidence', 'ad4_74_prune_resolution_evidence.sql', ''),
+    ('v_prunable_resolution_payloads', 'ad4_guarded_payload_strips.sql', ''),
     ('v_prunable_resolution_verdicts', 'ad4_settlement_history.sql', ''),
+    ('v_prunable_s10_inputs_payloads', 'ad4_guarded_payload_strips.sql', ''),
     ('v_prunable_s10_shadow', 'ad4_s10_shadow_archive.sql', ''),
     ('v_prunable_scheduler_runs', 'ad4_scheduler_run_archive.sql', ''),
     ('v_prunable_signal_payloads', 'ad4_payload_strips.sql', ''),

@@ -39,12 +39,13 @@ BY_DAY = sorted(set(MIRRORED) - set(BY_DATE))
 
 
 def test_the_datasets_the_mirror_copies_by_day_are_marked():
-    assert MIRRORED == ["band_day_volume", "books", "call_record", "checkpoint_rows", "correlation", "day_review_payloads",
-                        "forecast_features", "forecast_latest",
-                        "forecast_models", "forecast_skill", "forecast_variables", "hit_forecasts",
-                        "job_log", "job_log_details", "live_capture", "market_rules", "model_configs", "model_payloads",
-                        "model_predictions", "model_skill", "probabilities",
-                        "resolution_attempts", "s10_shadow", "signal_payloads", "trades", "variant_shadow", "verdicts"]
+    assert MIRRORED == ["band_day_volume", "books", "call_record", "checkpoint_rows", "correlation",
+                        "day_review_payloads", "forecast_features", "forecast_latest", "forecast_models",
+                        "forecast_skill", "forecast_variables", "hit_forecasts", "job_log",
+                        "job_log_details", "live_capture", "market_rules", "model_configs", "model_payloads",
+                        "model_predictions", "model_skill", "probabilities", "resolution_attempts",
+                        "s10_inputs_payloads", "s10_shadow", "signal_payloads", "trades", "variant_shadow",
+                        "verdicts"]
     assert BY_DATE == ["band_day_volume", "day_review_payloads", "forecast_latest", "hit_forecasts", "market_rules"]
     assert ao.TABLES["trades"]["mirrored_on"] == "ingested_at"
 
@@ -72,6 +73,8 @@ REFUSES_UNMIRRORED = {
     "job_log_details": ("ad4_payload_strips.sql", "logged_at"),
     "signal_payloads": ("ad4_payload_strips.sql", "fired_at"),
     "model_configs": ("ad4_payload_strips.sql", "created_at"),
+    # S10's day-before inputs' bulky jsonb (26 Dec): the rows stay
+    "s10_inputs_payloads": ("ad4_guarded_payload_strips.sql", "fetched_at"),
 }
 
 
