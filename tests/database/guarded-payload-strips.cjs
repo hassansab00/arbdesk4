@@ -13,7 +13,7 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 // guard lets an UPDATE through only while a prune names the table and only
 // when it removes jsonb content.
 const SQL = read('sql/ad4_guarded_payload_strips.sql');
-assert.equal(read('supabase/migrations/20261226180000_guarded_payload_strips.sql'), SQL,
+assert.equal(read('supabase/migrations/20261227130000_guarded_payload_strips.sql'), SQL,
   'migration and reinstall are the same SQL');
 const AD4_70 = read('sql/ad4_70_archive_exemption.sql');
 

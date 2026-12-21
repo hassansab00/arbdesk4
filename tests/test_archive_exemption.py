@@ -108,7 +108,7 @@ def test_only_the_strip_prunes_claim_the_strip_exemption():
     want = [("paper_activity", "true"), ("", "true"), ("paper_resolution_evidence", "true"), ("", "true"),
             ("s10_day1_inputs", "true"), ("", "true")]
     assert found == {"ad4_guarded_payload_strips.sql": want,
-                     "20261226180000_guarded_payload_strips.sql": want}
+                     "20261227130000_guarded_payload_strips.sql": want}
     scripts = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "scripts").rglob("*.py"))
     assert not re.search(r"['\"]arbdesk\.stripping['\"]", scripts), "a script names the setting"
 

@@ -15,7 +15,7 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 // the predictive validation's 30 days of surprises) do not change; no research
 // capture is written; and a second run finds nothing.
 const SQL = read('sql/ad4_payload_strips.sql');
-assert.equal(read('supabase/migrations/20261226170000_payload_strips.sql'), SQL,
+assert.equal(read('supabase/migrations/20261227120000_payload_strips.sql'), SQL,
   'migration and reinstall are the same SQL');
 const JOB_LOG = read('supabase/migrations/20261212180000_job_log_stable_cutoff.sql');
 const SIGNAL_INPUTS = read('sql/ad4_94_prune_signal_inputs.sql');

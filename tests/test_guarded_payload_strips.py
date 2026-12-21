@@ -29,7 +29,7 @@ import archive_observations as ao  # noqa: E402
 import mirror_to_repo as mirror  # noqa: E402
 
 SQL = (ROOT / "sql" / "ad4_guarded_payload_strips.sql").read_text()
-MIGRATION = ROOT / "supabase" / "migrations" / "20261226180000_guarded_payload_strips.sql"
+MIGRATION = ROOT / "supabase" / "migrations" / "20261227130000_guarded_payload_strips.sql"
 # dataset: (table, view, prune, cutoff column, floor, the columns it empties)
 DATASETS = {
     "paper_activity_payloads": ("paper_activity", "v_prunable_paper_activity_payloads",
@@ -67,7 +67,7 @@ def test_the_migration_is_the_reinstall_and_is_installed_once_after_what_it_need
                    "ad4_paper_ledger_history.sql"):
         assert order.index(before) < at
     versions = [p.name[:14] for p in (ROOT / "supabase" / "migrations").glob("*.sql")]
-    assert versions.count("20261226180000") == 1
+    assert versions.count("20261227130000") == 1
 
 
 @pytest.mark.parametrize("name", sorted(DATASETS))
@@ -165,7 +165,7 @@ def test_no_reader_reads_venue_metadata():
     nothing reads it. A new reader must come with a change to this dataset."""
     allowed = {"scripts/paper_worker.py", "scripts/paper_plans.py", "sql/ad4_paper_ledger_history.sql",
                "supabase/migrations/20261226150000_paper_ledger_history.sql",
-               "sql/ad4_guarded_payload_strips.sql", "supabase/migrations/20261226180000_guarded_payload_strips.sql",
+               "sql/ad4_guarded_payload_strips.sql", "supabase/migrations/20261227130000_guarded_payload_strips.sql",
                "web/tests/render/fixtures/paper-2026-10-06.json", "tests/test_paper_ledger_history.py",
                "tests/database/paper-ledger-history.cjs", "tests/test_guarded_payload_strips.py",
                "tests/database/guarded-payload-strips.cjs", "scripts/archive_observations.py",

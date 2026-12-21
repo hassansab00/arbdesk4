@@ -20,7 +20,7 @@ import mirror_to_repo as mirror  # noqa: E402
 
 SQL_FILE = ROOT / "sql" / "ad4_short_windows.sql"
 SQL = SQL_FILE.read_text()
-MIGRATION = ROOT / "supabase" / "migrations" / "20261226190000_short_windows.sql"
+MIGRATION = ROOT / "supabase" / "migrations" / "20261227140000_short_windows.sql"
 BOOKS_MIGRATION = ROOT / "supabase" / "migrations" / "20261221100000_books_prices_edges_history.sql"
 
 
@@ -176,7 +176,7 @@ def test_every_reader_of_derived_capacity_is_one_the_file_names():
         "scripts/archive_observations.py", "scripts/mirror_to_repo.py", "web/lib/mirrorSpecs.json",
         "web/lib/provenance.ts", "web/lib/sqlOwner.ts", "sql/ad4_98_ui_health.sql",
         "sql/ad4_66_reclaim_archived_tables.sql", "sql/INSTALL_ORDER.txt",
-        "sql/ad4_short_windows.sql", "supabase/migrations/20261226190000_short_windows.sql",
+        "sql/ad4_short_windows.sql", "supabase/migrations/20261227140000_short_windows.sql",
     }
     assert out, "git grep found nothing"
     assert set(out) <= allowed, sorted(set(out) - allowed)

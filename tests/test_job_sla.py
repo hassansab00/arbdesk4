@@ -46,11 +46,11 @@ SLA_ADDED = [MIGRATIONS / "20261011160000_the_trade_backfill_joins_the_watchdog.
              # the paper ledger's payload archive datasets (26 Dec)
              MIGRATIONS / "20261226150000_paper_ledger_history.sql",
              # five tables' payload archive datasets (26 Dec)
-             MIGRATIONS / "20261226170000_payload_strips.sql",
+             MIGRATIONS / "20261227120000_payload_strips.sql",
              # three append-only tables' payload archive datasets (26 Dec)
-             MIGRATIONS / "20261226180000_guarded_payload_strips.sql",
+             MIGRATIONS / "20261227130000_guarded_payload_strips.sql",
              # superseded capacity computations' archive dataset (26 Dec)
-             MIGRATIONS / "20261226190000_short_windows.sql"]
+             MIGRATIONS / "20261227140000_short_windows.sql"]
 AD4_91 = (ROOT / "sql" / "ad4_91_database_jobs.sql").read_text()
 
 

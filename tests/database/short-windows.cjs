@@ -46,7 +46,7 @@ const statement = (file, head) => {
       for each row execute function arbdesk_private.immutable_record();`);
 
   const sql = read('sql/ad4_short_windows.sql');
-  assert.equal(read('supabase/migrations/20261226190000_short_windows.sql'), sql);
+  assert.equal(read('supabase/migrations/20261227140000_short_windows.sql'), sql);
   const one = async (q, p) => (await db.query(q, p)).rows[0];
   const call = async (fn, args) => (await one(`select public.${fn}(${args}) r`)).r;
 

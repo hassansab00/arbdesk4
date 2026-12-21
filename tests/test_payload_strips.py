@@ -29,7 +29,7 @@ import mirror_to_repo as mirror  # noqa: E402
 import private_retirement as pr  # noqa: E402
 
 SQL = (ROOT / "sql" / "ad4_payload_strips.sql").read_text()
-MIGRATION = ROOT / "supabase" / "migrations" / "20261226170000_payload_strips.sql"
+MIGRATION = ROOT / "supabase" / "migrations" / "20261227120000_payload_strips.sql"
 # dataset: (table, view, prune, cutoff column, floor, mirror_first, by date)
 DATASETS = {
     "job_log_details": ("ingest_log", "v_prunable_job_log_details", "prune_job_log_details", "logged_at", 7, True, False),
@@ -60,7 +60,7 @@ def test_the_migration_is_the_reinstall_and_is_installed_once():
     for before in ("ad4_job_log_stable_cutoff.sql", "ad4_70_archive_exemption.sql", "ad4_94_prune_signal_inputs.sql"):
         assert order.index(before) < order.index("ad4_payload_strips.sql"), before
     versions = [p.name[:14] for p in (ROOT / "supabase" / "migrations").glob("*.sql")]
-    assert versions.count("20261226170000") == 1
+    assert versions.count("20261227120000") == 1
 
 
 @pytest.mark.parametrize("name", sorted(DATASETS))

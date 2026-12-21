@@ -299,7 +299,8 @@ jobs:
       - name: All-City NO price filter, paper decision and settlement
         # Paper only (docs/ALL_CITY_NO.md). Decides each target date once, after every registry city's
         # d1_eve freeze and quote window has passed, from the original-side receipts; settles from the
-        # venue's confirmed winning token only when ACN_SETTLEMENT_WRITES is on (off until Hassan says).
+        # venue's confirmed winning token. Settlement writes are on (Hassan, 21 Dec: "turn on all city no
+        # writes"); setting the repository variable ACN_SETTLEMENT_WRITES to anything but `on` turns them off.
         id: acn_run
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -307,7 +308,7 @@ jobs:
         env:
           TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
           TICK_AT: ${{ github.event.inputs.at }}
-          ACN_SETTLEMENT_WRITES: ${{ vars.ACN_SETTLEMENT_WRITES }}
+          ACN_SETTLEMENT_WRITES: ${{ vars.ACN_SETTLEMENT_WRITES || 'on' }}
         run: |
           args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
           timeout 50 .venv/bin/python scripts/all_city_no_run.py "${args[@]}"

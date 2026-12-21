@@ -2997,7 +2997,7 @@ Left out, and why:
 Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
 Like the paper ledger part above, every row stays and only a column no
 reader reads at that age leaves. `sql/ad4_payload_strips.sql` (migration
-`20261226170000`).
+`20261227120000`).
 
 **Sizes.** On the 21 Dec storage receipt (whole tables with their indexes):
 `ingest_log` 16.7 MiB, `signals` 7.4, `model_versions` 13.0,
@@ -3083,7 +3083,7 @@ live path is `private_retirement.py`, which orders them.
 Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
 Hassan, 21 Dec, about the paper desk activity rows' bulky detail: "Yes, move
 it too", knowing it means those rows are no longer locked against every
-change. `sql/ad4_guarded_payload_strips.sql` (migration `20261226180000`).
+change. `sql/ad4_guarded_payload_strips.sql` (migration `20261227130000`).
 Every row stays; only jsonb no reader reads leaves through the archive.
 
 **Sizes.** On the 21 Dec storage receipt `paper_activity` took 10.3 MiB,
@@ -3450,9 +3450,23 @@ the app only.
 - **Hourly step:** `acn_run` (`scripts/all_city_no_run.py`). The tick's timeout
   goes from 20 to 21 minutes.
 - **Panel:** All-City NO on the FreezeLedger page.
-- **Off:** settlement writes, behind `ACN_SETTLEMENT_WRITES`.
-- **Not verified:** the first live decision, and Tokyo 20 Dec parity. Both come
-  from the first hourly runs after merge. Details: `docs/ALL_CITY_NO.md`.
+- **Settlement writes:** on since 21 Dec (Hassan). The repository variable
+  `ACN_SETTLEMENT_WRITES` turns them off.
+- **First live runs:** 19 Dec Istanbul and 20 Dec Tokyo match the replay, and
+  21 Dec is Busan. Details: `docs/ALL_CITY_NO.md`.
+
+### All-City NO Price Filter port, batch 3 (21 Dec 2026)
+
+- **Asked:** Hassan, 21 Dec: "turn on all city no writes and proceed to build
+  what's left".
+- **The 08:00 Beirut card:** `scripts/all_city_no/card.py` and table
+  `all_city_no_cards` (migration `20261227100000_all_city_no_cards`). One card
+  a day for that day's target, from the stored decision. It is append-only and
+  kept in the app only; nothing is sent.
+- **Panel:** each day adds its city-time freeze, the saved NO ask, the reject
+  breakdown and the card.
+- **Still off:** native publishing. The Dot report remains the official sender.
+- **Not done:** parity against the Operations receipts, which were never found.
 
 
 ### Forecast history part 3: the Data Bank's city presence to the archive (24 Dec 2026)
@@ -3667,7 +3681,7 @@ Left out, and why:
 
 Hassan, 15 Dec: "Supabase keeps recent data only, full history in the private
 archive"; 18 Dec: the database under 425 MiB before 28 Dec. Four windows were
-examined (`sql/ad4_short_windows.sql`, migration `20261226190000`). Rows still
+examined (`sql/ad4_short_windows.sql`, migration `20261227140000`). Rows still
 leave only through the verified archive. Two change; two are left as they are.
 
 **Order books keep two days, not three.** `prune_books` now refuses under 2
@@ -3728,3 +3742,19 @@ Sizes (21 Dec storage receipt, whole tables with indexes): `book_snapshots`
 51.2 MiB before that night's prune, `derived_capacity` 5.8 MiB. What this frees
 is not measured; it will be read from the storage receipts after the first
 nights it runs.
+
+### The calibration refresh no longer runs past 120 s (21 Dec 2026)
+
+`pipeline_daily` failed on 20 and 21 Dec (it passed 15-19 Dec): the capacity
+step's call to `refresh_calibration_adjustment()` passed the 120 s read
+timeout, so `derived_calibration_adjustment` stayed at its 19 Dec values. The
+first failure was the first run after `settlement_history` went live (19 Dec
+16:40 UTC). The live plan of the function's read (EXPLAIN, 21 Dec 10:45 UTC)
+estimates one confirmed band, from the 4,904-row ledger and 55,189 tallies, and
+so puts the whole `v_venue_market_resolution` aggregate (cost 539,490, a
+lateral over 66,230 bands) inside a nested loop with no Materialize, re-run for
+every fact row. Migration `20261227110000` sets `enable_nestloop = off` on that
+one function (and `sql/ad4_45` carries the same setting): it changes the plan,
+not the answer, and no view or other reader. Checked in PGlite: the setting is
+off inside the function, on outside, and the migration re-runs. Not measured
+live yet: the run time with the setting, and the next `pipeline_daily` run.

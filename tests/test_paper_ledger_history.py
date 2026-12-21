@@ -129,7 +129,7 @@ def test_no_reader_reads_venue_metadata():
                "web/tests/render/fixtures/paper-2026-10-06.json", "tests/test_paper_ledger_history.py",
                "tests/database/paper-ledger-history.cjs", "scripts/archive_observations.py", "sql/INSTALL_ORDER.txt",
                # the activity rows' copy of the key, archived by the next change (26 Dec)
-               "sql/ad4_guarded_payload_strips.sql", "supabase/migrations/20261226180000_guarded_payload_strips.sql",
+               "sql/ad4_guarded_payload_strips.sql", "supabase/migrations/20261227130000_guarded_payload_strips.sql",
                "tests/test_guarded_payload_strips.py", "tests/database/guarded-payload-strips.cjs"}
     found = set()
     for top in ("scripts", "sql", "supabase", "web", "tools", "n8n", "tests"):
