@@ -3177,7 +3177,7 @@ the app only.
 Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
 Three tables were looked at for this part; one moves, two are left out for
 the reasons below. `sql/ad4_forecast_history_3.sql` (migration
-`20261224100000`).
+`20261226120000`).
 
 **The Data Bank's per-day city presence** (`archive_daily_city_presence`,
 archive dataset `city_presence`) keeps 91 days by `day`. It holds one row per
@@ -3261,7 +3261,7 @@ text is left out and named in `_shared_with_served`
 (`scripts/city_validation_share.py`); the served report is stored whole.
 `v_city_prediction_validation` puts the named parts back from the served row
 (`sql/ad4_city_validation_trim.sql`, migration
-`20261224110000_city_validation_trim.sql`), so every reader of the view (the
+`20261226130000_city_validation_trim.sql`), so every reader of the view (the
 city accuracy table, the frozen learning status, the city guide) gets the same
 text as before. The table's direct readers read served rows only
 (`predictive_validation.py`'s fingerprints and model selection,
@@ -3293,7 +3293,7 @@ measured; the next nightly receipt and the rewrite rounds' receipts say.
 ### Settlement identity tables: old markets' rules text to the archive (25 Dec 2026)
 
 Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
-`sql/ad4_bands_markets_history.sql` (migration `20261225100000`). Three tables
+`sql/ad4_bands_markets_history.sql` (migration `20261226140000`). Three tables
 were looked at: `bands` (44.0 MiB with its indexes, 19 Dec receipt),
 `markets` (13.5 MiB) and `fact_band_outcome` (14.8 MiB). No row of any of them
 can leave, so one column moves and nothing else is removed.

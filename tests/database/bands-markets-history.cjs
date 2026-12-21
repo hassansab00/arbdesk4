@@ -16,7 +16,7 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 // whose text is in the archive and is otherwise unchanged. Exact duplicate
 // indexes on the three tables go; nothing else does.
 const SQL = read('sql/ad4_bands_markets_history.sql');
-assert.equal(read('supabase/migrations/20261225100000_bands_markets_history.sql'), SQL,
+assert.equal(read('supabase/migrations/20261226140000_bands_markets_history.sql'), SQL,
   'migration and reinstall are the same SQL');
 const RECEIPTS = read('supabase/migrations/20261030170827_initial_market_rule_receipts.sql');
 

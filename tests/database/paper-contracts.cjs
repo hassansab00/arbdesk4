@@ -16,7 +16,7 @@ const assert = require('node:assert/strict');
     -- all nullable): 20260923140000_a_market_whose_day_ended_is_closed.sql
     -- fills them from the venue's confirmed settlement. rules_changed_at is
     -- live (timestamptz, nullable: sql/ad4_00_preflight.sql adds it, n8n P0.5
-    -- stamps it); 20261225100000 exports it with the rules text.
+    -- stamps it); 20261226140000 exports it with the rules text.
     create table public.markets(market_id uuid primary key,closed boolean,resolution_date date,city_key text,
       event_slug text,unit text,condition_id text,last_seen_at timestamptz default now(),
       winning_band_id uuid,resolved_band_id uuid,resolution_verified_at timestamptz,resolution_source_used text,

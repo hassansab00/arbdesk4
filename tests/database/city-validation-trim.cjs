@@ -14,7 +14,7 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 // (scripts/city_validation_share.py) trims; and the writer's stored rows read
 // back through the view, as the browser's role, as the full reports.
 const SQL = read('sql/ad4_city_validation_trim.sql');
-assert.equal(read('supabase/migrations/20261224110000_city_validation_trim.sql'), SQL,
+assert.equal(read('supabase/migrations/20261226130000_city_validation_trim.sql'), SQL,
   'migration and reinstall are the same SQL');
 const ORIGIN = read('supabase/migrations/20261017170738_frozen_city_learning.sql');
 const TABLE = ORIGIN.slice(ORIGIN.indexOf('create table if not exists public.derived_city_prediction_validation'),

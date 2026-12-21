@@ -22,7 +22,7 @@ SPEC = ao.TABLES["market_rules"]
 
 def test_the_migration_is_the_sql_file_and_installs_after_what_it_checks():
     assert SQL.encode() == (ROOT / "supabase" / "migrations" /
-                            "20261225100000_bands_markets_history.sql").read_bytes()
+                            "20261226140000_bands_markets_history.sql").read_bytes()
     order = (ROOT / "sql" / "INSTALL_ORDER.txt").read_text().split()
     for before in ("ad4_temperature_forward.sql", "ad4_original_side_retire_sealed.sql",
                    "ad4_original_side_source_parts.sql", "ad4_settlement_history.sql",
@@ -125,7 +125,7 @@ def test_every_sql_reader_of_the_column_is_named():
         "20261112133331_original_side_ladder_encoding.sql",
         "20261218120000_original_side_retire_sealed.sql",
         "ad4_temperature_forward.sql", "ad4_original_side_retire_sealed.sql",
-        "ad4_bands_markets_history.sql", "20261225100000_bands_markets_history.sql",
+        "ad4_bands_markets_history.sql", "20261226140000_bands_markets_history.sql",
     }
     pattern = re.compile(r"\b(?:m|mk|mm)\.rules_text\b|select rules_text,rules_fetched_at from public\.markets")
     found = set()
