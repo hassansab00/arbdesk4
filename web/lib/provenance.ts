@@ -1973,6 +1973,14 @@ export const VIEW_TABLES: Record<string, string[]> = {
   "v_prunable_ingest_log": [
     "ingest_log"
   ],
+  "v_prunable_market_rules": [
+    "bands",
+    "day_max_day_ahead_calls",
+    "market_rule_receipts",
+    "markets",
+    "prediction_checkpoints",
+    "weather_resolution_evidence"
+  ],
   "v_prunable_model_predictions": [
     "derived_city_day_features",
     "derived_model_forecast"

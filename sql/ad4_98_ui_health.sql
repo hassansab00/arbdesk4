@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 355 of them - and for each MISSING one names the
+-- and function the app reads - 357 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -110,6 +110,7 @@ with expected(rel, owner, used_by) as (values
     ('live_weather', 'ad4_live_weather.sql', '(CityCards), (GlobalBar), (RightRail), /board, /live, /opportunities'),
     ('market_confirmation_attempts', 'supabase/migrations/20260930100000_the_ladders_are_asked_market_by_market.sql', ''),
     ('market_rule_receipts', 'supabase/migrations/20261030170827_initial_market_rule_receipts.sql', ''),
+    ('market_rules_archived', 'ad4_bands_markets_history.sql', ''),
     ('markets', 'ad4_00_preflight.sql', '(Header), (SettlementStatus), /predictive'),
     ('model_registry', 'supabase/migrations/20261004190000_one_prediction_contract.sql', ''),
     ('model_versions', 'ad4_00_preflight.sql', ''),
@@ -313,6 +314,7 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_forecast_skill', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_hit_forecasts', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_ingest_log', 'ad4_ingest_log_archive.sql', ''),
+    ('v_prunable_market_rules', 'ad4_bands_markets_history.sql', ''),
     ('v_prunable_model_predictions', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_model_skill', 'ad4_model_skill_archive.sql', ''),
     ('v_prunable_prediction_checkpoints', 'ad4_checkpoint_archive.sql', ''),
@@ -487,6 +489,7 @@ begin
     ('live_weather', 'ad4_live_weather.sql', '(CityCards), (GlobalBar), (RightRail), /board, /live, /opportunities'),
     ('market_confirmation_attempts', 'supabase/migrations/20260930100000_the_ladders_are_asked_market_by_market.sql', ''),
     ('market_rule_receipts', 'supabase/migrations/20261030170827_initial_market_rule_receipts.sql', ''),
+    ('market_rules_archived', 'ad4_bands_markets_history.sql', ''),
     ('markets', 'ad4_00_preflight.sql', '(Header), (SettlementStatus), /predictive'),
     ('model_registry', 'supabase/migrations/20261004190000_one_prediction_contract.sql', ''),
     ('model_versions', 'ad4_00_preflight.sql', ''),
@@ -690,6 +693,7 @@ begin
     ('v_prunable_forecast_skill', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_hit_forecasts', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_ingest_log', 'ad4_ingest_log_archive.sql', ''),
+    ('v_prunable_market_rules', 'ad4_bands_markets_history.sql', ''),
     ('v_prunable_model_predictions', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_model_skill', 'ad4_model_skill_archive.sql', ''),
     ('v_prunable_prediction_checkpoints', 'ad4_checkpoint_archive.sql', ''),

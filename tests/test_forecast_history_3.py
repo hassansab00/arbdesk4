@@ -131,6 +131,9 @@ def test_no_other_reader_of_the_presence_table_exists():
         "supabase/migrations/20260928210000_trades_keep_one_day.sql",
         "supabase/migrations/20260929000000_a_trade_leaves_after_the_mirror_has_it.sql",
         "web/lib/provenance.ts", "web/lib/sqlOwner.ts",
+        # a later migration that re-states request_reclaim's full list
+        "sql/ad4_bands_markets_history.sql",
+        "supabase/migrations/20261226140000_bands_markets_history.sql",
     }
     assert set(out) <= allowed, sorted(set(out) - allowed)
 

@@ -247,7 +247,11 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # reads 90 days; v_archive_by_city adds the days the prune
               # removed (archive_city_presence_pruned); prune_trades reads the
               # presence of trades kept a day
-              "city_presence": 91}
+              "city_presence": 91,
+              # old markets' rules text (25 Dec): weather_outcomes revisits 14
+              # days, the mirror copies a market 9 days after its date; every
+              # database reader of an older text is done before it is offered
+              "market_rules": 30}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")

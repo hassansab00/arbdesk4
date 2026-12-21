@@ -14,11 +14,13 @@ const assert = require('node:assert/strict');
       band_lo numeric,band_hi numeric,open_low boolean,open_high boolean,token_yes text,token_no text,condition_id text);
     -- The four resolution columns are live (uuid, uuid, timestamptz, text,
     -- all nullable): 20260923140000_a_market_whose_day_ended_is_closed.sql
-    -- fills them from the venue's confirmed settlement.
+    -- fills them from the venue's confirmed settlement. rules_changed_at is
+    -- live (timestamptz, nullable: sql/ad4_00_preflight.sql adds it, n8n P0.5
+    -- stamps it); 20261226140000 exports it with the rules text.
     create table public.markets(market_id uuid primary key,closed boolean,resolution_date date,city_key text,
       event_slug text,unit text,condition_id text,last_seen_at timestamptz default now(),
       winning_band_id uuid,resolved_band_id uuid,resolution_verified_at timestamptz,resolution_source_used text,
-      rules_text text,rules_fetched_at timestamptz);
+      rules_text text,rules_fetched_at timestamptz,rules_changed_at timestamptz);
     -- created_at/updated_at are NOT NULL in production (both default now()).
     -- A migration that stamps updated_at fails here without them, and the
     -- 2026-09-19 retirement migration does exactly that. See CLAUDE.md: the

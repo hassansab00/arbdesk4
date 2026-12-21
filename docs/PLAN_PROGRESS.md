@@ -3297,3 +3297,85 @@ the whole `wxrd3` report repeats served; if that held for every city, the
 saving would be up to 2,753.3 KiB in all (38.8%). Which cities it holds for, the other seven
 checkpoints and the size on disk after the 24 and 27 Dec rewrites are not
 measured; the next nightly receipt and the rewrite rounds' receipts say.
+
+### Settlement identity tables: old markets' rules text to the archive (25 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
+`sql/ad4_bands_markets_history.sql` (migration `20261226140000`). Three tables
+were looked at: `bands` (44.0 MiB with its indexes, 19 Dec receipt),
+`markets` (13.5 MiB) and `fact_band_outcome` (14.8 MiB). No row of any of them
+can leave, so one column moves and nothing else is removed.
+
+**`markets.rules_text`** (each market's rules from the venue; 12.55 of
+`markets`' 14.3 MiB of mirror text on 18 Dec). A closed market's text leaves
+through the verified archive (dataset `market_rules`: key, city, date, slug,
+the text, its two timestamps and its sha256) once no database reader will read
+it again; the market row stays, and `market_rules_archived` keeps the text's
+sha256 and length. The mirror already copies every market whole 9 days after
+its date. Who reads the column, one by one:
+
+* `scripts/weather_outcomes.py` reads the markets in its window (14 days
+  nightly, 3 in the tick, any number by hand) but skips a city-day whose
+  newest evidence is verified before it reads the rules. Only such city-days
+  are offered.
+* `temperature_score()` scores every unscored call, at any age, against the
+  sha256 of its market's current text. No market with an unscored call is
+  offered.
+* `original_side_source()` (and `register_original_side_call()` and the source
+  parts, which call it) reads the newest rule receipt received by the call's
+  freeze, and the market's text only when there is none. It is reached by a
+  `prediction_checkpoints` or `day_max_day_ahead_calls` call (the second is
+  never pruned) on the market's band. No market with such a call and no
+  receipt by its freeze is offered.
+* `record_missing_market_rules()` treats a blank text as never received. It is
+  re-stated to refuse a market whose text is in the archive; its one caller
+  (the tick's rule recovery) asks only for due city-days.
+* `v_city_running_max` reads today's markets; the probability engine's
+  `contract_inputs.annotate` reads open markets; n8n P0.5 reads open markets
+  (a market whose day has ended stays closed); the paper desks read the
+  venue's current rules; the research tools read the mirror's files.
+
+Each condition is taken as of today's UTC midnight, so the export and the
+prune see the same markets; a market can leave the set only through a newer
+evidence row, which makes the prune refuse. `prune_market_rules`: 30-day
+floor (the weather outcomes revisit 14 days; the mirror copies a market 9
+days after its date), an explicit dry run, the archive's exact count for a
+commit, refusal under a signed markets manifest, refusal of a market the
+mirror may not have copied yet, a two-second lock limit and a lock, the sha256
+and length recorded first, and a count check that rolls back (a text that
+changed between the record and the update is not cleared, and nothing is).
+`markets` joins `request_reclaim`'s list with routine autovacuum and a job_sla
+row (`archive_market_rules`). The rewrite round on 27 Dec (20261219110000)
+rewrites every table of 1 MiB or more, `markets` included.
+
+**Exact duplicate indexes** on the three tables, if any, are dropped: same
+method, columns, operator classes, collations, order, INCLUDE, predicate and
+uniqueness on the same table. The tables' indexes were made by hand (only
+`fact_band_city` and `fact_band_prob` are in `sql/ad4_18`), so which exist is
+read from the catalog when the migration runs; it keeps the first of each
+group (one behind a constraint first, then the oldest) and never drops one
+behind a constraint, clustered, the replica identity or not valid. What was
+dropped goes to `ingest_log` (job `identity_indexes`). Whether any duplicate
+exists in production is not known here.
+
+**`identity_tables_receipt()`** (service role, read-only) reads what the
+three tables hold: heap, toast, each index with its size, scans, constraint
+and definition, live and dead rows, what `rules_text` takes and what the
+archive may take at a 30-day keep. The migration logs it once (job
+`identity_tables_receipt`). Space freed: not measured.
+
+Left out, and why:
+
+* **`bands` rows**: foreign keys from `paper_trades`, `signals`, `ledger`,
+  `markets.winning_band_id`, `resolution_verdict_tallies`, the paper desk's
+  orders, positions and settlements, `book_capture_attempts`,
+  `strategy_conflicts`, and `edges` (on delete cascade).
+* **`bands`' tokens and condition ids**: `v_venue_band_resolution` joins every
+  tallied verdict back to its band by its tokens, the tally trigger reads them
+  for every re-offered verdict, and the original-side record copies them into
+  every ladder for any day-max call. Settlement, the scoreboards and the
+  original-side record would change.
+* **`fact_band_outcome`**: already the compact settled record. It is signed by
+  `scripts/data_integrity.py`, read whole by calibration, the databank and
+  paper settlement, and by whole-history browser pages (the reliability view
+  on the opportunities page, the city hit history on the predictive page).

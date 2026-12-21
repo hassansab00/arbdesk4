@@ -41,9 +41,9 @@ BY_DAY = sorted(set(MIRRORED) - set(BY_DATE))
 def test_the_datasets_the_mirror_copies_by_day_are_marked():
     assert MIRRORED == ["band_day_volume", "books", "call_record", "checkpoint_rows", "correlation", "forecast_features", "forecast_latest",
                         "forecast_models", "forecast_skill", "forecast_variables", "hit_forecasts",
-                        "job_log", "live_capture", "model_payloads", "model_predictions", "model_skill", "probabilities",
+                        "job_log", "live_capture", "market_rules", "model_payloads", "model_predictions", "model_skill", "probabilities",
                         "resolution_attempts", "s10_shadow", "trades", "variant_shadow", "verdicts"]
-    assert BY_DATE == ["band_day_volume", "forecast_latest", "hit_forecasts"]
+    assert BY_DATE == ["band_day_volume", "forecast_latest", "hit_forecasts", "market_rules"]
     assert ao.TABLES["trades"]["mirrored_on"] == "ingested_at"
 
 
