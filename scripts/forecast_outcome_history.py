@@ -212,7 +212,15 @@ def read(name, params, *, rest_fn=None, rest_all_fn, order, page_size=1000, root
 
     cut = boundary(rest_fn, rest_all_fn)
     if cut is None or (lo is not None and lo >= cut["before"]):
-        return rest_all_fn(name, params, order=order, page_size=page_size)   # the read it replaces
+        rows = rest_all_fn(name, params, order=order, page_size=page_size)   # the read it replaces
+        # A prune that committed during the read may have taken days asked for:
+        # refuse unless the boundary still leaves every requested day in the table.
+        again = boundary(rest_fn, rest_all_fn)
+        if again != cut and again is not None and (lo is None or lo < again["before"]):
+            raise wh.StaleCheckout(
+                f"{FORECAST_OUTCOMES} was pruned while {name} was read (cut "
+                f"{(cut or {}).get('before')} -> {again.get('before')}); read again")
+        return rows
 
     root = root or ROOT
     wh.check_checkout(cut, root)

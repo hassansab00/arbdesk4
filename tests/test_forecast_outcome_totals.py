@@ -338,9 +338,32 @@ def test_never_pruned_is_the_database_call_unchanged(tmp_path):
     db = DB(rows, truth, [None])
     out = foh.read("v_verified_fact_forecast_outcome", PARAMS[0], rest_all_fn=db.rest_all, order=ORDER,
                    page_size=1000, root=str(tmp_path))
-    assert [c[0] for c in db.calls] == ["ingest_log", "v_verified_fact_forecast_outcome"]
+    assert [c[0] for c in db.calls] == ["ingest_log", "v_verified_fact_forecast_outcome", "ingest_log"]
     assert db.calls[1] == ("v_verified_fact_forecast_outcome", PARAMS[0], ORDER, 1000)
     assert out
+
+
+def test_a_first_prune_during_a_database_only_read_refuses(tmp_path):
+    rows, truth = world()
+    db = DB(rows, truth, [None, {"archived_through": "2026-11-05", "file": "nowhere.csv.gz"}])
+    with pytest.raises(wh.StaleCheckout):
+        foh.read("v_verified_fact_forecast_outcome", PARAMS[0], rest_all_fn=db.rest_all, order=ORDER,
+                 root=str(tmp_path))
+
+
+def test_a_cut_that_overtakes_the_asked_days_during_the_read_refuses(tmp_path):
+    db = DB([], {}, [{"archived_through": "2026-11-05", "file": "a.csv.gz"},
+                     {"archived_through": "2026-11-07", "file": "b.csv.gz"}])
+    with pytest.raises(wh.StaleCheckout):
+        foh.read("v_verified_fact_forecast_outcome", [("select", SELECT), ("for_date", "gte.2026-11-06")],
+                 rest_all_fn=db.rest_all, order=ORDER, root=str(tmp_path))
+
+
+def test_a_cut_that_moves_but_stays_below_the_asked_days_is_fine(tmp_path):
+    db = DB([], {}, [{"archived_through": "2026-11-05", "file": "a.csv.gz"},
+                     {"archived_through": "2026-11-06", "file": "b.csv.gz"}])
+    assert foh.read("v_verified_fact_forecast_outcome", [("select", SELECT), ("for_date", "gte.2026-11-08")],
+                    rest_all_fn=db.rest_all, order=ORDER, root=str(tmp_path)) == []
 
 
 def test_a_read_from_on_or_after_the_cut_is_the_database_call_unchanged(tmp_path):
@@ -348,7 +371,7 @@ def test_a_read_from_on_or_after_the_cut_is_the_database_call_unchanged(tmp_path
     params = [("select", SELECT), ("for_date", "gte.2026-11-05")]
     assert foh.read("v_verified_fact_forecast_outcome", params, rest_all_fn=db.rest_all, order=ORDER,
                     root=str(tmp_path)) == []
-    assert db.calls[-1] == ("v_verified_fact_forecast_outcome", params, ORDER, 1000)
+    assert db.calls[1] == ("v_verified_fact_forecast_outcome", params, ORDER, 1000)
 
 
 def test_a_cut_whose_file_is_not_checked_out_refuses(tmp_path):
