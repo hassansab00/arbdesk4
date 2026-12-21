@@ -3252,3 +3252,48 @@ Left out of this part, and why:
   as stored rows that are no longer recomputed, which stops later corrections
   to an old day's outcome or labels from reaching the page. That is a decision
   for Hassan, not done in this part.
+
+### City validation reports store repeated parts once (24 Dec 2026)
+
+Hassan, 18 Dec: the database under 425 MiB before 28 Dec without losing
+history. `derived_city_prediction_validation` holds no history (one current
+report per city, checkpoint and scope, rebuilt by
+`scripts/predictive_validation.py`); it was 30.1 MiB with about 1,128 rows on
+19 Dec, and the noon reports' weight (141 rows, 7,103.3 KiB of compact JSON)
+is in the section of 18 Dec above.
+
+A non-served report (`wxrd3`, `wxrd3_raw`) now stores only the top-level parts
+that differ from the served report of the same city and checkpoint. A part
+that is a non-empty object or array with exactly the served report's JSON
+text is left out and named in `_shared_with_served`
+(`scripts/city_validation_share.py`); the served report is stored whole.
+`v_city_prediction_validation` puts the named parts back from the served row
+(`sql/ad4_city_validation_trim.sql`, migration
+`20261226130000_city_validation_trim.sql`), so every reader of the view (the
+city accuracy table, the frozen learning status, the city guide) gets the same
+text as before. The table's direct readers read served rows only
+(`predictive_validation.py`'s fingerprints and model selection,
+`predictive_primary.py`, `predictive_regression_audit()`), so they are
+unchanged. JSON text decides, not value equality: `1` and `1.0` are not shared.
+
+The migration trims the rows already in the table, in place, with writers
+locked out (5 s lock limit), and refuses unless the view returns exactly the
+text it returned before, row for row (`EXCEPT ALL` both ways on
+`report::text`); it prints the stored report bytes before and after. The
+writer trims only once `city_validation_trim_ready()` answers, so code and
+database can arrive in either order. A city and checkpoint's rows are written
+together in one request, a group whose served row in the table is newer is
+left alone, and a group too big for one request is written whole, non-served
+rows first. The run log's `report_payload_bytes` (sent) and
+`report_unshared_row_bytes` (the same rows whole) show the saving per run, and
+the storage receipt's `city_validation_report_weight` now reads the stored
+rows, not the view.
+
+Saving, an estimate from the 18 Dec noon weights, not measured: `learning`
+(929.9 KiB) and `model_selection` (250.1) are built from the city's fitted
+state, not the scope's calls, so storing them once saves at least 786.7 KiB
+of the 7,103.3 (11.1%). Where every served call of a city is a WXPredict call
+the whole `wxrd3` report repeats served; if that held for every city, the
+saving would be up to 2,753.3 KiB in all (38.8%). Which cities it holds for, the other seven
+checkpoints and the size on disk after the 24 and 27 Dec rewrites are not
+measured; the next nightly receipt and the rewrite rounds' receipts say.

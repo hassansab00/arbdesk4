@@ -234,7 +234,8 @@ def test_the_report_weight_is_one_short_read_of_one_checkpoint(monkeypatch):
     monkeypatch.setattr(common, '_get', lambda url, **kw: seen.append((url, kw)) or Response())
     assert storage.read_report_weight()['rows'] == 1
     (url, kw), = seen
-    assert url.endswith('/rest/v1/v_city_prediction_validation')
+    # the stored rows: the view puts shared parts back and would hide the trim
+    assert url.endswith('/rest/v1/derived_city_prediction_validation')
     assert kw['params']['checkpoint'] == 'eq.noon' and kw['timeout'] <= 20
 
 
