@@ -268,7 +268,9 @@ def test_the_port_cannot_reach_an_order_route():
     """Paper only: nothing in the package imports an order, signing or execution module."""
     # common: the service-role REST helpers (rest, rest_all, insert, upsert, rpc) the store reads and
     # writes the paper ledger with; it holds no order, signing or exchange route.
-    allowed = {'datetime', 'decimal', 'json', 'zoneinfo', 'original_side_finance', 'all_city_no', 'common', '.'}
+    # hashlib: the daily card's payload digest (card.py); standard library, no network.
+    allowed = {'datetime', 'decimal', 'json', 'zoneinfo', 'hashlib', 'original_side_finance', 'all_city_no',
+               'common', '.'}
     root = pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'all_city_no'
     for path in root.glob('*.py'):
         for node in ast.walk(ast.parse(path.read_text())):
@@ -489,3 +491,101 @@ def test_with_settlement_writes_on_a_payout_is_recorded_before_the_next_date_is_
     off = SettlingStore(_three_dates())
     out = _runner().run_decide(off, dt.datetime(2026, 12, 21, 19, tzinfo=UTC), dry_run=False, writes_on=False)
     assert [o['cash_before'] for o in out] == ['30.00', '25.00337', '20.00674'] and off.saved_settlements == []
+
+
+# ---------------------------------------------------------------------------
+# The 08:00 Beirut card (in the app only)
+# ---------------------------------------------------------------------------
+def _book_row(date, **kw):
+    row = {'decision_id': f'd-{date}', 'target_date': date, 'status': 'entered', 'reason': 'first qualifier',
+           'evidence_complete': True, 'city_key': 'istanbul', 'bucket': '14°C', 'shares': '11.14',
+           'all_in': '4.99663', 'p_no': '0.6465', 'edge': '0.1979', 'entered_at': f'{date}T15:38:10+00:00',
+           'cash_before': '30.00', 'decided_at': f'{date}T22:36:00+00:00', 'state': 'open', 'payout': None,
+           'pnl': None, 'verified_at': None,
+           'detail': {'calls': 47, 'passing': 16, 'reject_breakdown': {'below edge': 31}, 'missing_cities': [],
+                      'entry': {'start_ask': '0.44', 'local_freeze': '2026-12-18T18:37:00+03:00',
+                                'zone': 'Europe/Istanbul', 'station': 'LTFM', 'levels': []}}}
+    row.update(kw)
+    return row
+
+
+def test_the_card_is_due_from_08_00_beirut_once_a_day_and_never_for_an_earlier_day():
+    from all_city_no import card
+    # December: Beirut is UTC+2, so 08:00 Beirut is 06:00Z
+    assert card.due(dt.datetime(2026, 12, 22, 5, 59, tzinfo=UTC), []) == ('early', '2026-12-22')
+    assert card.due(dt.datetime(2026, 12, 22, 6, 0, tzinfo=UTC), []) == ('due', '2026-12-22')
+    assert card.due(dt.datetime(2026, 12, 22, 21, 0, tzinfo=UTC), ['2026-12-22']) == ('written', '2026-12-22')
+    # 22:30Z on 22 Dec is 00:30 on 23 Dec in Beirut: before that day's 08:00, so nothing, not a late 22 Dec card
+    assert card.due(dt.datetime(2026, 12, 22, 22, 30, tzinfo=UTC), []) == ('early', '2026-12-23')
+    # summer: Beirut is UTC+3, so 08:00 Beirut is 05:00Z
+    assert card.due(dt.datetime(2027, 7, 1, 4, 59, tzinfo=UTC), []) == ('early', '2027-07-01')
+    assert card.due(dt.datetime(2027, 7, 1, 5, 0, tzinfo=UTC), []) == ('due', '2027-07-01')
+    # no card before the day writes went on
+    assert card.due(dt.datetime(2026, 12, 20, 7, 0, tzinfo=UTC), [])[0] == 'early'
+
+
+def test_the_card_is_built_from_the_stored_decision_with_settlements_since_the_last_card():
+    from all_city_no import card
+    now = dt.datetime(2026, 12, 21, 6, 36, tzinfo=UTC)
+    book = [_book_row('2026-12-19', state='won', payout='11.14', pnl='6.14337',
+                      verified_at='2026-12-21T05:00:00+00:00'),
+            _book_row('2026-12-20', city_key='tokyo', shares='10.15', all_in='4.99886', state='won',
+                      payout='10.15', pnl='5.15114', verified_at='2026-12-20T05:00:00+00:00'),
+            _book_row('2026-12-21', city_key='busan', shares='8.03', all_in='4.99752')]
+    assert card.build('2026-12-22', book, now) is None, 'no decision, no card'
+    row = card.build('2026-12-21', book, now)
+    p = row['payload']
+    assert row['report_date'] == row['target_date'] == '2026-12-21' and row['decision_id'] == 'd-2026-12-21'
+    d = p['decision']
+    assert (d['city_key'], d['side'], d['shares'], d['all_in']) == ('busan', 'NO', '8.03', '4.99752')
+    assert d['payout_if_win'] == '8.03' and d['profit_if_win'] == '3.03248' and d['loss_if_lose'] == '-4.99752'
+    assert d['cost_per_share'] == '0.622356'
+    assert d['local_freeze'] and d['city_zone'] == 'Europe/Istanbul' and d['start_ask'] == '0.44'
+    assert d['reject_breakdown'] == {'below edge': 31}
+    assert p['quotes_are'] == 'historical checkpoint quotes, not live' and p['paper_only'] is True
+    # since 08:00 Beirut on 20 Dec (06:00Z): 19 Dec's payout at 05:00Z on 21 Dec counts, Tokyo's at 05:00Z on 20 Dec does not
+    assert [(s['target_date'], s['pnl']) for s in p['settled_since_last_card']] == [('2026-12-19', '6.14337')]
+    b = p['balance']
+    assert (b['realized'], b['open_cost'], b['available']) == ('11.29451', '4.99752', '36.29699')
+    assert (b['entries'], b['won'], b['lost'], b['open']) == (3, 2, 0, 1)
+    again = card.build('2026-12-21', book, now)
+    assert again['payload_sha256'] == row['payload_sha256'], 'the same inputs build the same card'
+
+
+def test_a_no_entry_day_gets_a_card_with_its_reason():
+    from all_city_no import card
+    row = card.build('2026-12-22', [_book_row('2026-12-22', status='no_entry', reason='no city reached 6c',
+                                              city_key=None, shares=None, all_in=None, p_no=None, edge=None,
+                                              entered_at=None, state=None, detail={'calls': 47, 'passing': 0})],
+                     dt.datetime(2026, 12, 22, 6, 36, tzinfo=UTC))
+    d = row['payload']['decision']
+    assert d['status'] == 'no_entry' and d['reason'] == 'no city reached 6c' and d['side'] is None
+    assert d['shares'] is None and d['profit_if_win'] is None and d['cost_per_share'] is None
+
+
+class CardStore:
+    def __init__(self, book):
+        self._book, self.cards = book, []
+
+    def cards_written(self):
+        return [c['report_date'] for c in self.cards]
+
+    def book(self):
+        return self._book
+
+    def save_card(self, row):
+        self.cards.append(row)
+
+
+def test_the_runner_writes_the_card_once_waits_without_a_decision_and_a_dry_run_writes_nothing():
+    run = _runner().run_card
+    store = CardStore([_book_row('2026-12-21')])
+    assert run(store, dt.datetime(2026, 12, 21, 5, 36, tzinfo=UTC), False)['state'] == 'early'
+    dry = run(store, dt.datetime(2026, 12, 21, 6, 36, tzinfo=UTC), True)
+    assert dry['state'] == 'would_write' and store.cards == []
+    out = run(store, dt.datetime(2026, 12, 21, 6, 36, tzinfo=UTC), False)
+    assert out['state'] == 'written' and out['city_key'] == 'istanbul' and len(store.cards) == 1
+    assert run(store, dt.datetime(2026, 12, 21, 7, 36, tzinfo=UTC), False)['state'] == 'written'
+    assert len(store.cards) == 1, 'a rerun writes nothing'
+    waiting = run(CardStore([]), dt.datetime(2026, 12, 22, 6, 36, tzinfo=UTC), False)
+    assert waiting['state'].startswith('waiting')

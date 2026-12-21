@@ -41,7 +41,9 @@ test('the route reads only the strategy\'s book view, writes nothing, and says w
  const r=await withClient(fake,()=>route.GET(request()));
  assert.equal(r.status,200);
  const tables=fake.seen.filter(q=>q.table).map(q=>q.table);
- assert.deepEqual(tables,['v_all_city_no_book','v_all_city_no_book'],'the cards, and the whole ledger for the balance');
+ assert.deepEqual(tables,['v_all_city_no_book','v_all_city_no_book','all_city_no_cards'],
+  'the cards shown, the whole ledger for the balance, and which dates have an 08:00 card');
+ assert.ok(fake.seen[2].filters.some(([op,c,v])=>op==='eq'&&c==='strategy_id'&&v==='ALL_CITY_NO_PRICE_FILTER_PAPER'));
  assert.ok(fake.seen[0].filters.some(([op,c,v])=>op==='eq'&&c==='strategy_id'&&v==='ALL_CITY_NO_PRICE_FILTER_PAPER'));
  const failed=await withClient(fakeClient([],{fail:true}),()=>route.GET(request()));
  assert.equal(failed.status,503);
@@ -77,3 +79,20 @@ test('the balance counts every decision, not only the cards shown (Codex on #610
  assert.equal(v.balance.entries,400);assert.equal(v.balance.won,399);assert.equal(v.balance.open,1);
  assert.equal(v.balance.realized,Math.round(399*6.14337*1e5)/1e5);
 });
+
+test('each day shows its city-time freeze, saved NO ask, why the others were not taken, and its 08:00 card',async()=>{
+ const v=lib.projectAllCityNo([
+  row('2026-12-19',{detail:{calls:47,passing:16,missing_cities:[],reject_breakdown:{'no direct YES receipt':3,'book older than 120 s':9,'x':0},
+   entry:{local_freeze:'2026-12-18T18:37:35+03:00',zone:'Europe/Istanbul',station:'LTFM',start_ask:'0.44'}}}),
+  row('2026-12-20',{detail:{calls:47,passing:16}}),
+ ],'2026-12-21T06:00:00Z',undefined,[{report_date:'2026-12-19',written_at:'2026-12-19T06:36:00Z',payload_sha256:'c'.repeat(64)},
+  {report_date:null,written_at:null,payload_sha256:null}]);
+ const ist=v.days.find(d=>d.date==='2026-12-19');
+ assert.equal(ist.localFreeze,'2026-12-18T18:37:35+03:00');assert.equal(ist.cityZone,'Europe/Istanbul');
+ assert.equal(ist.station,'LTFM');assert.equal(ist.startAsk,0.44);
+ assert.deepEqual(ist.rejects,[['book older than 120 s',9],['no direct YES receipt',3]],'most common first, zeros dropped');
+ assert.deepEqual(ist.card,{writtenAt:'2026-12-19T06:36:00Z',sha256:'c'.repeat(64)});
+ const tok=v.days.find(d=>d.date==='2026-12-20');
+ assert.equal(tok.card,null);assert.deepEqual(tok.rejects,[]);assert.equal(tok.localFreeze,null);assert.equal(tok.startAsk,null);
+});
+
