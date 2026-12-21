@@ -39,11 +39,15 @@ BY_DAY = sorted(set(MIRRORED) - set(BY_DATE))
 
 
 def test_the_datasets_the_mirror_copies_by_day_are_marked():
-    assert MIRRORED == ["band_day_volume", "books", "call_record", "checkpoint_rows", "correlation", "forecast_features", "forecast_latest",
-                        "forecast_models", "forecast_skill", "forecast_variables", "hit_forecasts",
-                        "job_log", "live_capture", "market_rules", "model_payloads", "model_predictions", "model_skill", "probabilities",
-                        "resolution_attempts", "s10_shadow", "trades", "variant_shadow", "verdicts"]
-    assert BY_DATE == ["band_day_volume", "forecast_latest", "hit_forecasts", "market_rules"]
+    assert MIRRORED == ["band_day_volume", "books", "call_record", "capacity", "checkpoint_context_payloads",
+                        "checkpoint_rows", "correlation", "day_review_payloads", "evidence_raw_payloads",
+                        "forecast_features", "forecast_latest",
+                        "forecast_models", "forecast_outcomes", "forecast_skill", "forecast_variables", "hit_forecasts",
+                        "job_log", "job_log_details", "live_capture", "market_rules", "model_configs",
+                        "model_payloads", "model_predictions", "model_skill", "probabilities",
+                        "resolution_attempts", "s10_inputs_payloads", "s10_shadow", "signal_payloads",
+                        "trades", "variant_shadow", "verdicts"]
+    assert BY_DATE == ["band_day_volume", "day_review_payloads", "forecast_latest", "forecast_outcomes", "hit_forecasts", "market_rules"]
     assert ao.TABLES["trades"]["mirrored_on"] == "ingested_at"
 
 
@@ -53,7 +57,7 @@ REFUSES_UNMIRRORED = {
     "model_skill": ("ad4_model_skill_archive.sql", "computed_at"),
     "forecast_features": ("ad4_93_prune_forecast_features.sql", "captured_at"),
     "forecast_models": ("ad4_95_prune_forecast_models.sql", "observed_at"),
-    "probabilities": ("ad4_96_prune_band_probabilities.sql", "computed_at"),
+    "probabilities": ("ad4_band_price_marks.sql", "computed_at"),
     "correlation": ("ad4_prune_city_correlation.sql", "computed_at"),
     "forecast_variables": ("ad4_prune_forecast_payloads.sql", "observed_at"),
     "model_payloads": ("ad4_prune_forecast_payloads.sql", "predicted_at"),
@@ -67,6 +71,15 @@ REFUSES_UNMIRRORED = {
     "verdicts": ("ad4_settlement_history.sql", "recorded_at"),
     "model_predictions": ("ad4_forecast_history_2.sql", "predicted_at"),
     "call_record": ("ad4_call_record_history.sql", "decided_at"),
+    "job_log_details": ("ad4_payload_strips.sql", "logged_at"),
+    "signal_payloads": ("ad4_payload_strips.sql", "fired_at"),
+    "model_configs": ("ad4_payload_strips.sql", "created_at"),
+    # S10's day-before inputs' bulky jsonb (26 Dec): the rows stay
+    "s10_inputs_payloads": ("ad4_guarded_payload_strips.sql", "fetched_at"),
+    "capacity": ("ad4_short_windows.sql", "computed_at"),
+    # two more append-only tables' bulky jsonb (27 Dec): the rows stay
+    "evidence_raw_payloads": ("ad4_more_payload_strips.sql", "captured_at"),
+    "checkpoint_context_payloads": ("ad4_more_payload_strips.sql", "decided_at"),
 }
 
 

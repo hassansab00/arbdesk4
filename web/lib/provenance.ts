@@ -1149,6 +1149,10 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "cities",
     "weather_observations"
   ],
+  "v_band_price_marks_due": [
+    "cities",
+    "fact_band_outcome"
+  ],
   "v_band_volume": [
     "bands",
     "markets",
@@ -1287,6 +1291,16 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "live_weather",
     "derived_climb_profile",
     "weather_observations"
+  ],
+  "v_city_day_price_due": [
+    "band_probabilities",
+    "bands",
+    "markets"
+  ],
+  "v_city_day_price_live": [
+    "band_probabilities",
+    "bands",
+    "markets"
   ],
   "v_city_day_readiness": [
     "band_probabilities",
@@ -1555,6 +1569,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
   ],
   "v_fact_band_outcome_clean": [
     "fact_band_outcome"
+  ],
+  "v_fact_forecast_outcome_whole": [
+    "fact_forecast_outcome"
   ],
   "v_forecast_audit": [
     "cities",
@@ -1937,6 +1954,17 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "fact_checkpoint_outcome",
     "prediction_checkpoints"
   ],
+  "v_prunable_capacity": [
+    "derived_capacity"
+  ],
+  "v_prunable_checkpoint_contexts": [
+    "prediction_checkpoints",
+    "bands",
+    "day_max_day_ahead_calls",
+    "market_rule_receipts",
+    "markets",
+    "weather_resolution_evidence"
+  ],
   "v_prunable_city_correlation": [
     "derived_city_correlation"
   ],
@@ -1956,12 +1984,18 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "markets",
     "cities"
   ],
+  "v_prunable_evidence_raw_payloads": [
+    "weather_resolution_evidence"
+  ],
   "v_prunable_forecast_latest": [
     "bands",
     "book_snapshots",
     "markets",
     "weather_forecasts",
     "weather_observations"
+  ],
+  "v_prunable_forecast_outcomes": [
+    "fact_forecast_outcome"
   ],
   "v_prunable_forecast_skill": [
     "derived_forecast_skill"
@@ -1971,6 +2005,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "weather_forecasts"
   ],
   "v_prunable_ingest_log": [
+    "ingest_log"
+  ],
+  "v_prunable_job_log_details": [
     "ingest_log"
   ],
   "v_prunable_market_rules": [
@@ -1987,6 +2024,12 @@ export const VIEW_TABLES: Record<string, string[]> = {
   ],
   "v_prunable_model_skill": [
     "derived_forecast_skill_model"
+  ],
+  "v_prunable_mos_payloads": [
+    "derived_mos_forecast"
+  ],
+  "v_prunable_paper_activity_payloads": [
+    "paper_activity"
   ],
   "v_prunable_paper_order_payloads": [
     "paper_orders"
@@ -2006,6 +2049,13 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "paper_resolution_evidence",
     "resolution_verdicts"
   ],
+  "v_prunable_resolution_payloads": [
+    "bands",
+    "paper_orders",
+    "paper_position_settlements",
+    "paper_positions",
+    "paper_resolution_evidence"
+  ],
   "v_prunable_resolution_verdicts": [
     "bands",
     "paper_resolution_evidence",
@@ -2013,6 +2063,10 @@ export const VIEW_TABLES: Record<string, string[]> = {
   ],
   "v_prunable_s10_shadow": [
     "decisions"
+  ],
+  "v_prunable_signal_payloads": [
+    "fact_signal_outcome",
+    "signals"
   ],
   "v_prunable_variant_shadow": [
     "decisions"
@@ -2173,6 +2227,10 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "markets"
   ],
   "v_verified_fact_forecast_outcome": [
+    "fact_forecast_outcome",
+    "weather_resolution_evidence"
+  ],
+  "v_verified_fact_forecast_outcome_whole": [
     "fact_forecast_outcome",
     "weather_resolution_evidence"
   ],

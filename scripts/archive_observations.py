@@ -357,10 +357,11 @@ TABLES = {
         "columns": ["order_id", "account_id", "strategy_id", "status", "requested_at", "expires_at",
                     "result_sha256", "result_moved", "result_moved_sha256",
                     "context_sha256", "context_moved", "context_moved_sha256"],
-        # 30 wanted, 7 the floor: no reader reads the moved keys at any age;
-        # orders expire within minutes, and the newest 100 per desk are never
-        # offered. prune_paper_order_payloads refuses under 7.
-        "keep_days": 30,
+        # 7, wanted and floor (27 Dec; 30 asked for before): no reader reads the
+        # moved keys at any age; orders expire within minutes, and the newest
+        # 100 per desk are never offered. prune_paper_order_payloads refuses
+        # under 7.
+        "keep_days": 7,
         "min_keep_days": 7,
         "needs_feature_cache": False,
         # NOT MEASURED in Postgres: 15.3 MiB on the 19 Dec storage receipt is
@@ -381,9 +382,10 @@ TABLES = {
         "tag": "paper-plan-payloads-archive",
         "columns": ["plan_id", "account_id", "strategy_id", "status", "created_at", "expires_at",
                     "evidence_sha256", "evidence_moved", "evidence_moved_sha256"],
-        # 30 wanted, 7 the floor: a plan's evidence is read only while it waits
-        # for approval (queue_plan); prune_paper_plan_payloads refuses under 7.
-        "keep_days": 30,
+        # 7, wanted and floor (27 Dec; 30 asked for before): a plan's evidence
+        # is read only while it waits for approval (queue_plan), and a waiting
+        # plan is never offered; prune_paper_plan_payloads refuses under 7.
+        "keep_days": 7,
         "min_keep_days": 7,
         "needs_feature_cache": False,
         # NOT MEASURED in Postgres: 12.0 MiB on the 19 Dec storage receipt.
@@ -391,6 +393,357 @@ TABLES = {
         "pk_is_exported_because": "the plan row stays in Postgres, and plan_id is how the archived "
                                   "part rejoins it (and paper_ledger_payloads_archived's sha256 checks it)",
         "content_addressed": True,
+    },
+    # FIVE TABLES' BULKY COLUMNS OF OLD ROWS (26 Dec; Hassan, 15 Dec:
+    # "Supabase keeps recent data only, full history in the private archive";
+    # 18 Dec: all history out of Supabase before 28 Dec). Every row stays;
+    # only a column no reader reads at that age leaves, as Postgres's own text
+    # with its sha256 and the whole column's sha256. archived_payload_parts
+    # keeps both, and each prune rolls back unless column || part hashes to
+    # the column as it was. Every reader, one by one, is in
+    # sql/ad4_payload_strips.sql and docs/PLAN_PROGRESS.md (26 Dec). Nothing is
+    # deleted, so request_reclaim is not asked: the space comes back at the
+    # table rewrites (20261219110000). A row can become offered later inside
+    # an archived range (superseded, banked, pushed out of its city's newest
+    # seven, or rewritten by its writer), so each file name carries its
+    # content.
+    #
+    # The job log's detail, 7 days after logged_at: never the newest row of a
+    # job and status, an archive receipt (archived_through, asset), the trade
+    # ingest mark (since), a row in the pipeline panel's newest 400, or a row
+    # the job_log dataset deletes whole (prunable_after more than 15 days
+    # before today's midnight; job_log's cutoff is 16 days at least).
+    # v_run_arrivals reads 7 days of the clock's detail. The detail becomes
+    # '{}', which leaves v_prunable_ingest_log's set and cutoffs unchanged.
+    "job_log_details": {
+        "table": "ingest_log",
+        "read_from": "v_prunable_job_log_details",
+        "pk": "log_id",
+        "cutoff_col": "logged_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_job_log_details",
+        "tag": "job-log-details-archive",
+        "columns": ["log_id", "job", "status", "logged_at", "prunable_after",
+                    "detail_sha256", "detail_moved", "detail_moved_sha256"],
+        # 7, wanted and floor: v_run_arrivals reads the clock's last 7 days;
+        # prune_job_log_details refuses under 7.
+        "keep_days": 7,
+        "min_keep_days": 7,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 16.7 MiB on the 21 Dec storage receipt is the table
+        # with its indexes; payload_strips_receipt() reads what detail takes.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the job log row stays in Postgres, and log_id is how the archived "
+                                  "detail rejoins it (and archived_payload_parts' sha256 checks it)",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays, nothing deleted; the space comes back at the table rewrites",
+    },
+    # A banked signal's payload, 7 days after it fired, but band_ids and
+    # basket_group (the strategy board's v_signal_mark) and the
+    # decision_inputs_in_repo marker. Only once signal_inputs has taken
+    # decision_inputs (its prune runs first: private_retirement PRUNE_BEFORE),
+    # and only once the databank has banked the signal (or it names no band):
+    # the databank reads decision_snapshot when it banks, and never again.
+    # Research capture is off for the strip's transaction.
+    "signal_payloads": {
+        "table": "signals",
+        "read_from": "v_prunable_signal_payloads",
+        "pk": "signal_id",
+        "cutoff_col": "fired_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_signal_payloads",
+        "tag": "signal-payloads-archive",
+        "columns": ["signal_id", "strategy_id", "band_id", "fired_at",
+                    "payload_sha256", "payload_moved", "payload_moved_sha256"],
+        # 7, wanted and floor: the databank banks the last 7 days of signals;
+        # prune_signal_payloads refuses under 7.
+        "keep_days": 7,
+        "min_keep_days": 7,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 7.4 MiB on the 21 Dec storage receipt.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the signal row stays in Postgres, and signal_id is how the archived "
+                                  "keys rejoin it (and archived_payload_parts' sha256 checks them)",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays, nothing deleted; the space comes back at the table rewrites",
+    },
+    # A model version's config, 2 days after it was made. Nothing reads config
+    # (the lookup and the views read kind and label, which stay); the mirror
+    # copies the table by created_at the night after. Research capture is off
+    # for the strip's transaction.
+    "model_configs": {
+        "table": "model_versions",
+        "read_from": "v_prunable_model_configs",
+        "pk": "version_id",
+        "cutoff_col": "created_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_model_configs",
+        "tag": "model-configs-archive",
+        "columns": ["version_id", "kind", "label", "created_at",
+                    "config_sha256", "config_moved", "config_moved_sha256"],
+        # 2, wanted and floor: no reader reads config at any age; the mirror
+        # has a version the night after. prune_model_configs refuses under 2.
+        "keep_days": 2,
+        "min_keep_days": 2,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 13.0 MiB on the 21 Dec storage receipt.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the model version row stays in Postgres (band_probabilities and "
+                                  "decisions refer to it), and version_id is how the archived config rejoins it",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays, nothing deleted; the space comes back at the table rewrites",
+    },
+    # A station MOS forecast's calibration and inputs, 2 days after
+    # computed_at, for a date before yesterday. The engine reads rows computed
+    # within settings.station_mos_pricing.max_age_hours (36);
+    # prune_mos_payloads refuses while that exceeds 48. The mirror snapshots
+    # the table whole every night (mirror_to_repo, "snapshot"), so its earlier
+    # files hold every row as it was; a snapshot has no `through`, so the
+    # prune refuses a row computed since yesterday's UTC midnight instead of
+    # `mirror_first`.
+    "mos_payloads": {
+        "table": "derived_mos_forecast",
+        "read_from": "v_prunable_mos_payloads",
+        "pk": "mos_key",
+        # the table's composite primary key, which the view joins into `pk`
+        "pk_joins": ["city_key", "for_date"],
+        "cutoff_col": "computed_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_mos_payloads",
+        "tag": "mos-payloads-archive",
+        "columns": ["city_key", "for_date", "lead_days", "version", "computed_at",
+                    "calibration_sha256", "calibration_moved", "calibration_moved_sha256",
+                    "inputs_sha256", "inputs_moved", "inputs_moved_sha256"],
+        # 2, wanted and floor: the engine's window is 36 hours (48 at most).
+        "keep_days": 2,
+        "min_keep_days": 2,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 6.5 MiB on the 21 Dec storage receipt.
+        "bytes_per_row": None,
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays, nothing deleted; the space comes back at the table rewrites",
+    },
+    # A day review's calls, afternoon and models 10 days after target_date,
+    # its surprises 31 days after (predictive_validation reads 30 days of
+    # them); never a review among its city's newest 7 (the city popup). The
+    # mirror copies a target_date once it is 9 days old (mirror_to_repo
+    # "closed"), so it must have reached the day before the cutoff.
+    "day_review_payloads": {
+        "table": "derived_day_review",
+        "read_from": "v_prunable_day_review_payloads",
+        "pk": "day_review_key",
+        # the table's composite primary key, which the view joins into `pk`
+        "pk_joins": ["city_key", "target_date"],
+        "cutoff_col": "target_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_day_review_payloads",
+        "tag": "day-review-payloads-archive",
+        "columns": ["city_key", "target_date", "version", "computed_at",
+                    "calls_sha256", "calls_moved", "calls_moved_sha256",
+                    "afternoon_sha256", "afternoon_moved", "afternoon_moved_sha256",
+                    "models_sha256", "models_moved", "models_moved_sha256",
+                    "surprises_sha256", "surprises_moved", "surprises_moved_sha256"],
+        # 31, wanted and floor: predictive validation reads 30 days of
+        # surprises, and all four parts move together so a row's parts never
+        # change once offered (Codex on #618); prune_day_review_payloads
+        # refuses under 31. The mirror copies a review 9 days after its date.
+        "keep_days": 31,
+        "min_keep_days": 31,
+        "mirror_first": True,
+        "mirrored_by_date": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 5.4 MiB on the 21 Dec storage receipt.
+        "bytes_per_row": None,
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays, nothing deleted; the space comes back at the table rewrites",
+    },
+    # THE BULKY JSON OF OLD ROWS IN THREE APPEND-ONLY TABLES (26 Dec; Hassan,
+    # 15 Dec: "Supabase keeps recent data only, full history in the private
+    # archive"; 18 Dec: all history out of Supabase before 28 Dec; 21 Dec,
+    # about the paper desk activity rows: "Yes, move it too"). Every row stays;
+    # only jsonb no reader reads leaves: paper_activity's payload
+    # venue_metadata (the fill's venue record, the same as the order's), the
+    # gamma and clob of resolution proofs a settlement cites (the ones the
+    # `resolution` dataset never takes), and S10's day-before hourly and
+    # models. Each part is exported as Postgres's own text with its sha256 and
+    # the whole column's; archived_guarded_payload_parts keeps both, and each
+    # prune rolls back unless column || part hashes to the column as it was.
+    # The append-only guard lets these UPDATEs through only while the prune
+    # names the table in arbdesk.stripping and only when they remove jsonb
+    # content (sql/ad4_guarded_payload_strips.sql, where every reader is cited,
+    # and docs/PLAN_PROGRESS.md, 26 Dec). Nothing is deleted, so no reclaim
+    # request: the table rewrites return the space. A row can become offered
+    # later inside an archived range (a desk's newer rows, a settled band), so
+    # the file name carries its content.
+    "paper_activity_payloads": {
+        "table": "paper_activity",
+        "read_from": "v_prunable_paper_activity_payloads",
+        "pk": "event_id",
+        "cutoff_col": "occurred_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_paper_activity_payloads",
+        "tag": "paper-activity-payloads-archive",
+        "columns": ["event_id", "account_id", "order_id", "event_type", "occurred_at",
+                    "payload_sha256", "payload_moved", "payload_moved_sha256"],
+        # 30 wanted, 7 the floor: no reader reads venue_metadata at any age, and
+        # each desk's newest 100 (the desk page) are never offered;
+        # prune_paper_activity_payloads refuses under 7. The mirror snapshots
+        # the table whole every night (no `through`), so the prune refuses a
+        # row made since yesterday's UTC midnight instead of `mirror_first`.
+        "keep_days": 30,
+        "min_keep_days": 7,
+        "needs_feature_cache": False,
+        # NOT MEASURED in Postgres: 10.3 MiB on the 21 Dec storage receipt is
+        # the table with its indexes; guarded_payload_receipt() reads what the
+        # moved key takes.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the activity row stays in Postgres, and event_id is how the archived "
+                                  "part rejoins it (and archived_guarded_payload_parts' sha256 checks it)",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays: the payload key is stripped, nothing deleted; "
+                        "the space returns at the table rewrites",
+    },
+    "resolution_payloads": {
+        "table": "paper_resolution_evidence",
+        "read_from": "v_prunable_resolution_payloads",
+        "pk": "proof_id",
+        "cutoff_col": "captured_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_resolution_payloads",
+        "tag": "resolution-payloads-archive",
+        "columns": ["proof_id", "condition_id", "token_yes", "token_no", "winning_token", "captured_at",
+                    "gamma_sha256", "gamma_moved", "clob_sha256", "clob_moved"],
+        # 1, wanted and floor, as `resolution`: a cited proof's band is paid,
+        # and the view offers none whose band has shares or a live order;
+        # prune_resolution_payloads refuses under 1. The table is not mirrored,
+        # so this file is the only copy of what it strips.
+        "keep_days": 1,
+        "min_keep_days": 1,
+        "needs_feature_cache": False,
+        # NOT MEASURED in Postgres: 23.8 MiB on the 21 Dec storage receipt is
+        # the table with its indexes.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the proof row stays in Postgres and its settlements cite it by "
+                                  "proof_id; the archived payloads rejoin it by it (and "
+                                  "archived_guarded_payload_parts' sha256 checks them)",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays: gamma and clob are emptied, nothing deleted; "
+                        "the space returns at the table rewrites",
+    },
+    "s10_inputs_payloads": {
+        "table": "s10_day1_inputs",
+        "read_from": "v_prunable_s10_inputs_payloads",
+        # The key's two columns joined into one to page on; the columns are
+        # exported, the joined key is not.
+        "pk": "input_key",
+        "pk_joins": ["city_key", "local_date"],
+        "cutoff_col": "local_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_s10_inputs_payloads",
+        "tag": "s10-inputs-payloads-archive",
+        "columns": ["city_key", "local_date", "fetched_at",
+                    "hourly_sha256", "hourly_moved", "models_sha256", "models_moved"],
+        # 2, wanted and floor: the tick reads a city's local today, and just
+        # after local midnight its yesterday, which can be the UTC date two
+        # days ago; prune_s10_inputs_payloads refuses under 2 and the view
+        # never offers that date. The mirror appends the table by fetched_at.
+        "keep_days": 2,
+        "min_keep_days": 2,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED in Postgres: 5.5 MiB on the 21 Dec storage receipt is
+        # the table with its indexes.
+        "bytes_per_row": None,
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays: hourly and models are emptied, nothing deleted; "
+                        "the space returns at the table rewrites",
+    },
+    # TWO MORE APPEND-ONLY TABLES' BULKY JSON OF OLD ROWS (27 Dec; Hassan,
+    # 15 Dec: "Supabase keeps recent data only, full history in the private
+    # archive"; 18 Dec: all history out of Supabase before 28 Dec). Every row
+    # stays; only jsonb no database reader reads at that age leaves: the
+    # station's saved reply of a finalized city-day's weather evidence (no
+    # temperature call on it; temperature_export returns those whole), and
+    # predictive_context's early_forecast_audit, ensemble_early and
+    # forecast_input of calls decided before yesterday's UTC midnight (never an
+    # unregistered first call, which original_side_source rebuilds from the
+    # live row). Predictive validation reads 30 days of the three keys through
+    # scripts/checkpoint_history.py, which puts them back from the mirror on
+    # every row this strips. The strip exemption of the append-only guard lets
+    # these UPDATEs through (sql/ad4_more_payload_strips.sql, where every
+    # reader is cited, and docs/PLAN_PROGRESS.md, 27 Dec). Nothing is deleted,
+    # so no reclaim request. A row can become offered later inside an archived
+    # range (a city-day verified later, a call registered later), so the file
+    # name carries its content.
+    "evidence_raw_payloads": {
+        "table": "weather_resolution_evidence",
+        "read_from": "v_prunable_evidence_raw_payloads",
+        "pk": "evidence_id",
+        "cutoff_col": "for_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_evidence_raw_payloads",
+        "tag": "evidence-raw-payloads-archive",
+        "columns": ["evidence_id", "city_key", "for_date", "record_status", "parser_version", "captured_at",
+                    "payload_sha256", "raw_sha256", "raw_moved"],
+        # 16 wanted, 15 the floor: weather_outcomes revisits 14 days of evidence
+        # (and reads no raw_payload); the review and recovery modules that do
+        # are run by hand, on a city-day still being collected, which the view
+        # never offers. prune_evidence_raw_payloads refuses under 15. The mirror
+        # appends the table by captured_at.
+        "keep_days": 16,
+        "min_keep_days": 15,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: more_payload_receipt() reads what the column takes.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the evidence row stays in Postgres, and evidence_id is how the archived "
+                                  "reply rejoins it (and archived_more_payload_parts' sha256 checks it)",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays: raw_payload is emptied, nothing deleted; "
+                        "the space returns at the table rewrites",
+    },
+    "checkpoint_context_payloads": {
+        "table": "prediction_checkpoints",
+        "read_from": "v_prunable_checkpoint_contexts",
+        "pk": "checkpoint_id",
+        "cutoff_col": "decided_at",
+        "cutoff_is_date": False,
+        # the cutoff is yesterday's UTC midnight, the newest the mirror has
+        "whole_utc_days": True,
+        "prune_rpc": "prune_checkpoint_context_payloads",
+        "tag": "checkpoint-context-payloads-archive",
+        "columns": ["checkpoint_id", "city_key", "target_date", "checkpoint", "decided_at",
+                    "context_sha256", "context_moved", "context_moved_sha256"],
+        # 1, wanted and floor: the tick, the Day Max desk and the forward
+        # trials read the three keys of calls made in the last 90 minutes;
+        # predictive validation reads them back from the mirror
+        # (checkpoint_history). prune_checkpoint_context_payloads refuses under
+        # 1 and any call decided since yesterday's UTC midnight.
+        "keep_days": 1,
+        "min_keep_days": 1,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: more_payload_receipt() reads what the keys take.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the call row stays in Postgres until checkpoint_rows takes it whole, and "
+                                  "checkpoint_id is how the archived keys rejoin it (and "
+                                  "archived_more_payload_parts' sha256 checks them)",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays: three predictive_context keys are stripped, nothing deleted; "
+                        "the space returns at the table rewrites",
     },
     # OLD MARKETS' RULES TEXT (25 Dec; Hassan, 15 Dec: "Supabase keeps recent
     # data only, full history in the private archive"; 18 Dec: all history out
@@ -416,11 +769,12 @@ TABLES = {
         "tag": "market-rules-archive",
         "columns": ["market_id", "city_key", "resolution_date", "event_slug", "rules_text",
                     "rules_fetched_at", "rules_changed_at", "rules_sha256"],
-        # 30, wanted and floor: weather_outcomes revisits 14 days, the mirror
-        # copies a market 9 days after its date; prune_market_rules refuses
-        # under 30.
-        "keep_days": 30,
-        "min_keep_days": 30,
+        # 16, wanted and floor (27 Dec; 30 before): weather_outcomes revisits
+        # 14 days and skips a verified city-day before it reads the rules, the
+        # mirror copies a market 9 days after its date; prune_market_rules
+        # refuses under 16 (sql/ad4_more_payload_strips.sql).
+        "keep_days": 16,
+        "min_keep_days": 16,
         "mirror_first": True,
         "mirrored_by_date": True,
         "needs_feature_cache": False,
@@ -430,6 +784,51 @@ TABLES = {
         "pk_is_exported_because": "the market row stays in Postgres, and market_id is how the archived "
                                   "text rejoins it (and market_rules_archived's sha256 checks it)",
         "content_addressed": True,
+    },
+    # SUPERSEDED CAPACITY COMPUTATIONS (26 Dec; Hassan, 15 Dec: "Supabase
+    # keeps recent data only, full history in the private archive"; 18 Dec:
+    # the database under 425 MiB before 28 Dec). recompute_capacity_city
+    # inserts one row per city and UTC hour a day and nothing removed the old
+    # ones. Every reader takes the newest computation per city (v_city_stats,
+    # distinct on city_key by computed_at) or the 500 newest rows
+    # (signal_engine._context, scripts/signal_engine.py:388-390);
+    # v_prunable_capacity never offers a city's newest computation nor a row
+    # at or after the 500th-newest, and prune_capacity rolls back if either
+    # set moves (sql/ad4_short_windows.sql). The mirror copies the table by
+    # computed_at a whole UTC day a night, after the prune (mirror_to_repo,
+    # "append"); prune_capacity refuses a row computed since yesterday's UTC
+    # midnight. A later computation can make an older row prunable inside an
+    # archived range, so the file name carries its content.
+    "capacity": {
+        "table": "derived_capacity",
+        "read_from": "v_prunable_capacity",
+        "pk": "capacity_key",
+        # the table's composite primary key, which the view joins into `pk`
+        "pk_joins": ["city_key", "computed_at", "hour_utc"],
+        "cutoff_col": "computed_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_capacity",
+        "tag": "capacity-archive",
+        "columns": ["city_key", "computed_at", "hour_utc", "usd_at_2c", "usd_at_5c", "usd_at_10c",
+                    "usd_full", "live_bands"],
+        # TWO DAYS, WANTED AND FLOOR: no reader reads a superseded
+        # computation by age, and two days back is always before the midnight
+        # the mirror has reached; prune_capacity refuses under 2.
+        "keep_days": 2,
+        "min_keep_days": 2,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 5.8 MiB on the 21 Dec storage receipt is the table
+        # with its indexes; the row count and what this frees are not read here.
+        "bytes_per_row": None,
+        "content_addressed": True,
+        # No receipt: request_reclaim's live list is re-stated by other open
+        # changes, so this dataset does not ask it. Routine autovacuum is set
+        # by sql/ad4_short_windows.sql, and the files' space comes back with
+        # the table rewrites (20261219110000), not a receipt.
+        "reclaim": False,
+        "reclaim_note": "routine autovacuum (sql/ad4_short_windows.sql); the table rewrites return the "
+                        "files' space; request_reclaim is not asked",
     },
     # FOUR FORECAST-HISTORY TABLES (19 Dec; Hassan, 15 Dec: "Supabase keeps
     # recent data only, full history in the private archive"; 18 Dec: move
@@ -626,6 +1025,48 @@ TABLES = {
         "needs_feature_cache": False,
         # NOT MEASURED: neither the row count nor the size is read here.
         "bytes_per_row": None,
+        "content_addressed": True,
+    },
+    # FORECAST OUTCOMES (26 Dec; Hassan, 15 Dec: "Supabase keeps recent data
+    # only, full history in the private archive"; 18 Dec: all history out of
+    # Supabase before 28 Dec). The readers, read one by one, are in
+    # sql/ad4_forecast_outcome_totals.sql and docs/PLAN_PROGRESS.md (26 Dec).
+    #
+    # Every forecast against its outcome, by for_date. 46: the convergence
+    # views read the last 45 days; databank rewrites 7. The whole-history
+    # views read fact_forecast_outcome_compact beside the table (the columns
+    # they read of every removed row, written by the prune in the same
+    # transaction); forecast_postprocess reads its 365 days through
+    # scripts/forecast_outcome_history.py (the database's rows plus these
+    # files). The numbers are exported as Postgres's own text. The mirror
+    # copies the table by for_date once a day is 9 days old ("closed");
+    # prune_forecast_outcomes refuses a row captured since yesterday's UTC
+    # midnight. A databank run over a wider window can bank a key never banked
+    # before for a day already archived, and a later night exports it, so the
+    # file name carries its content.
+    "forecast_outcomes": {
+        "table": "fact_forecast_outcome",
+        "read_from": "v_prunable_forecast_outcomes",
+        "pk": "forecast_outcome_key",
+        "pk_joins": ["city_key", "for_date", "model", "lead_days"],
+        "cutoff_col": "for_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_forecast_outcomes",
+        "tag": "forecast-outcomes-archive",
+        "columns": ["city_key", "for_date", "model", "lead_days", "run_at", "forecast_max_c",
+                    "observed_max_c", "error_c", "abs_error_c", "obs_source", "n_obs", "captured_at"],
+        "keep_days": 46,
+        "min_keep_days": 46,
+        "mirror_first": True,
+        "mirrored_by_date": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 17.8 MiB on 21 Dec is the table with its indexes, and
+        # the row count is not read here.
+        "bytes_per_row": None,
+        # request_reclaim is not re-stated for this table
+        # (sql/ad4_forecast_outcome_totals.sql sets its routine autovacuum).
+        "reclaim": False,
+        "reclaim_note": "routine autovacuum (sql/ad4_forecast_outcome_totals.sql); no receipt asked for",
         "content_addressed": True,
     },
     "observations": {
@@ -1033,6 +1474,16 @@ TABLES = {
     # mirror_to_repo copies the table by computed_at after the prune;
     # prune_band_probabilities refuses a row computed since yesterday's
     # midnight.
+    # A BANKED BAND'S MARKS ARE FROZEN, THEN ITS ROWS GO (26 Dec,
+    # sql/ad4_band_price_marks.sql): once fact_band_outcome holds a band, its
+    # pre-day, eve and priced rows are copied into derived_band_price_marks,
+    # and a city-day's published ladder into derived_city_day_price, and the
+    # readers take them from there; the view then offers every row of such a
+    # band but its newest and one an edge cites. Which rows it offers does not
+    # depend on whether the marks are frozen yet, so the export and the prune
+    # count the same rows. prune_band_probabilities freezes them itself before
+    # it deletes; `freeze_rpc` does it once before the export too, so the
+    # prune's own transaction has little left to copy.
     "probabilities": {
         "table": "band_probabilities",
         "read_from": "v_prunable_band_probabilities",
@@ -1040,6 +1491,7 @@ TABLES = {
         "cutoff_col": "resolution_date",
         "cutoff_is_date": True,
         "prune_rpc": "prune_band_probabilities",
+        "freeze_rpc": "freeze_band_price_marks",
         "tag": "probabilities-archive",
         "columns": ["prob_id", "band_id", "computed_at", "forecast_version", "calibration_version",
                     "raw_prob", "calibrated_prob", "input_forecast_run", "input_book_snapshot",
@@ -1319,17 +1771,21 @@ TABLES = {
                     "band_volume", "band_volume_24hr", "raw_book",
                     "no_best_bid", "no_best_ask", "no_book"],
         "bytes_per_row": 400,
-        # THREE DAYS AT FULL RESOLUTION (P1.6 phase 3, step 3.2, 29 Sep; it
-        # was 7, and 4 while over the high-water mark). The intra-day readers
-        # in Postgres read 48 hours at most (v_band_price_history,
-        # v_opportunity_context; checked 29 Sep), and three days is the
-        # shortest prune_books accepts. The one reader further back
-        # is the backtest, at 12:00 UTC on the day before each date, and it
-        # reads the pruned rows back from data/archive/books
-        # (scripts/book_history.py). Edges and signals still pin the books
-        # they cite until their own prune.
-        "keep_days": 3,
-        "min_keep_days": 3,
+        # TWO DAYS AT FULL RESOLUTION (26 Dec; three from 29 Sep, P1.6 phase
+        # 3, step 3.2). The intra-day readers in Postgres read 48 hours at
+        # most (v_band_price_history, sql/ad4_26_temp_trend.sql:345;
+        # v_opportunity_context, sql/ad4_22_opportunity_context.sql:111-128;
+        # checked again 26 Dec), and the cutoff is an instant, now() minus the
+        # keep (cutoff_for), which prune_books clamps to its own now(): a book
+        # leaves only once it is older than 48 hours at the prune, whatever
+        # the hour, and every later 48-hour read starts after that. Two days
+        # is the shortest prune_books accepts (sql/ad4_short_windows.sql).
+        # The one reader further back is the backtest, at 12:00 UTC on the
+        # day before each date, and it reads the pruned rows back from
+        # data/archive/books (scripts/book_history.py). Edges and signals
+        # still pin the books they cite until their own prune.
+        "keep_days": 2,
+        "min_keep_days": 2,
         "needs_feature_cache": False,
     },
 }
@@ -1994,7 +2450,7 @@ def finish_stranded_export(spec, name, keep_days):
               f"prune; nothing new is exported for {name} until it has.")
         return 0
 
-    if ok and committed and spec.get("pk_is_exported_because"):
+    if ok and committed and (spec.get("pk_is_exported_because") or spec.get("pk_joins")):
         resumed = resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days)
         if resumed is not None:
             return resumed
@@ -2009,14 +2465,23 @@ def finish_stranded_export(spec, name, keep_days):
     return 1
 
 
-def _keys_in(blob, pk):
+def _keys_in(blob, pk, joins=None):
     """The primary keys a gzipped CSV export holds, as the strings it stores,
     or None for a file written before its dataset exported the key (books
-    before 21 Dec)."""
+    before 21 Dec).
+
+    A dataset whose key joins several columns (pk_joins) does not export the
+    joined key; its key is then the tuple of those columns as the file stores
+    them. The live side is read by the same exporter, so both sides spell each
+    value the same way (Codex on #618: a capacity export stranded by a later
+    recomputation could otherwise never settle)."""
     reader = csv.DictReader(io.StringIO(gzip.decompress(blob).decode()))
-    if pk not in (reader.fieldnames or []):
-        return None
-    return {row[pk] for row in reader}
+    fields = reader.fieldnames or []
+    if pk in fields:
+        return {row[pk] for row in reader}
+    if joins and all(c in fields for c in joins):
+        return {tuple(row[c] for c in joins) for row in reader}
+    return None
 
 
 def _parse_cutoff(spec, through):
@@ -2055,7 +2520,7 @@ def resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days)
         return None
     pk = spec["pk"]
     with open(os.path.join(_root(), rel), "rb") as fh:
-        file_keys = _keys_in(fh.read(), pk)
+        file_keys = _keys_in(fh.read(), pk, spec.get("pk_joins"))
     if file_keys is None:
         print(f"{name}: {rel} was written without {pk}; not resuming by key.", file=sys.stderr)
         return None
@@ -2065,7 +2530,7 @@ def resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days)
         print(f"{name}: the live set older than {through} moved while it was read "
               f"({left:,} then {n_rows:,}); not resuming by key.", file=sys.stderr)
         return None
-    live_keys = _keys_in(blob, pk)
+    live_keys = _keys_in(blob, pk, spec.get("pk_joins"))
     base = {"asset": last["asset"], "cutoff": through, "keep_days": keep_days,
             "resumed": True, "prune_rows": left,
             "exported_at": last.get("archived_at")}
@@ -2087,8 +2552,10 @@ def resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days)
         w.writeheader()
         n_rest, lo, hi = 0, None, None
         cut_col = spec["cutoff_col"]
+        joins = spec.get("pk_joins")
         for row in reader:
-            if row[pk] in file_keys:
+            key = row[pk] if pk in row else tuple(row[c] for c in joins)
+            if key in file_keys:
                 continue
             w.writerow(row)
             n_rest += 1
@@ -2199,12 +2666,27 @@ def export_one(spec, name, args):
                                           "keep_days": keep_days, "storage": pressure})
             return 1
 
+    # 1d - MARKS FROZEN BEFORE THE EXPORT (26 Dec). Idempotent, and the rows
+    # the view offers do not depend on it: it only leaves the prune less to
+    # copy inside its own transaction, which freezes whatever is still due
+    # before it deletes. A failure here is logged and the export goes on.
+    freeze = None
+    if spec.get("freeze_rpc"):
+        try:
+            freeze = _rpc(spec["freeze_rpc"])
+            print(f"{spec['freeze_rpc']}: {freeze}")
+        except Exception as e:
+            freeze = {"ok": False, "error": str(e)[:300]}
+            print(f"  ! {spec['freeze_rpc']} failed ({e}); the prune freezes before it deletes",
+                  file=sys.stderr)
+
     # 2 - export
     print(f"reading {read_source(spec)} older than {cutoff.isoformat()} ...")
     blob, n_rows, lo, hi = export_cold(spec, cutoff)
     if not n_rows:
         print(f"nothing older than {cutoff} - nothing to archive.")
-        log_run(job, "ok", 0, {"keep_days": keep_days, "storage": pressure})
+        log_run(job, "ok", 0, {"keep_days": keep_days, "storage": pressure,
+                               **({"freeze": freeze} if freeze is not None else {})})
         return 0
 
     asset_name = archive_asset_name(name, spec, lo, hi, blob)
@@ -2263,6 +2745,8 @@ def export_one(spec, name, args):
         "cutoff": prune_args["p_before"], "keep_days": keep_days, "storage": pressure,
         "exported_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
+    if freeze is not None:
+        pending[name]["freeze"] = freeze
     save_pending(pending)
     return 0
 

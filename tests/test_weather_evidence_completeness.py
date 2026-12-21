@@ -149,6 +149,10 @@ def test_a_clean_narrow_review_cannot_certify_completeness_or_append_a_dispute()
 def test_point_fitter_excludes_bucket_fallback_and_reports_counts(monkeypatch):
     import common
     def read(table, params, **kwargs):
+        # The archive's prune log (scripts/forecast_outcome_history.py, 26 Dec):
+        # nothing pruned, so the read is the database's alone.
+        if table == 'ingest_log':
+            return []
         if table == 'v_verified_fact_forecast_outcome':
             return [dict(city_key=c, for_date='2026-10-12', model='synthetic', lead_days=1,
                          run_at='2026-10-11T00:00:00Z', forecast_max_c=24, observed_max_c=23)

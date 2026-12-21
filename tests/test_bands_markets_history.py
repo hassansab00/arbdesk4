@@ -49,8 +49,12 @@ def test_the_dataset_exports_every_column_the_view_offers_and_clears_only_the_te
 
 
 def test_the_floor_is_the_spec_s_and_the_mirror_has_every_market_first():
-    assert SPEC["keep_days"] == SPEC["min_keep_days"] == 30
+    # 30 when this file installed it; sql/ad4_more_payload_strips.sql restates
+    # the function with the floor at 16 (27 Dec), and it installs after.
+    assert SPEC["keep_days"] == SPEC["min_keep_days"] == 16
     assert "p_keep_days<30 then" in SQL
+    more = (ROOT / "sql" / "ad4_more_payload_strips.sql").read_text(encoding="utf-8")
+    assert "p_keep_days<16 then" in more
     m = mirror.TABLES["markets"]
     # Copied whole (rules text included) by the cutoff's own column, well
     # inside the keep.
@@ -126,6 +130,8 @@ def test_every_sql_reader_of_the_column_is_named():
         "20261218120000_original_side_retire_sealed.sql",
         "ad4_temperature_forward.sql", "ad4_original_side_retire_sealed.sql",
         "ad4_bands_markets_history.sql", "20261226140000_bands_markets_history.sql",
+        # the same prune, restated with the floor at 16 (27 Dec)
+        "ad4_more_payload_strips.sql", "20261227180000_more_payload_strips.sql",
     }
     pattern = re.compile(r"\b(?:m|mk|mm)\.rules_text\b|select rules_text,rules_fetched_at from public\.markets")
     found = set()

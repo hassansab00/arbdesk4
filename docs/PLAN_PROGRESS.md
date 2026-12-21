@@ -2992,6 +2992,308 @@ Left out, and why:
   `ledger`**: no wide column (under 0.7 MB of text each in the same
   snapshots).
 
+### Five tables' bulky columns to the archive (26 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
+Like the paper ledger part above, every row stays and only a column no
+reader reads at that age leaves. `sql/ad4_payload_strips.sql` (migration
+`20261227120000`).
+
+**Sizes.** On the 21 Dec storage receipt (whole tables with their indexes):
+`ingest_log` 16.7 MiB, `signals` 7.4, `model_versions` 13.0,
+`derived_mos_forecast` 6.5, `derived_day_review` 5.4. What the stripped
+columns take is not measured here; `payload_strips_receipt()` reads it and
+the migration logs it once (`ingest_log`, job `payload_strips_receipt`).
+Space freed: not measured. Nothing is deleted, so `request_reclaim` is not
+asked; the files shrink only when a table is rewritten (`20261219110000`).
+
+**What moves**, each part as Postgres's own text with its sha256 and the
+whole column's sha256; `archived_payload_parts` (append-only, service role
+only) keeps per row and column the keys (signals only), both sha256s and the
+length. A stripped column is left as the empty value of its JSON type, so it
+comes back exactly as `column || part::jsonb`; every prune checks that by
+sha256 for every row it changed and rolls back otherwise.
+
+| dataset | column | when | floor |
+|---|---|---|---|
+| `job_log_details` | `ingest_log.detail` (to `{}`) | 7 days after `logged_at` | 7 |
+| `signal_payloads` | `signals.payload`, every key but `band_ids`, `basket_group`, `decision_inputs_in_repo` | 7 days after `fired_at` | 7 |
+| `model_configs` | `model_versions.config` (to `{}`) | 2 days after `created_at` | 2 |
+| `mos_payloads` | `derived_mos_forecast.calibration`, `inputs` (to `{}`) | 2 days after `computed_at`, date before yesterday | 2 |
+| `day_review_payloads` | `derived_day_review.calls`, `afternoon`, `models`; `surprises` | 10 days after `target_date`; 31 | 10 |
+
+**Who reads these columns**, one by one (file and line in the SQL file's
+header), and what keeps each answer unchanged:
+
+* Job log. Readers read the newest row of a job and status (the workflow
+  page, calibration status, page cache receipts, the trade ingest's previous
+  run, the Day Max panel, the paper pipeline panel's newest tick), a row with
+  `since`, `archived_through` or `asset` (the trade prune, the archive
+  boundary readers, `prune_was_recorded`), or a recent window (the clock: 30
+  and 15 minutes; `v_run_arrivals`: 7 days; the paper pipeline panel: 3 days;
+  the engine replay: yesterday). A row is offered only when
+  `v_prunable_ingest_log` offers it with every superseding row logged before
+  tonight, its detail holds none of those three keys, and, for the pipeline
+  panel's jobs, 400 or more of those jobs' rows came after it (the panel reads
+  the newest 400). The detail becomes `{}`, not null, which leaves
+  `v_prunable_ingest_log`'s set and cutoffs unchanged. Rows the `job_log`
+  dataset deletes whole (prunable 15 or more days before tonight; its cutoff
+  is 16 days at least) are never offered, so neither prune moves the other's
+  set.
+* Signals. The strategy board (`v_signal_mark`) reads `band_ids` and
+  `basket_group`: kept. The databank reads `decision_snapshot` once, when it
+  banks a signal, never again: a signal is offered only once banked (or when
+  it names no band, which the databank never banks). `paper_plans` reads 15
+  minutes; `decision_snapshot()` on a fill, minutes after the signal. A signal
+  still holding `decision_inputs` is not offered: `signal_inputs` takes it
+  first, and `private_retirement.PRUNE_BEFORE` runs this prune before that one
+  so its count does not move between export and prune. Research capture is
+  off for the strip, as for `signal_inputs`.
+* Model versions. Nothing reads `config`; the lookup reads `version_id` by
+  `kind` and `label`, and the views read `label`: kept. Research capture is
+  off for the strip.
+* Station MOS. The engine reads rows computed within
+  `settings.station_mos_pricing.max_age_hours` (36); the prune refuses while
+  that is above 48. It reads `calibration` as `or {}`, so `{}` and null read
+  alike.
+* Day reviews. The city popup reads each city's newest 7 (calls among them):
+  a review is offered only when 7 or more later reviews of its city were
+  computed before tonight. The predictive validation reads 30 days of
+  `surprises` (kept 31) and only non-jsonb columns otherwise.
+
+Every prune has the 2-, 7- or 10-day floor, an explicit dry run, the
+archive's exact count for a commit, a refusal of a signed dataset of its
+table, a refusal of a row the mirror may not have (`ingest_log`, `signals`,
+`model_versions` copied by time the night after; `derived_day_review` by
+date at 9 days; `derived_mos_forecast` snapshotted nightly), a two-second
+lock limit and a lock (`share update exclusive` on `ingest_log`, which every
+job writes to; its new rows cannot enter the set), and the restore check.
+`job_sla` knows the five jobs. A rewritten row can leave again later, so
+`archived_payload_parts` is keyed with its time.
+
+Not verified here: the sizes above are the receipt's, not measured by this
+change; how many rows each dataset offers on the live database is not
+measured (the receipt and the nightly dry runs will say). The legacy
+in-repo archive job (`archive_observations.py` run whole, disabled) prunes in
+name order, which would put `signal_inputs` before `signal_payloads`; the
+live path is `private_retirement.py`, which orders them.
+
+### Three append-only tables' bulky jsonb to the archive (26 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
+Hassan, 21 Dec, about the paper desk activity rows' bulky detail: "Yes, move
+it too", knowing it means those rows are no longer locked against every
+change. `sql/ad4_guarded_payload_strips.sql` (migration `20261227130000`).
+Every row stays; only jsonb no reader reads leaves through the archive.
+
+**Sizes.** On the 21 Dec storage receipt `paper_activity` took 10.3 MiB,
+`paper_resolution_evidence` 23.8 MiB and `s10_day1_inputs` 5.5 MiB (each
+table with its indexes). What the moved parts take, and so what this frees,
+is not measured; `guarded_payload_receipt()` reads it and the migration logs
+it once (`ingest_log`, job `guarded_payload_receipt`).
+
+**The guard.** All three tables carry `arbdesk_private.immutable_record()`,
+which refused every UPDATE; its one exemption was a DELETE under
+`arbdesk.archiving`. It gets a second exemption, restated byte for byte in
+`sql/ad4_70_archive_exemption.sql` and the new file: an UPDATE passes only
+while the transaction-local `arbdesk.stripping` names that exact table, and
+only when it removes jsonb content: every non-jsonb column exactly as it was
+(compared as text, so even a numeric's scale), every jsonb column of the same
+type, contained in the old value, and, as an object, only top-level keys gone
+with every kept key holding exactly its old text. Containment alone was not
+enough: Postgres says `'[1]' @> '[1,1]'` and `'{"a":[1,2]}' @> '{"a":[2,1]}'`
+(checked in PGlite), so it would let an update duplicate or reorder array
+elements. Only the three prunes set the setting, around their own update and
+after every refusal (`tests/test_archive_exemption.py` checks every
+`set_config` of it in `sql/` and the migrations). DELETE stays the only thing
+`arbdesk.archiving` allows; TRUNCATE stays forbidden. The function is shared
+by every append-only table, so the exemption reaches any table only when a
+transaction names it; the service role holds SELECT and INSERT only on these
+three, and the prunes are SECURITY DEFINER for the service role alone.
+
+**What moves** (each part as Postgres's own text, with its sha256 and the
+whole column's sha256; `archived_guarded_payload_parts`, append-only and
+service role only, keeps per row and column the keys or none for a whole
+column, both sha256s and the length; the column comes back exactly as
+`column || part::jsonb`, which each prune checks by sha256 before it commits):
+
+| dataset | table and columns | offered | floor |
+|---|---|---|---|
+| `paper_activity_payloads` | `paper_activity.payload` minus `venue_metadata` | made before today's UTC midnight with 100 or more of its desk's rows made after it (by `event_id`) | 7 days (30 asked for) |
+| `resolution_payloads` | `paper_resolution_evidence.gamma`, `clob` to `'{}'` | a proof a settlement cites, with no position holding shares and no queued or working order on its band | 1 day |
+| `s10_inputs_payloads` | `s10_day1_inputs.hourly`, `models` to `'{}'` | a local date before the UTC date two days ago | 2 days |
+
+**Who reads these columns**, one by one (file and line in the SQL header):
+
+* `paper_activity.payload`: the integrity view sums every row's `cash_delta`
+  and reads `realized_pnl`, `basis_written_off` and `positions_cleared` of
+  `trades_archived` and `account_reset` rows; the control and board views read
+  `by_strategy`, `trades` and `realized_pnl` of `trades_archived` rows; the
+  portfolio activation counts rows; the desk page and the edge function read a
+  desk's newest 100 by `event_id`, never offered. `venue_metadata` is written
+  by `complete_paper_order` from the worker's fill result and read nowhere.
+  The mirror snapshots the table whole nightly and has no `through`, so the
+  prune refuses a row made since yesterday's UTC midnight instead of
+  `mirror_first`.
+* `paper_resolution_evidence.gamma` and `clob`: `settle_paper_inventory`
+  reads the proof it is given, and the settlement sweep gives it the newest
+  stored proof of a band it holds (shares above 0) or a fresh one; a proof is
+  offered only while nothing on its band is open (no shares, no live order).
+  `v_venue_band_resolution` reads identity and winner only. The `resolution`
+  dataset already deletes uncited proofs whole, so the two never overlap. The
+  table is not mirrored: the archive's file is the only copy of a stripped
+  payload.
+* `s10_day1_inputs.hourly` and `models`: the tick reads each city's local
+  today and the dates of checkpoints due within 75 minutes, all on the
+  target day; the oldest is a city's local yesterday, which can be the UTC
+  date two days ago and is never offered. The mirror appends the table by
+  `fetched_at`; the dataset is `mirror_first` and the prune refuses a row
+  fetched since yesterday's UTC midnight.
+
+The prunes have the 7-, 1- and 2-day floors, an explicit dry run, the
+archive's exact count for a commit, no signed dataset (by dataset or table
+name), a two-second lock limit and a lock, and a count and sha256 check that
+rolls back. They delete no row. `request_reclaim` is not restated: nothing is
+deleted, so the three datasets declare `reclaim: False` with a note, and
+`tests/test_every_pruned_table_is_reclaimed.py` now asks the receipt list
+only of datasets that request one. Autovacuum is tuned on the three tables
+and `job_sla` has a row per dataset.
+
+Space freed: not measured. The emptied jsonb frees TOAST space for reuse;
+the files shrink when the tables are rewritten.
+
+Not verified:
+
+* A position opened on a band after its proof was stripped (a new order on a
+  market resolved a day before) would make the settlement sweep raise on the
+  stripped proof (`scripts/paper_settlement.py:297-298`) instead of capturing
+  a new one. Nothing in the code opens one; the failure would show as
+  `attention` in its job log.
+* Another BEFORE UPDATE trigger on these tables that ran after the guard and
+  changed NEW would not be seen by it; none exists in `sql/` or
+  `supabase/migrations` today.
+* Live sizes, row counts and how many rows each dataset offers: not measured
+  (no live database was touched).
+### Forecast outcomes to the archive, whole-history readers on a compact copy (26 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 15 Dec:
+"Supabase keeps recent data only, full history in the private archive, the
+platform reads history from the archive"; 18 Dec). `sql/ad4_forecast_outcome_totals.sql`
+(migration `20261227160000`).
+
+**Part 1: `fact_forecast_outcome`** (17.8 MiB with its indexes on the 21 Dec
+receipt; row count not read here) keeps 46 days by `for_date`. Older rows
+leave through the verified archive (dataset `forecast_outcomes`, every column,
+the numbers as Postgres's own text). In the same transaction the prune copies
+what the whole-history readers read of each removed row (city, date, model,
+lead, forecast, observed, `captured_at`) into the append-only
+`fact_forecast_outcome_compact`. A key the copy holds is never written again:
+an insert of it is skipped, as databank's ignore-duplicates upsert skipped a
+key the table held.
+
+A per-row copy, not monthly or daily totals: `v_prediction_scorecard_all` and
+`v_prediction_scorecard` cut at `current_date - 365` and `v_synthesis_findings`
+at 180, so the grain must be the day; at the day the table's key is
+(city, date, model, lead), one row each. The verification (`verified`,
+`n_verified`, `fully_verified`, `v_verified_fact_forecast_outcome`) is the
+live join to `v_verified_weather_outcomes` on each row's own observed maximum,
+which a later weather record can change; a frozen count would not follow it.
+So the copy keeps `observed_max_c` per row and the readers join it as before.
+
+**Every reader**, read one by one (grep of `sql/`, `supabase/migrations/`,
+`scripts/`, `tools/`, `web/`, `n8n/`), and how each stays the same:
+
+| reader | reads | after |
+|---|---|---|
+| `v_prediction_scorecard_all` (ad4_62) -> /predictive | 365 days, per city/model/lead | rebuilt over `v_fact_forecast_outcome_whole` |
+| `v_prediction_scorecard` (20260913100000; ad4_31 body over the table) | 365 days of the verified view | rebuilt over `v_verified_fact_forecast_outcome_whole` (or the whole view) |
+| `v_synthesis_findings` (ad4_40) -> /synthesis | 180 days, lead <= 1 | rebuilt over the whole view |
+| `v_learning_state` (ad4_40) | count, newest `captured_at`, first and last date | rebuilt over the whole view |
+| `v_databank_coverage` (ad4_18) -> Data Bank | count, dates, cities | rebuilt over the whole view |
+| `v_outcome_evidence_health` (20261113103335) -> Data Bank and its page sample | every row and every verified row counted | rebuilt over both whole views |
+| `v_market_settlement_gaps` (ad4_87) | each city's first observed day, any ended market's banked maximum | rebuilt over the whole view |
+| `v_synthesis_inventory` (ad4_35) -> Data Bank | count and newest `captured_at` | rebuilt over the whole view |
+| `v_verified_fact_forecast_outcome` -> `scripts/forecast_postprocess.py` | 365 days, row by row, with `run_at` and `obs_source` | the view holds the kept days; the script reads the older ones through `scripts/forecast_outcome_history.py` (the database's rows plus the archive's files, kept on the view's own join, compared as exact decimals); `pipeline_daily` mounts the dataset |
+| `v_forecast_convergence`, `v_forecast_convergence_all(_live)` | 45 days | inside the keep, unchanged |
+| `scripts/databank.py` `_already_banked` | 7 days | inside the keep, unchanged |
+| `v_data_freshness` | the table's own row count and newest `captured_at` | the table's own rows, as for every table the archive prunes |
+| `web/lib/proprietaryExport.ts` | a manual export of the table by `captured_at` range | exports the rows the table holds; older rows are in the archive's files |
+
+Each rebuilt reader is its own live definition (`pg_get_viewdef`) with the
+table read as `v_fact_forecast_outcome_whole` and the verified view as
+`v_verified_fact_forecast_outcome_whole`. `run_at`, `obs_source` and `n_obs`
+are not in the whole views; where a stored `f.*` names them as a select-list
+item they are dropped, anywhere else the install fails on the missing column.
+The install refuses unless each view returns exactly what its old body
+returns over the whole history (the table plus the compact rows in the
+table's twelve columns: `run_at`, `obs_source` and `n_obs` null, `error_c`
+and `abs_error_c` by the table's own generated-column expressions; the
+verified view's own body over that), EXCEPT ALL both ways, with the same
+options. So the file can be re-run after a prune: a reader re-created from
+its `sql/` body (re-running `INSTALL_ORDER.txt`, or a later migration) reads
+the 46-day table again, and the re-run rebuilds it over the whole views
+(the earlier check compared with the old body over the pruned table, and
+refused).
+`tests/database/forecast-outcome-totals.cjs` builds all eight from their
+bodies in the repository and checks them against those bodies over a copy of
+every row ever banked that nothing prunes, EXCEPT ALL both ways: before and
+after the install, after the prune, after an archived day's verified weather
+outcome appears or is superseded, after a removed key is written again
+(skipped), after a never-banked key is banked for an old day and pruned, and
+as anon. Removing the compact rows from the whole view, or tightening the
+verified join to `< 0.01`, fails it.
+It also re-creates `v_prediction_scorecard_all` and `v_databank_coverage`
+from their `sql/` bodies after a prune: the prune refuses (dry run and
+commit), names both and changes nothing; re-running the file makes both whole
+again and the prune runs. With the earlier step 1d the re-run raised
+"differs from its old body: 36 rows" there. A fresh install of `sql/` in
+`INSTALL_ORDER.txt` in PGlite (the files PGlite cannot run stop, as in
+`sql-parses.cjs`) leaves `v_data_freshness` and `v_forecast_convergence`
+reading the table, both on the list, and the prune's dry run passes. Views
+the live database may hold outside the repository were not read (no live
+query in this change): the first dry run names any.
+
+`prune_forecast_outcomes`: the 46-day floor (the convergence views read 45),
+an explicit dry run, the archive's exact count for a commit, no signed
+dataset, no view reading the table or the verified view but the listed
+46-day and whole-history readers (`v_fact_forecast_outcome_whole`,
+`v_verified_fact_forecast_outcome_whole`, `v_prunable_forecast_outcomes`,
+`v_verified_fact_forecast_outcome`, the three convergence views at 45 days,
+and `v_data_freshness`, the table's own size; the refusal names the readers),
+no row captured since yesterday's UTC midnight (the mirror closes a
+day by `for_date` and would not have it), no removed key back in the table, a
+two-second lock limit and locks on both tables, the DELETE-only archive
+exemption, and count checks that roll back. `request_reclaim` is not
+re-stated (`"reclaim": False`); the file sets the table's routine autovacuum
+and seeds `job_sla` (`archive_forecast_outcomes`).
+
+**Part 2: `mv_venue_band_resolution`** (9.3 MiB on the 21 Dec receipt).
+Its one reader is `v_prediction_ladder_bands` (45 days, anon-readable), whose
+one reader is `v_prediction_ladder_live` (service role), whose one reader is
+`mv_prediction_ladder`, which stores `for_date >= current_date - 1`
+(20261007150000); the pages read `v_prediction_ladder` over that.
+`mv_city_ladder_edges` reads the canonical markets and bands, not these. No
+script, tool, web page or n8n workflow reads any of the three views. So the
+copy is rebuilt to hold bands whose market resolves from `current_date - 3`
+(two days of margin for the hourly refresh and a session time zone), only when
+the live dependents are exactly that chain and the stored ladder's bound is
+`current_date - 1`; the install refuses (and leaves the copy as it is, with a
+warning) unless every band the stored ladder can show has the same verdict row
+in the new copy as in `v_venue_band_resolution`. The harness proves the stored
+ladder unchanged row for row, and that another reader of the copy or of the
+bands view leaves it whole. A direct read of `v_prediction_ladder_bands` for a
+market older than three days no longer carries the venue's verdict from the
+copy (it falls back to `fact_band_outcome`, as for an unresolved band); nothing
+in the repository reads it so. Whether the live copy was already bounded at 50
+days cannot be read from the repository.
+
+Space freed: not measured. The 27 Dec rewrite round of `20261219110000`
+rewrites every table of 1 MiB or more.
+
+Not verified: whether any signed manifest names `fact_forecast_outcome` live
+(the prune refuses every night if one does); the live bodies of the eight
+readers (the install checks whichever body is live).
+
 ### PolyTherm fitted weather inside ArbDesk4, part 1 of the FreezeLedger work (19 Dec 2026)
 
 Outside the plan, at Hassan's request (19 Dec): PolyTherm's fitted weather
@@ -3494,6 +3796,165 @@ Left out, and why:
   paper settlement, and by whole-history browser pages (the reliability view
   on the opportunities page, the city hit history on the predictive page).
 
+### Shorter windows where no reader needs more (26 Dec 2026)
+
+Hassan, 15 Dec: "Supabase keeps recent data only, full history in the private
+archive"; 18 Dec: the database under 425 MiB before 28 Dec. Four windows were
+examined (`sql/ad4_short_windows.sql`, migration `20261227140000`). Rows still
+leave only through the verified archive. Two change; two are left as they are.
+
+**Order books keep two days, not three.** `prune_books` now refuses under 2
+(was 3) and the archive's `books` dataset keeps 2 days (wanted and floor). The
+cut is an instant, now() minus the keep (`cutoff_for` in
+`scripts/archive_observations.py`; `prune_books` clamps it to its own now()),
+not a date, so a book leaves only once it is more than 48 hours old at the
+prune, whatever hour the run starts. The two readers older than a day read
+`observed_at > now() - 48 hours` and nothing older: `v_band_price_history`
+(`sql/ad4_26_temp_trend.sql:345`) and the four probes of
+`v_opportunity_context` (`sql/ad4_22_opportunity_context.sql:108-130`). Every
+other book a reader needs is held by `v_prunable_books`, which is unchanged
+(a cited book, each market's first, a live band's newest, an unarchived
+ladder). Two outputs follow what the table holds rather than a window, and move
+one night earlier, as they did when the keep became 3 on 21 Dec:
+`recompute_capacity_city` sums every band's newest remaining book, and
+`book_ladder_cache`'s install-time backfill reads three days of books.
+Proven in PGlite (`tests/database/short-windows.cjs`): the floor, every guard,
+a book five minutes past 48 hours offered and one five minutes inside kept, and
+both readers' rows identical before and after the prune (EXCEPT ALL both ways).
+
+**Superseded capacity computations leave through the archive (new dataset
+`capacity`).** `recompute_capacity_city` appends one row per city and UTC hour
+a day; nothing removed the old ones. Every reader takes a city's newest
+computation (`v_city_stats`, distinct on city by computed_at), the 500 newest
+rows (`signal_engine._context`) or max(computed_at) (`v_data_freshness`); the
+Analytics page reads `v_city_stats`. `v_prunable_capacity` offers a row only
+when its city has a newer computation and it is older than the table's
+500th-newest row, so neither set can change; `prune_capacity` has the standard
+guards (floor 2, explicit dry run, the archive's exact count, signed manifest,
+nothing computed since yesterday's UTC midnight, a two-second lock wait) and
+rolls back unless every city's newest computation and every row at or after the
+500th-newest are exactly as before. Keep 2 days. It asks for no reclaim receipt
+(`"reclaim": False`): other open changes re-state `request_reclaim`'s live
+list; autovacuum is set by the migration, and the table is on `ad4_66`'s lists
+for a fresh install. `archive_capacity` is on the watchdog (job_sla, daily).
+
+**Left as they are:**
+
+* **`live_capture`**: no database code reads the `books` or `focus_book` kinds
+  (`live_capture_asof` reads report, hourly, hourly2, models1, models2,
+  hourly0, models0 and awc_metar; the other readers read awc_metar, wx_features,
+  models0, hourly0 or rows by capture_id; the tools that read books read the
+  mirror's CSVs). But `prune_live_capture` already cuts every kind at yesterday's
+  UTC midnight, and that midnight is also the mirror guard: the mirror copies a
+  day only after the prune. No kind can leave sooner without changing when the
+  mirror copies, which writers and the workflow order decide; not changed here.
+* **`mv_forecast_convergence_all`, 45 -> 30 days**: the Predictive page's
+  "Actual against predicted" panel reads every settled lead-1 row of the
+  selected cities up to 1,000 and computes its error, bias and within-a-bucket
+  figures over all of them; the funnel reads one city's newest 1,000. For a
+  selection with fewer than 1,000 rows in the window, days 31-45 are on the page
+  now and a 30-day view would drop them. How many rows each selection has is
+  not measured, so 30 is not shown to serve every reader. `derived_forecast_latest`
+  keeps its 46 days.
+
+Sizes (21 Dec storage receipt, whole tables with indexes): `book_snapshots`
+51.2 MiB before that night's prune, `derived_capacity` 5.8 MiB. What this frees
+is not measured; it will be read from the storage receipts after the first
+nights it runs.
+### Daily rewrite rounds, 22 to 26 Dec (21 Dec 2026)
+Hassan, 21 Dec: "we only ve 7 days left". Round A of `20261219110000` took the database from 1,360.8 MiB (20 Dec 02:36 UTC) to 994.7 MiB (21 Dec 02:36 UTC), both storage receipts; its rounds B and C run only on 24 and 27 Dec, over the tables listed when it applied. `20261227115000_daily_rewrite_rounds.sql` adds rounds on 22, 23, 25 and 26 Dec. At 04:40 UTC a one-off job calls `arbdesk_private.schedule_rewrite_round`, which reads the tables of 1 MiB or more in `public` and `arbdesk_private` then (and `cron.job_run_details`, 22.8 MiB on 21 Dec and never rewritten, only when the job's role owns it) and schedules one `VACUUM (FULL, ANALYZE)` per table from 04:50, three minutes apart and never in minutes 30-49, then a `storage_pressure()` receipt in `ingest_log` (`rewrite_rounds`). Every job is named `ad4_rewrite_dec_...`, so the 27 Dec 23:50 UTC cleanup removes them. A day already past or within the hour is skipped. It deletes no row and changes no value. Space freed: not measured until each round's receipt and the next nightly receipt.
+
+### Two more append-only tables' bulky jsonb to the archive; market rules keep 16 days (27 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 15 Dec:
+"Supabase keeps recent data only, full history in the private archive, the
+platform reads history from the archive"; 18 Dec: all history out of Supabase
+before 28 Dec). `sql/ad4_more_payload_strips.sql` (migration
+`20261227180000`), stacked on the payload strips of 26 Dec. Every row stays.
+
+**Sizes.** Not measured: no live database was read for this change.
+`more_payload_receipt()` reads what `weather_resolution_evidence` and
+`prediction_checkpoints` hold and what each dataset may take, and the
+migration logs it once (`ingest_log`, job `more_payload_receipt`).
+
+**The guard.** Both tables carry `arbdesk_private.immutable_record()`. The
+strip exemption added on 26 Dec is used unchanged: each prune names its table
+in the transaction-local `arbdesk.stripping` around its own update, after
+every refusal, and gives it back (`tests/test_archive_exemption.py` now lists
+the two new claims). Neither table has another trigger on UPDATE.
+
+**What moves** (each part as Postgres's own text with its sha256 and the
+whole column's; `archived_more_payload_parts`, append-only and service role
+only, keeps per row the keys or none for a whole column, the row's date, both
+sha256s and the length; `column || part::jsonb` is the column as it was, which
+each prune checks by sha256 before it commits):
+
+| dataset | table and column | offered | keep / floor |
+|---|---|---|---|
+| `evidence_raw_payloads` | `weather_resolution_evidence.raw_payload` to `'{}'` | dated before the UTC date 15 days ago, the city-day's newest evidence verified and captured before today's UTC midnight, no temperature call on the city-day | 16 / 15 days |
+| `checkpoint_context_payloads` | `prediction_checkpoints.predictive_context` minus `early_forecast_audit`, `ensemble_early`, `forecast_input` | decided before yesterday's UTC midnight, never the first call of its slot without an `original_side_calls` row | 1 / 1 day (whole UTC days) |
+
+Both are `mirror_first` (the mirror appends the tables by `captured_at` and
+`decided_at`) and each prune refuses a row the mirror may not have. The
+contexts prune runs before `checkpoint_rows` (`PRUNE_BEFORE`), whose prune
+of a week-old call would otherwise move its count; `checkpoint_rows` itself is
+unchanged, and its file of a stripped call holds the row without the three
+keys (they are in this dataset's file and the mirror).
+
+**Who reads `raw_payload`**, one by one (file and line in the SQL header):
+`weather_evidence_review` (review, dispute) and `weather_evidence_recovery`
+read a stored reply, and no script, tool or workflow calls them (a test pins
+that); `weather_outcomes` reads 14 days of evidence without the column and
+skips a verified city-day; `temperature_export` returns whole evidence rows of
+every city-day a temperature call is on, which `temperature_points` reads, so
+the view never offers such a city-day and those rows keep the column;
+`v_verified_weather_outcomes` returns twelve columns without it. A manual
+dispute of a reply older than 15 days would read it from the archive or the
+mirror, not the database.
+
+**Who reads the three context keys:** the tick writes them on the call it
+freezes; `ensemble_early.capture`, the Day Max desk (calls frozen within 90
+minutes), the forward trials (5 minutes) and `publish_day_max_prediction` read
+fresh calls; `original_side_source` reads `forecast_input` of a first call it
+rebuilds from the live row, so an unregistered first call is never offered (a
+registered call is read from its stored row, a later one raises first);
+predictive validation reads 30 days of them through
+`scripts/checkpoint_history.py`. That read now asks `archived_more_payload_parts`
+which of the database's rows were stripped and puts exactly those keys back
+from the mirror's copy of the same call, in jsonb's key order; the rest of the
+context must equal the mirror's or the read refuses, as it does when the
+mirror is not mounted or lacks the call. `tests/test_more_payload_strips.py`
+proves the read after the strip equals the read before it, as values and as
+JSON text with its key order, with and without the week's prune, and when the
+strip commits between the rows and the record.
+
+**Market rules keep 16 days.** `prune_market_rules` is restated with its floor
+16 (was 30) and nothing else changed (a test compares the bodies); the
+dataset keeps 16 (wanted and floor). Its one reader with a window is
+`weather_outcomes` (14 days daily, and it skips a verified city-day before it
+reads the rules; the view offers only those); the mirror copies a market 9
+days after its date and the prune still refuses a younger one.
+
+**Paper ledger payloads keep 7 days**, their floor (30 asked for before): no
+reader reads the moved keys at any age, each desk's newest 100 are never
+offered, and a plan's evidence is read only while it waits for approval,
+which the view never offers. `paper_ledger_receipt()` still reports what is
+archivable at 30 days; it was not restated.
+
+Space freed: not measured. Nothing is deleted, so no reclaim is requested;
+the files shrink when the tables are rewritten.
+
+Not verified:
+
+* How many rows each dataset offers, and how many first calls are
+  unregistered (those keep their context): not measured.
+* A manual `weather_evidence_review` or recovery of a city-day older than 15
+  days, finalized, would find `raw_payload` empty and refuse; it would need
+  the archive's or the mirror's copy.
+* `checkpoint_history` asks the record for every stripped call from the
+  read's first date; how long that read takes on the live record is not
+  measured.
+
 ### The calibration refresh no longer runs past 120 s (21 Dec 2026)
 
 `pipeline_daily` failed on 20 and 21 Dec (it passed 15-19 Dec): the capacity
@@ -3509,3 +3970,91 @@ one function (and `sql/ad4_45` carries the same setting): it changes the plan,
 not the answer, and no view or other reader. Checked in PGlite: the setting is
 off inside the function, on outside, and the migration re-runs. Not measured
 live yet: the run time with the setting, and the next `pipeline_daily` run.
+
+### Band prices: a banked band's marks frozen, its other rows to the archive (26 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
+`band_probabilities` was 46.7 MiB on the 21 Dec storage receipt.
+`v_prunable_band_probabilities` never offered, for any band, its newest row,
+its newest before the local day, its newest by 18:00 local on the eve, the
+row `fact_band_outcome.priced_at` names, the rows at its city-day's newest
+published instant, or a row an edge cites; those stayed for ever (the 21 Dec
+books/edges migration left the table alone for this reason).
+`sql/ad4_band_price_marks.sql` (migration `20261227150000`).
+
+**The readers, one by one** (file and line in the SQL file's header):
+
+| row | reader | what it takes |
+|---|---|---|
+| newest | `v_latest_prob` (every column), `v_prediction_ladder_bands`, the readiness views, `databank.py` (unbanked bands), `calc_recommendation`, `build_morning_brief` | **stays in the table**: a mark of every column is the row itself |
+| newest before the local day | `v_calibration_evidence` -> `calibration.py`; `v_city_hit_history_live` -> `mv_city_hit_history` -> `v_city_hit_history`, `v_prediction_hindsight` | raw and calibrated prob, forecast_max_c, sigma_c, confidence, regime_label, centre_c, computed_at |
+| newest by 18:00 local on the eve | `v_hit_ladders` -> `hit_tournament.py` | coalesce(calibrated, raw) |
+| every row at `priced_at` | `v_probability_reliability` -> the opportunities page (anon) | raw_prob of each row (a join: two rows at one instant count twice) |
+| the city-day's newest published instant | `v_trajectory_evidence` -> `trajectory.py` | forecast_max_c - coalesce(bias_applied_c, 0) and forecast_sigma_c of any row there |
+
+Every other reader takes the pricing being made now, the last 36 hours, or
+reads the archive below the prune's cut (`station_width_score.py`).
+
+**What changes.** `derived_band_price_marks` (one row per banked band, frozen
+once its local day began more than six hours ago) and `derived_city_day_price`
+(one row per city and market date two days past whose rows at the newest
+published instant all agree on centre and width) are append-only, never
+pruned, mirrored the night after they are frozen. `freeze_band_price_marks()`
+writes them; `prune_band_probabilities` calls it inside its own transaction
+after the lock and the count and before the delete, and rolls everything back
+if a due band or city-day is left without its mark. The archive also calls it
+once before the export (`freeze_rpc`, `scripts/archive_observations.py`), so
+the prune has little left to copy; a failure there only leaves it to the prune.
+The view offers what it offered, plus, for a due band, its pre-day, eve and
+priced rows, and for a due city-day, its published ladder. "Due" does not read
+the marks tables, so the export and the prune count the same rows. The five
+readers take a band's mark by `band_id` (at the cutoff that held when it was
+frozen) and the table for anything not frozen; each keeps its columns and its
+options. A cutoff comes from today's `cities.timezone`, which can be set or
+corrected later (`sql/ad4_55_city_coordinates.sql` once set Hong Kong's after
+it was NULL): a reader matched on the cutoff would then fall back to rows the
+prune took. A band is due only where its city has a timezone (`v_hit_ladders`
+reads a NULL one as no cutoff). Supabase's default privileges give
+`service_role` every privilege on a new table and the immutable triggers do not
+stop an insert, so both marks tables are select-only for every role,
+`service_role` included; only the SECURITY DEFINER freeze writes them. Each
+superseded reader body in `sql/ad4_75`, `sql/ad4_86` and `sql/ad4_88` carries a
+note to re-run `sql/ad4_band_price_marks.sql` after it.
+
+**Proof.** `tests/database/band-price-marks.cjs`: on a fixture with banked and
+unbanked bands, three cities (one with no timezone), six city-days, a
+city-day priced by two markets whose published rows disagree, ties in
+computed_at at the eve, the pre-day row, `priced_at` and the published instant,
+an edge-cited row and a band banked late, each new reader returns exactly the
+old view's rows (EXCEPT ALL both ways) before any freeze, once the marks are
+frozen with nothing deleted, after the prune (against the old view's rows read
+just before it) and after the late band's prune, whose marks the prune froze in
+its own transaction; the old views, reading the table, differ after the prune, so the check
+has teeth. After the prune London's timezone is changed: every reader still
+returns the frozen history (all columns but the cutoff ones it computes), the
+old views do not, and a second freeze rewrites nothing; matching the mark on
+the cutoff again makes this fail. The city with no timezone is not frozen until
+one is set, then is frozen at it by `service_role` through the freeze, and
+reads as the old view does; `service_role` cannot insert into either table. Mutating the migration (the eve's coalesce, the priced rows'
+multiplicity, the tie order, the centre column, the agreement rule, the
+newest rule) makes it fail. `tools/band_price_marks_proof.py` writes the same
+proof as REPEATABLE READ SQL against the live database on temp copies; it has
+been run only on the PGlite fixture (0 differences each way for all five), not
+on the live database.
+
+**Not changed, and why.**
+
+* **The newest row of every band.** `v_latest_prob` is `bp.*` and
+  `build_morning_brief` and `calc_recommendation` read it for any band, so a
+  mark would be a full copy of the row; it stays where it is.
+* **A city-day whose newest published rows disagree.** `v_trajectory_evidence`
+  takes any one of them (no tie-break), so there is no exact answer to freeze;
+  those rows stay and the reader behaves as before.
+* **A band not banked.** Its pre-day and eve rows stay until
+  `fact_band_outcome` holds it.
+* **A band of a city with no timezone.** Its pre-day and eve rows stay until
+  the timezone is set.
+* `keep_days` stays 3.
+
+Space freed: not measured. Rows offered on the first night: not measured
+(the dry run's `would_delete` and `marks_to_freeze` say).

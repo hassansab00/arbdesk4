@@ -165,6 +165,7 @@ def test_the_receipt_names_what_lies_outside_the_public_tables(monkeypatch, caps
     monkeypatch.setattr(common, 'rpc', lambda *a, **k: receipt(2000))
     monkeypatch.setattr(storage, 'read_breakdown', lambda: [])
     monkeypatch.setattr(storage, 'read_report_weight', lambda: None)
+    monkeypatch.setattr(storage, 'read_index_space', lambda: None)
     monkeypatch.setattr(common, 'log_run', lambda *args: None)
     assert storage.main() == 0
     printed = json.loads(capsys.readouterr().out.splitlines()[0])
@@ -250,3 +251,52 @@ def test_an_unreadable_report_weight_never_changes_the_verdict(monkeypatch, caps
     printed = json.loads(capsys.readouterr().out.splitlines()[0])
     assert printed['capacity_ok'] is True and printed['city_validation_report_weight'] is None
     assert printed['city_validation_report_weight_error'].startswith('TimeoutError')
+
+
+def test_the_receipt_says_where_the_index_space_is():
+    rows = [{'schema_name': 'public', 'table_name': 'bands', 'index_name': 'bands_pkey',
+             'index_bytes': 4 * 1048576, 'scans': 0, 'is_unique': True, 'backs_constraint': True},
+            {'schema_name': 'public', 'table_name': 'bands', 'index_name': 'bands_city',
+             'index_bytes': 2 * 1048576, 'scans': 0, 'is_unique': False, 'backs_constraint': False},
+            {'schema_name': 'public', 'table_name': 'edges', 'index_name': 'edges_band',
+             'index_bytes': 1048576, 'scans': 12, 'is_unique': False, 'backs_constraint': False}]
+    space = storage.index_space(rows)
+    assert space['indexes'] == 3 and space['index_mib'] == 7.0
+    # unique and constraint indexes are never counted as unused
+    assert space['unscanned_plain_index_mib'] == 2.0
+    assert space['largest_indexes'][0] == {'index': 'public.bands_pkey', 'table': 'bands',
+                                           'mib': 4.0, 'scans': 0, 'unique': True,
+                                           'constraint': True}
+
+
+@pytest.mark.parametrize('row', [{'index_bytes': None, 'scans': 0},
+                                 {'index_bytes': 1, 'scans': -1},
+                                 {'index_bytes': True, 'scans': 0}])
+def test_an_index_row_that_is_not_a_measurement_is_refused(row):
+    with pytest.raises(ValueError):
+        storage.index_space([row])
+
+
+def test_an_unreadable_index_list_never_changes_the_verdict(monkeypatch, capsys):
+    import common
+    monkeypatch.setattr(common, 'rpc', lambda *a, **k: receipt(400))
+    monkeypatch.setattr(storage, 'read_breakdown', lambda: [])
+    monkeypatch.setattr(storage, 'read_outside', lambda: [])
+    monkeypatch.setattr(storage, 'read_report_weight', lambda: None)
+    monkeypatch.setattr(storage, 'read_index_space', lambda: (_ for _ in ()).throw(TimeoutError('slow')))
+    monkeypatch.setattr(common, 'log_run', lambda *args: None)
+    assert storage.main() == 0
+    printed = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert printed['capacity_ok'] is True and printed['index_space'] is None
+    assert printed['index_space_error'].startswith('TimeoutError')
+
+
+def test_the_index_view_is_read_only_and_service_role_only():
+    from pathlib import Path
+    sql = (Path(__file__).resolve().parents[1]
+           / 'supabase/migrations/20261227115000_daily_rewrite_rounds.sql').read_text().lower()
+    view = sql.split('create or replace view public.v_storage_indexes', 1)[1]
+    for word in ('delete from', 'truncate', 'drop ', 'update public'):
+        assert word not in view
+    assert 'revoke all on public.v_storage_indexes from public, anon, authenticated' in sql
+    assert 'grant select on public.v_storage_indexes to service_role' in sql

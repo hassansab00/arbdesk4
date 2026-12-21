@@ -346,3 +346,73 @@ ad4_bands_markets_history.sql
 # paper_orders and paper_trade_plans added to their list, and seeds its job_sla
 # rows (ad4_91).
 ad4_paper_ledger_history.sql
+
+# Five tables' bulky columns of old rows (ingest_log.detail, every signals
+# payload key but band_ids and basket_group, model_versions.config,
+# derived_mos_forecast calibration and inputs, derived_day_review calls,
+# afternoon, models and surprises) leave through the verified archive; every
+# row stays, and archived_payload_parts keeps each part's sha256 (26 Dec).
+# After ad4_job_log_stable_cutoff.sql (v_prunable_ingest_log, which it reads),
+# ad4_70 (the append-only guard it uses), ad4_94 (signal_inputs, which takes
+# decision_inputs first) and the tables it strips (supabase/migrations); it
+# seeds its job_sla rows (ad4_91). It does not restate request_reclaim.
+ad4_payload_strips.sql
+
+# The bulky jsonb of old rows in three append-only tables (paper_activity's
+# payload venue_metadata, the gamma and clob of resolution proofs a settlement
+# cites, S10's day-before hourly and models) leaves through the verified
+# archive; every row stays, and archived_guarded_payload_parts keeps each
+# part's sha256 (26 Dec; Hassan, 21 Dec: "Yes, move it too"). It restates
+# arbdesk_private.immutable_record() exactly as ad4_70 does, with the second,
+# strip-only exemption. After the paper desk, resolution and S10 tables
+# (supabase/migrations), ad4_70 (the guard), ad4_74 (the resolution view whose
+# uncited proofs it never takes) and the paper ledger file above (the order
+# payloads beside it); seeds its job_sla rows (ad4_91).
+ad4_guarded_payload_strips.sql
+
+# Shorter windows where no reader needs more (26 Dec): prune_books' floor 3 -> 2
+# (the 48-hour readers read newer books only; the cutoff is now() minus the
+# keep), and derived_capacity's superseded computations below the 500 newest
+# rows leave through the verified archive (dataset capacity). After
+# ad4_books_prices_edges_history.sql (whose prune_books it re-states and whose
+# v_prunable_books it re-comments), ad4_phase2.sql (derived_capacity) and ad4_91
+# (it seeds its job_sla row). live_capture and the convergence views are
+# examined and left as they are (the file says why).
+ad4_short_windows.sql
+
+# Two more append-only tables' bulky jsonb of old rows leaves through the
+# verified archive (weather_resolution_evidence.raw_payload of finalized
+# city-days with no temperature call; prediction_checkpoints.predictive_context's
+# early_forecast_audit, ensemble_early and forecast_input of calls decided
+# before yesterday's UTC midnight, except an unregistered first call); every
+# row stays, and archived_more_payload_parts keeps each part's sha256 and
+# date (27 Dec). It also restates prune_market_rules with the floor 16. After
+# the guarded payload strips (the guard's strip exemption it uses), ad4_70,
+# ad4_temperature_forward.sql (temperature_calls, which its view reads),
+# ad4_bands_markets_history.sql (whose prune_market_rules it restates) and
+# ad4_91 (it seeds its job_sla rows).
+ad4_more_payload_strips.sql
+
+# A banked band's pre-day, eve and priced prices, and a city-day's published
+# centre and width, are frozen into derived_band_price_marks and
+# derived_city_day_price; the five whole-history readers (v_calibration_evidence,
+# v_city_hit_history_live, v_hit_ladders, v_probability_reliability,
+# v_trajectory_evidence) read them first, and v_prunable_band_probabilities
+# offers every other row of such a band but its newest and one an edge cites;
+# prune_band_probabilities freezes before it deletes (26 Dec). After ad4_18
+# (fact_band_outcome), ad4_75, ad4_85, ad4_86, ad4_88, ad4_89 (the readers it
+# replaces, each only where it exists) and ad4_96 (the view and prune it
+# re-states).
+ad4_band_price_marks.sql
+
+# fact_forecast_outcome keeps 46 days; older rows leave through the verified
+# archive, fact_forecast_outcome_compact keeps the columns the whole-history
+# readers read of each, and those readers (ad4_18, ad4_31/20260913100000,
+# ad4_35, ad4_40, ad4_62, ad4_87, ad4_outcome_health_shared_resolution) are
+# rebuilt over the whole history, each checked to return what it returned.
+# mv_venue_band_resolution keeps bands resolving from current_date-3, the days
+# its one consumer (mv_prediction_ladder, through v_prediction_ladder_bands and
+# _live) stores (26 Dec). After every file above that defines those readers,
+# ad4_70 (the append-only guard it uses), ad4_89 and ad4_settlement_history.sql
+# (the stored copies it re-bounds); it seeds its job_sla row (ad4_91).
+ad4_forecast_outcome_totals.sql
