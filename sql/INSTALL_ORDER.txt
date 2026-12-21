@@ -346,3 +346,36 @@ ad4_bands_markets_history.sql
 # paper_orders and paper_trade_plans added to their list, and seeds its job_sla
 # rows (ad4_91).
 ad4_paper_ledger_history.sql
+
+# Five tables' bulky columns of old rows (ingest_log.detail, every signals
+# payload key but band_ids and basket_group, model_versions.config,
+# derived_mos_forecast calibration and inputs, derived_day_review calls,
+# afternoon, models and surprises) leave through the verified archive; every
+# row stays, and archived_payload_parts keeps each part's sha256 (26 Dec).
+# After ad4_job_log_stable_cutoff.sql (v_prunable_ingest_log, which it reads),
+# ad4_70 (the append-only guard it uses), ad4_94 (signal_inputs, which takes
+# decision_inputs first) and the tables it strips (supabase/migrations); it
+# seeds its job_sla rows (ad4_91). It does not restate request_reclaim.
+ad4_payload_strips.sql
+
+# The bulky jsonb of old rows in three append-only tables (paper_activity's
+# payload venue_metadata, the gamma and clob of resolution proofs a settlement
+# cites, S10's day-before hourly and models) leaves through the verified
+# archive; every row stays, and archived_guarded_payload_parts keeps each
+# part's sha256 (26 Dec; Hassan, 21 Dec: "Yes, move it too"). It restates
+# arbdesk_private.immutable_record() exactly as ad4_70 does, with the second,
+# strip-only exemption. After the paper desk, resolution and S10 tables
+# (supabase/migrations), ad4_70 (the guard), ad4_74 (the resolution view whose
+# uncited proofs it never takes) and the paper ledger file above (the order
+# payloads beside it); seeds its job_sla rows (ad4_91).
+ad4_guarded_payload_strips.sql
+
+# Shorter windows where no reader needs more (26 Dec): prune_books' floor 3 -> 2
+# (the 48-hour readers read newer books only; the cutoff is now() minus the
+# keep), and derived_capacity's superseded computations below the 500 newest
+# rows leave through the verified archive (dataset capacity). After
+# ad4_books_prices_edges_history.sql (whose prune_books it re-states and whose
+# v_prunable_books it re-comments), ad4_phase2.sql (derived_capacity) and ad4_91
+# (it seeds its job_sla row). live_capture and the convergence views are
+# examined and left as they are (the file says why).
+ad4_short_windows.sql

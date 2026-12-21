@@ -1937,6 +1937,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "fact_checkpoint_outcome",
     "prediction_checkpoints"
   ],
+  "v_prunable_capacity": [
+    "derived_capacity"
+  ],
   "v_prunable_city_correlation": [
     "derived_city_correlation"
   ],
@@ -1973,6 +1976,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
   "v_prunable_ingest_log": [
     "ingest_log"
   ],
+  "v_prunable_job_log_details": [
+    "ingest_log"
+  ],
   "v_prunable_market_rules": [
     "bands",
     "day_max_day_ahead_calls",
@@ -1987,6 +1993,12 @@ export const VIEW_TABLES: Record<string, string[]> = {
   ],
   "v_prunable_model_skill": [
     "derived_forecast_skill_model"
+  ],
+  "v_prunable_mos_payloads": [
+    "derived_mos_forecast"
+  ],
+  "v_prunable_paper_activity_payloads": [
+    "paper_activity"
   ],
   "v_prunable_paper_order_payloads": [
     "paper_orders"
@@ -2006,6 +2018,13 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "paper_resolution_evidence",
     "resolution_verdicts"
   ],
+  "v_prunable_resolution_payloads": [
+    "bands",
+    "paper_orders",
+    "paper_position_settlements",
+    "paper_positions",
+    "paper_resolution_evidence"
+  ],
   "v_prunable_resolution_verdicts": [
     "bands",
     "paper_resolution_evidence",
@@ -2013,6 +2032,10 @@ export const VIEW_TABLES: Record<string, string[]> = {
   ],
   "v_prunable_s10_shadow": [
     "decisions"
+  ],
+  "v_prunable_signal_payloads": [
+    "fact_signal_outcome",
+    "signals"
   ],
   "v_prunable_variant_shadow": [
     "decisions"

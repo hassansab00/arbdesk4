@@ -17,7 +17,7 @@ begin
     'ingest_log','variant_shadow_checkpoints','prediction_checkpoints',
     's10_shadow_checkpoints','derived_band_day_volume','weather_resolution_attempts',
     'derived_forecast_latest','derived_forecast_skill','resolution_verdicts',
-    'derived_hit_forecasts','checkpoint_call_record','archive_daily_city_presence','markets','paper_orders','paper_trade_plans'] loop
+    'derived_hit_forecasts','checkpoint_call_record','archive_daily_city_presence','markets','paper_orders','paper_trade_plans','derived_capacity'] loop
     if to_regclass('public.'||t) is not null then
       execute format('alter table public.%I set (autovacuum_enabled=true, autovacuum_vacuum_scale_factor=0.05, autovacuum_vacuum_threshold=1000, autovacuum_analyze_scale_factor=0.05, autovacuum_analyze_threshold=500)',t);
     end if;

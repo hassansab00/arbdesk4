@@ -157,3 +157,57 @@ def test_a_remainder_alone_is_not_settled_by_key(tmp_path, monkeypatch):
     rel, last = _setup(tmp_path, monkeypatch, range(3), range(10))
     last = {**last, "asset": "probabilities-rest-2026-11-16-to-2026-11-17.csv.gz"}
     assert ao.resume_stranded_by_key(SPEC, "probabilities", last, rel, 3, 10, "2026-12-11", 3) is None
+
+
+# A dataset whose key joins several columns (pk_joins) exports the columns, not
+# the joined key. Its stranded file settles by the tuple of those columns, read
+# from both sides by the same exporter (Codex on #618: a capacity export whose
+# set a later recomputation widened refused every night after).
+JOINED = {"table": "derived_capacity", "read_from": "v_prunable_capacity",
+          "pk": "capacity_key", "pk_joins": ["city_key", "computed_at", "hour_utc"],
+          "cutoff_col": "computed_at", "cutoff_is_date": False,
+          "prune_rpc": "prune_capacity", "tag": "capacity-archive",
+          "columns": ["city_key", "computed_at", "hour_utc", "usd_full"]}
+
+
+def _joined_blob(rows):
+    out = io.StringIO()
+    w = csv.DictWriter(out, fieldnames=JOINED["columns"])
+    w.writeheader()
+    for r in rows:
+        w.writerow(r)
+    return gzip.compress(out.getvalue().encode())
+
+
+def _joined_rows(hours):
+    return [{"city_key": "paris", "computed_at": "2026-12-20 04:36:00+00", "hour_utc": str(h),
+             "usd_full": "10"} for h in hours]
+
+
+def _joined_setup(tmp_path, monkeypatch, file_hours, live_hours):
+    monkeypatch.setenv("AD4_PRIVATE_ARCHIVE_ROOT", str(tmp_path))
+    rel = os.path.join(ao.REPO_ARCHIVE, "capacity", "capacity-2026-12-20-to-2026-12-20.csv.gz")
+    (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / rel).write_bytes(_joined_blob(_joined_rows(file_hours)))
+    live = _joined_rows(live_hours)
+    monkeypatch.setattr(ao, "export_cold", lambda spec, cutoff: (_joined_blob(live), len(live),
+                                                                 "2026-12-20", "2026-12-20"))
+    last = {"asset": "capacity-2026-12-20-to-2026-12-20.csv.gz",
+            "archived_through": "2026-12-21T02:36:00+00:00", "archived_at": "2026-12-21T03:00:00+00:00"}
+    return rel, last
+
+
+def test_a_joined_key_settles_when_the_live_set_grew(tmp_path, monkeypatch):
+    rel, last = _joined_setup(tmp_path, monkeypatch, [0, 1, 2], [0, 1, 2, 3, 4])
+    monkeypatch.setattr(ao, "load_pending", lambda: {})
+    saved = {}
+    monkeypatch.setattr(ao, "save_pending", lambda p: saved.update(p))
+    assert ao.resume_stranded_by_key(JOINED, "capacity", last, rel, 3, 5,
+                                     "2026-12-21T02:36:00+00:00", 2) == 0
+    assert saved["capacity"]["prune_rows"] == 5
+
+
+def test_a_joined_key_that_overlaps_only_in_part_still_refuses(tmp_path, monkeypatch):
+    rel, last = _joined_setup(tmp_path, monkeypatch, [0, 1, 9], [0, 1, 2])
+    assert ao.resume_stranded_by_key(JOINED, "capacity", last, rel, 3, 3,
+                                     "2026-12-21T02:36:00+00:00", 2) is None

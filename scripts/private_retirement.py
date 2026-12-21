@@ -521,7 +521,11 @@ def _publish(root, token, destination, paths, message):
 #   edges frees the band_probabilities and book_snapshots
 #   rows its prices held                                       -> probabilities
 #                                                                 and books first
-PRUNE_BEFORE = {"ladders": ("books",), "books": ("edges",), "probabilities": ("edges",)}
+#   signal_inputs takes decision_inputs, which puts the signal
+#   into signal_payloads' set (26 Dec)                         -> signal_payloads
+#                                                                 first
+PRUNE_BEFORE = {"ladders": ("books",), "books": ("edges",), "probabilities": ("edges",),
+                "signal_payloads": ("signal_inputs",)}
 
 
 def prune_order(names):
