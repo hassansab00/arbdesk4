@@ -3479,3 +3479,6 @@ Left out, and why:
   `scripts/data_integrity.py`, read whole by calibration, the databank and
   paper settlement, and by whole-history browser pages (the reliability view
   on the opportunities page, the city hit history on the predictive page).
+
+### Daily rewrite rounds, 22 to 26 Dec (21 Dec 2026)
+Hassan, 21 Dec: "we only ve 7 days left". Round A of `20261219110000` took the database from 1,360.8 MiB (20 Dec 02:36 UTC) to 994.7 MiB (21 Dec 02:36 UTC), both storage receipts; its rounds B and C run only on 24 and 27 Dec, over the tables listed when it applied. `20261226160000_daily_rewrite_rounds.sql` adds rounds on 22, 23, 25 and 26 Dec. At 04:40 UTC a one-off job calls `arbdesk_private.schedule_rewrite_round`, which reads the tables of 1 MiB or more in `public` and `arbdesk_private` then (and `cron.job_run_details`, 22.8 MiB on 21 Dec and never rewritten, only when the job's role owns it) and schedules one `VACUUM (FULL, ANALYZE)` per table from 04:50, three minutes apart and never in minutes 30-49, then a `storage_pressure()` receipt in `ingest_log` (`rewrite_rounds`). Every job is named `ad4_rewrite_dec_...`, so the 27 Dec 23:50 UTC cleanup removes them. A day already past or within the hour is skipped. It deletes no row and changes no value. Space freed: not measured until each round's receipt and the next nightly receipt.
