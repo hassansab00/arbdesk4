@@ -12,7 +12,7 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 // key stays; the archive's text of each part puts the column back exactly; the
 // desk page's reads, Day Max orders and the status triggers see nothing change.
 const SQL = read('sql/ad4_paper_ledger_history.sql');
-assert.equal(read('supabase/migrations/20261226110000_paper_ledger_history.sql'), SQL,
+assert.equal(read('supabase/migrations/20261226150000_paper_ledger_history.sql'), SQL,
   'migration and reinstall are the same SQL');
 const DAY_MAX = read('supabase/migrations/20261030080013_day_max_prediction_paper.sql');
 const GUARD_FN = DAY_MAX.slice(DAY_MAX.indexOf('create or replace function arbdesk_private.day_max_order_guard()'),

@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 356 of them - and for each MISSING one names the
+-- and function the app reads - 360 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -21,6 +21,7 @@ with expected(rel, owner, used_by) as (values
     ('all_city_no_settlements', 'supabase/migrations/20261226090000_all_city_no.sql', ''),
     ('anomalies', 'ad4_00_preflight.sql', ''),
     ('anomaly_rules', 'ad4_phase2.sql', ''),
+    ('archive_city_presence_pruned', 'ad4_forecast_history_3.sql', ''),
     ('archive_city_rollup', 'supabase/migrations/20260913091000_phase1d_databank_city_rollup.sql', ''),
     ('archive_daily_city_presence', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
     ('archive_daily_rollup', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
@@ -109,6 +110,7 @@ with expected(rel, owner, used_by) as (values
     ('live_weather', 'ad4_live_weather.sql', '(CityCards), (GlobalBar), (RightRail), /board, /live, /opportunities'),
     ('market_confirmation_attempts', 'supabase/migrations/20260930100000_the_ladders_are_asked_market_by_market.sql', ''),
     ('market_rule_receipts', 'supabase/migrations/20261030170827_initial_market_rule_receipts.sql', ''),
+    ('market_rules_archived', 'ad4_bands_markets_history.sql', ''),
     ('markets', 'ad4_00_preflight.sql', '(Header), (SettlementStatus), /predictive'),
     ('model_registry', 'supabase/migrations/20261004190000_one_prediction_contract.sql', ''),
     ('model_versions', 'ad4_00_preflight.sql', ''),
@@ -203,7 +205,7 @@ with expected(rel, owner, used_by) as (values
     ('v_city_observation_health', 'ad4_71_observation_health.sql', '(CityWeatherHealth)'),
     ('v_city_peak_approach', 'ad4_26_temp_trend.sql', '(RightRail), /live, /monitor'),
     ('v_city_prediction_confidence', 'ad4_58_city_prediction_confidence.sql', ''),
-    ('v_city_prediction_validation', 'supabase/migrations/20261017170738_frozen_city_learning.sql', '(FrozenLearningStatus)'),
+    ('v_city_prediction_validation', 'ad4_city_validation_trim.sql', '(FrozenLearningStatus)'),
     ('v_city_predictor_pairs', 'supabase/migrations/20261018084700_city_predictor_selection.sql', ''),
     ('v_city_reasoning', 'ad4_23_reasoning.sql', '(Reasoning)'),
     ('v_city_running_max', 'ad4_71_observation_health.sql', ''),
@@ -306,12 +308,14 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_call_record', 'ad4_call_record_history.sql', ''),
     ('v_prunable_city_correlation', 'ad4_prune_city_correlation.sql', ''),
+    ('v_prunable_city_presence', 'ad4_forecast_history_3.sql', ''),
     ('v_prunable_edge_history', 'ad4_80_prune_edge_history.sql', ''),
     ('v_prunable_edges', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_forecast_latest', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_forecast_skill', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_hit_forecasts', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_ingest_log', 'ad4_ingest_log_archive.sql', ''),
+    ('v_prunable_market_rules', 'ad4_bands_markets_history.sql', ''),
     ('v_prunable_model_predictions', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_model_skill', 'ad4_model_skill_archive.sql', ''),
     ('v_prunable_paper_order_payloads', 'ad4_paper_ledger_history.sql', ''),
@@ -399,6 +403,7 @@ begin
     ('all_city_no_settlements', 'supabase/migrations/20261226090000_all_city_no.sql', ''),
     ('anomalies', 'ad4_00_preflight.sql', ''),
     ('anomaly_rules', 'ad4_phase2.sql', ''),
+    ('archive_city_presence_pruned', 'ad4_forecast_history_3.sql', ''),
     ('archive_city_rollup', 'supabase/migrations/20260913091000_phase1d_databank_city_rollup.sql', ''),
     ('archive_daily_city_presence', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
     ('archive_daily_rollup', 'supabase/migrations/20260912213000_phase1_data_foundation.sql', ''),
@@ -487,6 +492,7 @@ begin
     ('live_weather', 'ad4_live_weather.sql', '(CityCards), (GlobalBar), (RightRail), /board, /live, /opportunities'),
     ('market_confirmation_attempts', 'supabase/migrations/20260930100000_the_ladders_are_asked_market_by_market.sql', ''),
     ('market_rule_receipts', 'supabase/migrations/20261030170827_initial_market_rule_receipts.sql', ''),
+    ('market_rules_archived', 'ad4_bands_markets_history.sql', ''),
     ('markets', 'ad4_00_preflight.sql', '(Header), (SettlementStatus), /predictive'),
     ('model_registry', 'supabase/migrations/20261004190000_one_prediction_contract.sql', ''),
     ('model_versions', 'ad4_00_preflight.sql', ''),
@@ -581,7 +587,7 @@ begin
     ('v_city_observation_health', 'ad4_71_observation_health.sql', '(CityWeatherHealth)'),
     ('v_city_peak_approach', 'ad4_26_temp_trend.sql', '(RightRail), /live, /monitor'),
     ('v_city_prediction_confidence', 'ad4_58_city_prediction_confidence.sql', ''),
-    ('v_city_prediction_validation', 'supabase/migrations/20261017170738_frozen_city_learning.sql', '(FrozenLearningStatus)'),
+    ('v_city_prediction_validation', 'ad4_city_validation_trim.sql', '(FrozenLearningStatus)'),
     ('v_city_predictor_pairs', 'supabase/migrations/20261018084700_city_predictor_selection.sql', ''),
     ('v_city_reasoning', 'ad4_23_reasoning.sql', '(Reasoning)'),
     ('v_city_running_max', 'ad4_71_observation_health.sql', ''),
@@ -684,12 +690,14 @@ begin
     ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_call_record', 'ad4_call_record_history.sql', ''),
     ('v_prunable_city_correlation', 'ad4_prune_city_correlation.sql', ''),
+    ('v_prunable_city_presence', 'ad4_forecast_history_3.sql', ''),
     ('v_prunable_edge_history', 'ad4_80_prune_edge_history.sql', ''),
     ('v_prunable_edges', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_forecast_latest', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_forecast_skill', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_hit_forecasts', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_ingest_log', 'ad4_ingest_log_archive.sql', ''),
+    ('v_prunable_market_rules', 'ad4_bands_markets_history.sql', ''),
     ('v_prunable_model_predictions', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_model_skill', 'ad4_model_skill_archive.sql', ''),
     ('v_prunable_paper_order_payloads', 'ad4_paper_ledger_history.sql', ''),

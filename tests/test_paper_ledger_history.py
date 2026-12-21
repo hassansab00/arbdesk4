@@ -26,7 +26,7 @@ import archive_observations as ao  # noqa: E402
 import mirror_to_repo as mirror  # noqa: E402
 
 SQL = (ROOT / "sql" / "ad4_paper_ledger_history.sql").read_text()
-MIGRATION = ROOT / "supabase" / "migrations" / "20261226110000_paper_ledger_history.sql"
+MIGRATION = ROOT / "supabase" / "migrations" / "20261226150000_paper_ledger_history.sql"
 DATASETS = {"paper_order_payloads": ("paper_orders", "v_prunable_paper_order_payloads",
                                      "prune_paper_order_payloads", "requested_at"),
             "paper_plan_payloads": ("paper_trade_plans", "v_prunable_paper_plan_payloads",
@@ -50,7 +50,7 @@ def test_the_migration_is_the_reinstall_and_is_installed_once():
     # One version per migration: the name it was asked for (20261226100000)
     # is taken on main by the_tick_has_room_for_all_city_no.
     versions = [p.name[:14] for p in (ROOT / "supabase" / "migrations").glob("*.sql")]
-    assert versions.count("20261226110000") == 1
+    assert versions.count("20261226150000") == 1
 
 
 @pytest.mark.parametrize("name", sorted(DATASETS))
@@ -125,7 +125,7 @@ def test_no_reader_reads_venue_metadata():
     """The key that is most of the weight is written in two places and read
     nowhere. A new reader must come with a change to this dataset."""
     allowed = {"scripts/paper_worker.py", "scripts/paper_plans.py", "sql/ad4_paper_ledger_history.sql",
-               "supabase/migrations/20261226110000_paper_ledger_history.sql",
+               "supabase/migrations/20261226150000_paper_ledger_history.sql",
                "web/tests/render/fixtures/paper-2026-10-06.json", "tests/test_paper_ledger_history.py",
                "tests/database/paper-ledger-history.cjs", "scripts/archive_observations.py", "sql/INSTALL_ORDER.txt"}
     found = set()
@@ -193,6 +193,6 @@ def test_the_archive_file_keeps_each_part_byte_for_byte(monkeypatch, tmp_path):
         hashlib.sha256(gzip.decompress(blob)).hexdigest() + ".csv.gz")
 
 
-def test_the_harness_runs_right_after_the_call_record_one():
+def test_the_harness_runs_right_after_the_bands_markets_one():
     pkg = json.loads((ROOT / "tests" / "database" / "package.json").read_text())["scripts"]["test"]
-    assert "node call-record-history.cjs && node paper-ledger-history.cjs &&" in pkg
+    assert "node bands-markets-history.cjs && node paper-ledger-history.cjs &&" in pkg
