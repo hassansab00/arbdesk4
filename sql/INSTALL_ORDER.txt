@@ -369,3 +369,13 @@ ad4_payload_strips.sql
 # uncited proofs it never takes) and the paper ledger file above (the order
 # payloads beside it); seeds its job_sla rows (ad4_91).
 ad4_guarded_payload_strips.sql
+
+# Shorter windows where no reader needs more (26 Dec): prune_books' floor 3 -> 2
+# (the 48-hour readers read newer books only; the cutoff is now() minus the
+# keep), and derived_capacity's superseded computations below the 500 newest
+# rows leave through the verified archive (dataset capacity). After
+# ad4_books_prices_edges_history.sql (whose prune_books it re-states and whose
+# v_prunable_books it re-comments), ad4_phase2.sql (derived_capacity) and ad4_91
+# (it seeds its job_sla row). live_capture and the convergence views are
+# examined and left as they are (the file says why).
+ad4_short_windows.sql

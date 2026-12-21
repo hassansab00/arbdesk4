@@ -298,6 +298,7 @@ export const SQL_OWNER: Record<string, string> = {
   "v_prunable_book_redundancy": "ad4_79_prune_book_redundancy.sql",
   "v_prunable_books": "ad4_books_prices_edges_history.sql",
   "v_prunable_call_record": "ad4_call_record_history.sql",
+  "v_prunable_capacity": "ad4_short_windows.sql",
   "v_prunable_city_correlation": "ad4_prune_city_correlation.sql",
   "v_prunable_city_presence": "ad4_forecast_history_3.sql",
   "v_prunable_day_review_payloads": "ad4_payload_strips.sql",

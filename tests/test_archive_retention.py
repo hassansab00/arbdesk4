@@ -167,7 +167,7 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
     # outrun (derived_city_day_features, _hours, derived_station_day_sources,
     # derived_hit_forecasts, derived_forecast_latest).
     limits = {"observations": 32, "forecasts": 30, "trades": 90, "research": 2,
-              "resolution": 1, "books": 3, "edges": 2, "decisions": 30, "ladders": 1,
+              "resolution": 1, "books": 2, "edges": 2, "decisions": 30, "ladders": 1,
               # book proof: its readers take proof no older than 900 s (P1.6, 28 Sep)
               "book_evidence": 1,
               # past forecast features: weather_model reads from today on, and the
@@ -277,7 +277,11 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # yesterday (2). Every row stays
               "paper_activity_payloads": 30,
               "resolution_payloads": 1,
-              "s10_inputs_payloads": 2}
+              "s10_inputs_payloads": 2,
+              # superseded capacity computations (26 Dec): every reader takes
+              # a city's newest computation or the 500 newest rows, which never
+              # leave; 2 keeps the prune behind the mirror
+              "capacity": 2}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")

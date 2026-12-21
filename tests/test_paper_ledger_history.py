@@ -156,7 +156,10 @@ def test_the_reclaim_allow_list_is_ad4_66s_plus_the_two_open_ones():
     ours = listed(SQL)
     ad4_66 = listed((ROOT / "sql" / "ad4_66_reclaim_archived_tables.sql").read_text())
     assert len(ours) == len(set(ours))
-    assert set(ours) == set(ad4_66) | {"archive_daily_city_presence", "markets"}
+    # derived_capacity (26 Dec, sql/ad4_short_windows.sql) is on ad4_66's list
+    # for a fresh install only; its dataset asks for no receipt, so no
+    # migration re-states the live list for it.
+    assert set(ours) == (set(ad4_66) - {"derived_capacity"}) | {"archive_daily_city_presence", "markets"}
     assert {"paper_orders", "paper_trade_plans"} <= set(ad4_66)
 
 

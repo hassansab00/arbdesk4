@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 370 of them - and for each MISSING one names the
+-- and function the app reads - 371 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -309,6 +309,7 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_book_redundancy', 'ad4_79_prune_book_redundancy.sql', ''),
     ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_call_record', 'ad4_call_record_history.sql', ''),
+    ('v_prunable_capacity', 'ad4_short_windows.sql', ''),
     ('v_prunable_city_correlation', 'ad4_prune_city_correlation.sql', ''),
     ('v_prunable_city_presence', 'ad4_forecast_history_3.sql', ''),
     ('v_prunable_day_review_payloads', 'ad4_payload_strips.sql', ''),
@@ -701,6 +702,7 @@ begin
     ('v_prunable_book_redundancy', 'ad4_79_prune_book_redundancy.sql', ''),
     ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_call_record', 'ad4_call_record_history.sql', ''),
+    ('v_prunable_capacity', 'ad4_short_windows.sql', ''),
     ('v_prunable_city_correlation', 'ad4_prune_city_correlation.sql', ''),
     ('v_prunable_city_presence', 'ad4_forecast_history_3.sql', ''),
     ('v_prunable_day_review_payloads', 'ad4_payload_strips.sql', ''),
