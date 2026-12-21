@@ -138,14 +138,23 @@ def publish_reports(rows, prior=(), detail=None, share=False):
         out=[dict(m,report=dict(s,**{REPORT_FINGERPRINT:fp})) for m,s,fp in zip(members,stored,prints)]
         whole=[dict(m,report=dict(p,**{REPORT_FINGERPRINT:_fingerprint(p)})) for m,p in zip(members,payloads)]
         unshared_bytes+=sum(len(json.dumps(r).encode('utf-8')) for r in whole)
+        fits=(2+sum(len(json.dumps(r).encode('utf-8')) for r in out)+2*(len(out)-1)<=REPORT_BATCH_BYTES
+              and len(out)<=REPORT_BATCH_ROWS)
+        if fits:
+            # One request, one transaction: the table may already hold trimmed
+            # non-served rows that read their shared parts from this city and
+            # checkpoint's served row, so the group is never split, whether
+            # this run shares or not (Codex on #611).
+            changed.append(out)
+            shared_rows+=sum(share_mod.SHARED_KEY in r['report'] for r in out)
+            continue
         if any(share_mod.SHARED_KEY in r['report'] for r in out):
-            if (2+sum(len(json.dumps(r).encode('utf-8')) for r in out)+2*(len(out)-1)<=REPORT_BATCH_BYTES
-                    and len(out)<=REPORT_BATCH_ROWS):
-                changed.append(out)
-                shared_rows+=sum(share_mod.SHARED_KEY in r['report'] for r in out)
-                continue
             whole_groups+=1
-            out=sorted(whole,key=lambda r:r.get('scope')=='served')
+            out=whole
+        # Too big for one request: every report whole, the non-served rows
+        # first, so a trimmed row in the table never reads a served row newer
+        # than itself.
+        out=sorted(out,key=lambda r:r.get('scope')=='served')
         changed.extend([row] for row in out)
     batches, batch, size = [], [], 2
     for unit in changed:
