@@ -3493,3 +3493,19 @@ Left out, and why:
   `scripts/data_integrity.py`, read whole by calibration, the databank and
   paper settlement, and by whole-history browser pages (the reliability view
   on the opportunities page, the city hit history on the predictive page).
+
+### The calibration refresh no longer runs past 120 s (21 Dec 2026)
+
+`pipeline_daily` failed on 20 and 21 Dec (it passed 15-19 Dec): the capacity
+step's call to `refresh_calibration_adjustment()` passed the 120 s read
+timeout, so `derived_calibration_adjustment` stayed at its 19 Dec values. The
+first failure was the first run after `settlement_history` went live (19 Dec
+16:40 UTC). The live plan of the function's read (EXPLAIN, 21 Dec 10:45 UTC)
+estimates one confirmed band, from the 4,904-row ledger and 55,189 tallies, and
+so puts the whole `v_venue_market_resolution` aggregate (cost 539,490, a
+lateral over 66,230 bands) inside a nested loop with no Materialize, re-run for
+every fact row. Migration `20261227110000` sets `enable_nestloop = off` on that
+one function (and `sql/ad4_45` carries the same setting): it changes the plan,
+not the answer, and no view or other reader. Checked in PGlite: the setting is
+off inside the function, on outside, and the migration re-runs. Not measured
+live yet: the run time with the setting, and the next `pipeline_daily` run.
