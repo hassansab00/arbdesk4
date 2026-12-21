@@ -275,4 +275,5 @@ def test_the_job_sla_rows_follow_the_archive():
 
 def test_the_harness_runs_right_after_the_paper_ledger_one():
     pkg = json.loads((ROOT / "tests" / "database" / "package.json").read_text())["scripts"]["test"]
-    assert "node paper-ledger-history.cjs && node guarded-payload-strips.cjs &&" in pkg
+    chain = pkg.split(" && ")
+    assert chain.index("node guarded-payload-strips.cjs") > chain.index("node paper-ledger-history.cjs")

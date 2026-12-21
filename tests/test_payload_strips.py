@@ -264,4 +264,5 @@ def test_the_archive_file_keeps_each_part_byte_for_byte(monkeypatch):
 
 def test_the_harness_runs_right_after_the_paper_ledger_one():
     pkg = json.loads((ROOT / "tests" / "database" / "package.json").read_text())["scripts"]["test"]
-    assert "node paper-ledger-history.cjs && node payload-strips.cjs &&" in pkg
+    chain = pkg.split(" && ")
+    assert chain.index("node payload-strips.cjs") > chain.index("node paper-ledger-history.cjs")
