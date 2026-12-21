@@ -257,7 +257,16 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # which are never offered, and every row stays. 30, the window
               # asked for
               "paper_order_payloads": 30,
-              "paper_plan_payloads": 30}
+              "paper_plan_payloads": 30,
+              # the bulky jsonb of three append-only tables (26 Dec): no
+              # reader reads a paper activity row's venue record at any age
+              # (each desk's newest 100 are never offered); a cited proof's
+              # band is paid and nothing on it is open (1, as resolution);
+              # the tick reads S10 inputs of a city's local today and
+              # yesterday (2). Every row stays
+              "paper_activity_payloads": 30,
+              "resolution_payloads": 1,
+              "s10_inputs_payloads": 2}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")

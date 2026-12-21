@@ -8,13 +8,26 @@ ROOT = Path(__file__).resolve().parents[1]
 SQL = (ROOT / "sql/ad4_66_reclaim_archived_tables.sql").read_text()
 # pg_cron's run history (16 Dec) is the one archived table outside public: an
 # extension's own table, kept by routine autovacuum, with no receipt asked for.
-PUBLIC = [s for s in ao.TABLES.values() if "." not in s["table"]]
+# A public dataset that deletes nothing (26 Dec: payload strips that keep every
+# row) asks for no receipt either; its table is in the list only if another
+# dataset deletes from it.
+PUBLIC = [s for s in ao.TABLES.values() if "." not in s["table"] and s.get("reclaim", True)]
 
 
 def test_the_one_table_outside_public_asks_for_no_receipt():
     outside = [s for s in ao.TABLES.values() if "." in s["table"]]
     assert [s["table"] for s in outside] == ["cron.job_run_details"]
     assert all(s["reclaim"] is False and s["reclaim_note"] for s in outside)
+
+def test_a_public_dataset_that_asks_for_no_receipt_says_why():
+    """reclaim False is a decision, so it carries its reason; and only the
+    datasets that delete nothing or stamp rather than delete may take it."""
+    quiet = {name: s for name, s in ao.TABLES.items() if "." not in s["table"] and not s.get("reclaim", True)}
+    assert set(quiet) == {"ladders", "paper_activity_payloads", "resolution_payloads", "s10_inputs_payloads"}
+    for name, s in quiet.items():
+        assert s["reclaim"] is False
+        assert name == "ladders" or "nothing deleted" in s["reclaim_note"]
+
 
 def test_every_archived_table_has_autovacuum_and_an_allowed_receipt():
     tune, receipt = SQL.split("create or replace function public.request_reclaim", 1)
