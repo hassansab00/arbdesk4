@@ -200,6 +200,13 @@ TABLES = {
     # days. A mark is written once and never rewritten, so it is copied the
     # night after it is frozen.
     "derived_edge_marks":            append("frozen_at", "band_id", "mark"),
+    # 26 Dec: each banked band's pre-day, eve and priced prices, and each
+    # city-day's published centre and width, which the whole-history readers
+    # take once band_probabilities' rows of the band have gone to the archive
+    # (sql/ad4_band_price_marks.sql). Written once, never rewritten, so copied
+    # the night after they are frozen.
+    "derived_band_price_marks":      append("frozen_at", "band_id"),
+    "derived_city_day_price":        append("frozen_at", "city_key", "for_date"),
     "derived_band_day_volume":       closed("trade_date", "band_id", "trade_date"),
     "derived_city_day_volume":       closed("trade_date", "city_key", "trade_date"),
     "markets":                       closed("resolution_date", "market_id"),
@@ -277,6 +284,7 @@ TABLES = {
 # Every public table the mirror does NOT copy, and why. A table in neither
 # TABLES nor here fails tests/test_every_table_has_a_home.py.
 NOT_MIRRORED = {
+    "fact_forecast_outcome_compact": "The columns the whole-history readers read (city, date, model, lead, forecast, observed, captured_at) of each fact_forecast_outcome row the archive removed (26 Dec), written by prune_forecast_outcomes in the same transaction; rebuildable from the archive's forecast_outcomes files, which carry every column, and the mirror's copy of fact_forecast_outcome, which holds every row 9 days after its date. Append-only, never pruned.",
     "derived_forecast_latest_days": "Every (city, day) derived_forecast_latest has held, for backtest_readiness once the archive moves the frozen forecasts out; rebuildable from the mirror's copy of derived_forecast_latest and the archive's forecast_latest files. Never pruned.",
     "checkpoint_call_summary": "Every prediction_checkpoints call without its ladder and book (23 Dec), written only by the copy trigger beside checkpoint_call_record; rebuildable from the mirror's copies of prediction_checkpoints and checkpoint_call_record, which carry every column it holds. Append-only, never pruned.",
     "archived_payload_parts": "The sha256s and length (and the keys, for a signals payload) of each ingest_log.detail, signals.payload, model_versions.config, derived_mos_forecast calibration or inputs, or derived_day_review calls, afternoon, models or surprises the archive stripped (26 Dec), written by the five payload prunes in the same transaction; rebuildable from the archive's job_log_details, signal_payloads, model_configs, mos_payloads and day_review_payloads files, which carry each part's text and both sha256s, and the mirror's copies of those tables, which hold every row as it was before. Append-only, never pruned.",

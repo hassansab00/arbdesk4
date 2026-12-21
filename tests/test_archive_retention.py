@@ -258,6 +258,12 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # asked for
               "paper_order_payloads": 30,
               "paper_plan_payloads": 30,
+              # every forecast against its outcome (26 Dec): the convergence
+              # views read 45 days; the whole-history views read
+              # fact_forecast_outcome_compact beside the table, and
+              # forecast_postprocess its 365 days through the archive
+              # (forecast_outcome_history)
+              "forecast_outcomes": 46,
               # five tables' bulky columns of old rows (26 Dec): every row
               # stays; each keep is the widest window a reader of the column
               # reads (v_run_arrivals 7 days of the clock's detail; the

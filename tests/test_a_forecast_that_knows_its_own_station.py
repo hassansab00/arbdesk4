@@ -380,6 +380,8 @@ def test_the_pre_repair_reader_is_excluded_from_the_fit():
     class _FakeCommon:
         @staticmethod
         def rest_all(table, params, order=None, page_size=None):
+            if table == "ingest_log":   # the archive's prune log, asked before and after the read
+                return []
             captured["table"] = table
             captured["params"] = list(params)
             return []
@@ -408,6 +410,8 @@ def test_the_paging_order_is_unique_or_it_loses_rows():
     class _FakeCommon:
         @staticmethod
         def rest_all(table, params, order=None, page_size=None):
+            if table == "ingest_log":
+                return []
             captured["order"] = order
             return []
 

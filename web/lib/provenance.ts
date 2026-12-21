@@ -1149,6 +1149,10 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "cities",
     "weather_observations"
   ],
+  "v_band_price_marks_due": [
+    "cities",
+    "fact_band_outcome"
+  ],
   "v_band_volume": [
     "bands",
     "markets",
@@ -1287,6 +1291,16 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "live_weather",
     "derived_climb_profile",
     "weather_observations"
+  ],
+  "v_city_day_price_due": [
+    "band_probabilities",
+    "bands",
+    "markets"
+  ],
+  "v_city_day_price_live": [
+    "band_probabilities",
+    "bands",
+    "markets"
   ],
   "v_city_day_readiness": [
     "band_probabilities",
@@ -1555,6 +1569,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
   ],
   "v_fact_band_outcome_clean": [
     "fact_band_outcome"
+  ],
+  "v_fact_forecast_outcome_whole": [
+    "fact_forecast_outcome"
   ],
   "v_forecast_audit": [
     "cities",
@@ -1966,6 +1983,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "weather_forecasts",
     "weather_observations"
   ],
+  "v_prunable_forecast_outcomes": [
+    "fact_forecast_outcome"
+  ],
   "v_prunable_forecast_skill": [
     "derived_forecast_skill"
   ],
@@ -2196,6 +2216,10 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "markets"
   ],
   "v_verified_fact_forecast_outcome": [
+    "fact_forecast_outcome",
+    "weather_resolution_evidence"
+  ],
+  "v_verified_fact_forecast_outcome_whole": [
     "fact_forecast_outcome",
     "weather_resolution_evidence"
   ],
