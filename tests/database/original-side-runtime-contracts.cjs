@@ -25,9 +25,17 @@ module.exports=async function(db,data,checks){
   // Stage B: the same evidence split into a rolling bundle and one sealed weekly
   // part (docs/private_original_side_sealed_parts.md) reads exactly as before.
   const KEY=engine.SEALED,keyOf=(table,raw)=>String(JSON.parse(raw)[KEY[table]]);
-  const callChecks=checks.filter(c=>c.kind!=='history'),firstWeek=(await q(`select to_char(target_date,'IYYY-"W"IW') period from arbdesk_private.original_side_calls where call_id=$1`,[callChecks[0].call]))[0].period;
-  sealedCalls=(await q(`select call_id::text id from arbdesk_private.original_side_calls where call_id=any($1::uuid[]) and to_char(target_date,'IYYY-"W"IW')=$2 order by call_id`,
-   [[...new Set(callChecks.map(c=>c.call))],firstWeek])).map(r=>r.id);
+  // The fixture dates its calls from today and the day before, so on some days
+  // they fall in two ISO weeks. Seal the week whose calls carry priced, ordered
+  // and settled evidence, whichever day the suite runs on.
+  const callChecks=checks.filter(c=>c.kind!=='history'),callIds=[...new Set(callChecks.map(c=>c.call))];
+  const weeks=(await q(`select to_char(target_date,'IYYY-"W"IW') period,array_agg(call_id::text order by call_id) ids
+   from arbdesk_private.original_side_calls where call_id=any($1::uuid[]) group by 1 order by min(target_date)`,[callIds]));
+  let firstWeek=weeks[0].period;sealedCalls=weeks[0].ids;
+  for(const w of weeks){
+   const m=(await q('select arbdesk_private.original_side_seal_members($1::uuid[]) m',[w.ids]))[0].m;
+   if(m.original_side_quotes.rows&&m.original_side_orders.rows&&m.original_side_settlements.rows){firstWeek=w.period;sealedCalls=w.ids;break;}
+  }
   const members=(await q('select arbdesk_private.original_side_seal_members($1::uuid[]) m',[sealedCalls]))[0].m,packetsOf=d=>Object.fromEntries(d.packets.map(x=>[x.table,x.rows]));
   const part={schema:1,period:firstWeek,part:1,calls:sealedCalls,rows:{},manifest:{}},rolling=structuredClone(data),all=packetsOf(data);
   for(const table of Object.keys(KEY)){
