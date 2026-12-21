@@ -11,7 +11,9 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 // no signed manifest, no trade left that prune_trades still needs a presence
 // row for, a lock and a count check. v_archive_by_city (the presence-reading
 // body of 20260913091000) answers as if nothing had been pruned, through
-// archive_city_presence_pruned; v_archive_daily reads only days the table keeps.
+// archive_city_presence_pruned, which keeps every removed day itself, so a
+// late row for an old day never seen before is counted and a row written again
+// for a removed day is not; v_archive_daily reads only days the table keeps.
 const BASE = `create role anon; create role authenticated; create role service_role bypassrls;
   set timezone='UTC';
   create table public.proprietary_data_manifests(dataset text);
@@ -71,6 +73,20 @@ const REF_DAILY = asQuery(DAILY, 'v_archive_daily');
     const r = (await db.query(`select public.prune_city_presence(91,true) r`)).rows[0].r;
     assert.equal(r.ok, false); assert.match(r.error, /not installed/);
     assert.equal((await db.query(`select to_regclass('public.v_prunable_city_presence') x`)).rows[0].x, null);
+    // The days must equal the removed days; no null day.
+    await assert.rejects(db.query(`insert into archive_city_presence_pruned(dataset,city_key,pruned_days,days)
+      values('Station observations','nyc',array[current_date],2)`), /archive_city_presence_pruned_days_counted/);
+    await assert.rejects(db.query(`insert into archive_city_presence_pruned(dataset,city_key,pruned_days,days)
+      values('Station observations','nyc',array[null::date],1)`), /archive_city_presence_pruned_no_null_day/);
+    await db.close();
+  }
+
+  // A table left by the earlier count-and-boundary draft is refused, not kept.
+  {
+    const db = new PGlite();
+    await db.exec(BASE + `create table public.archive_city_presence_pruned(dataset text, city_key text,
+      days bigint not null, before_day date not null, updated_at timestamptz, primary key(dataset, city_key));`);
+    await assert.rejects(db.exec(sql), /earlier count-and-boundary shape/);
     await db.close();
   }
 
@@ -182,12 +198,10 @@ const REF_DAILY = asQuery(DAILY, 'v_archive_daily');
   assert.equal(done.ok, true); assert.equal(done.deleted, doomed - 28);
   assert.equal(await total('archive_daily_city_presence'), before - doomed);
   assert.equal(Number((await one(`select count(*) n from archive_daily_city_presence where day<current_date-91`)).n), 0);
-  // The counts are exactly the removed rows, per dataset and city; the
-  // boundary is the cutoff of the last prune that removed a row of it (lagos
-  // had none left after the first).
-  await same(`select dataset, city_key, days, before_day from archive_city_presence_pruned`,
-    `select dataset, city_key, count(*)::bigint,
-            case when city_key='lagos' then current_date-125 else current_date-91 end
+  // The removed days are exactly the removed rows' days, per dataset and
+  // city, sorted, and days is their number.
+  await same(`select dataset, city_key, pruned_days, days from archive_city_presence_pruned`,
+    `select dataset, city_key, array_agg(day order by day), count(*)::int
        from ref_presence where day<current_date-91 group by 1,2`);
   // The page answers as if nothing had been pruned; the 90-day series too.
   await same('select * from v_archive_by_city', REF_BY_CITY);
@@ -201,8 +215,45 @@ const REF_DAILY = asQuery(DAILY, 'v_archive_daily');
   assert.equal((await pp('91,true')).would_delete, 1);
   assert.equal((await pp('91,false,null,1')).deleted, 1);
   await same('select * from v_archive_by_city', REF_BY_CITY);
-  assert.equal(Number((await one(`select days n from archive_city_presence_pruned
-    where dataset='Station observations' and city_key='chi'`)).n), 3);
+  const chiDays = async () => (await one(`select days, pruned_days::text d from archive_city_presence_pruned
+    where dataset='Station observations' and city_key='chi'`));
+  assert.equal((await chiDays()).days, 3);
+  const obsDays = async city => (await one(`select obs_days from v_archive_by_city where city_key=$1`, [city])).obs_days;
+  assert.equal(await obsDays('chi'), 5);
+
+  // A late or backfilled reading writes a row for an old day the city was
+  // never seen on (below the cutoff, not in pruned_days): the view counts it
+  // at once, and the next prune adds it to pruned_days as it removes it, so
+  // the count stays.
+  await db.exec(`insert into archive_daily_city_presence values('Station observations',current_date-170,'chi');
+                 insert into ref_presence values('Station observations',current_date-170,'chi');`);
+  assert.equal(await obsDays('chi'), 6);
+  await same('select * from v_archive_by_city', REF_BY_CITY);
+  assert.equal((await pp('91,true')).would_delete, 1);
+  assert.equal((await pp('91,false,null,1')).deleted, 1);
+  assert.equal(await obsDays('chi'), 6);
+  await same('select * from v_archive_by_city', REF_BY_CITY);
+  assert.equal((await chiDays()).days, 4);
+  assert.equal((await one(`select (current_date-170) = (select pruned_days[1] from archive_city_presence_pruned
+    where dataset='Station observations' and city_key='chi') x`)).x, true, 'pruned_days stays sorted');
+
+  // A row written again for a day already removed does not raise the count,
+  // and the next prune removes it without adding a day; in the same prune a
+  // new old day for another city is added.
+  await db.exec(`insert into archive_daily_city_presence values('Station observations',current_date-170,'chi'),
+                   ('Station observations',current_date-140,'chi'),('Station observations',current_date-110,'nyc');
+                 insert into ref_presence values('Station observations',current_date-110,'nyc');`);
+  assert.equal(await obsDays('chi'), 6);
+  assert.equal(await obsDays('nyc'), 11);
+  await same('select * from v_archive_by_city', REF_BY_CITY);
+  assert.equal((await pp('91,false,null,3')).deleted, 3);
+  assert.equal(await obsDays('chi'), 6);
+  assert.equal(await obsDays('nyc'), 11);
+  await same('select * from v_archive_by_city', REF_BY_CITY);
+  assert.equal((await chiDays()).days, 4);
+  await same(`select dataset, city_key, pruned_days, days from archive_city_presence_pruned`,
+    `select dataset, city_key, array_agg(day order by day), count(*)::int
+       from ref_presence where day<current_date-91 group by 1,2`);
   // A city observed for the first time from now on counts its new days.
   await db.exec(`insert into archive_daily_city_presence values('Station observations',current_date,'oslo');
                  insert into ref_presence values('Station observations',current_date,'oslo');`);
@@ -212,7 +263,7 @@ const REF_DAILY = asQuery(DAILY, 'v_archive_daily');
   await db.exec('set role anon');
   assert.equal(Number((await one(`select count(*) n from v_archive_by_city`)).n), 4);
   assert.deepEqual((await rows(`select city_key, obs_days from v_archive_by_city order by city_key`))
-    .map(r => `${r.city_key}:${r.obs_days}`), ['chi:5', 'lagos:3', 'nyc:10', 'oslo:1']);
+    .map(r => `${r.city_key}:${r.obs_days}`), ['chi:6', 'lagos:3', 'nyc:11', 'oslo:1']);
   await assert.rejects(db.query(`select * from v_prunable_city_presence`), /permission denied/);
   await db.exec('reset role');
 
@@ -246,5 +297,5 @@ const REF_DAILY = asQuery(DAILY, 'v_archive_daily');
   assert.equal((await one(`select has_function_privilege('service_role','prune_city_presence(integer,boolean,date,bigint)','execute') x`)).x, true);
 
   await db.close();
-  console.log('PASS: forecast-history-3: the Data Bank\'s city presence keeps 91 days; the prune refuses below its floor, without an explicit dry run, without the archive\'s count or with another, with a signed manifest, and while a trade before the cutoff still needs its presence row; it deletes exactly what it counted and counts the removed days per dataset and city; v_archive_by_city (as the page reads it) and v_archive_daily answer as before, a late row for a counted day is not counted twice, and sql/ad4_35\'s body is left alone; reclaim, SLA, autovacuum and grants; re-runnable');
+  console.log('PASS: forecast-history-3: the Data Bank\'s city presence keeps 91 days; the prune refuses below its floor, without an explicit dry run, without the archive\'s count or with another, with a signed manifest, and while a trade before the cutoff still needs its presence row; it deletes exactly what it counted and keeps the removed days per dataset and city; v_archive_by_city (as the page reads it) and v_archive_daily answer as before, a late row for a removed day is not counted twice, a late row for an old day never seen before is counted and stays counted after the next prune, and sql/ad4_35\'s body is left alone; reclaim, SLA, autovacuum and grants; re-runnable');
 })().catch(e => { console.error(e); process.exit(1); });

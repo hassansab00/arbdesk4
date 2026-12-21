@@ -328,7 +328,7 @@ NOT_MIRRORED = {
     "live_weather": "one row per city, overwritten every run; its readings are weather_observations",
     "book_ladder_cache": "a cache of book_snapshots, rebuilt by trigger",
     "archive_daily_city_presence": "rebuildable from data/archive; the prune's own coverage proof. From 24 Dec rows older than 91 days leave through the archive's city_presence files, which are its copy (sql/ad4_forecast_history_3.sql)",
-    "archive_city_presence_pruned": "per dataset and city, how many archive_daily_city_presence rows the archive removed and the day before which every one was counted, written by its prune for v_archive_by_city (24 Dec); rebuildable from the archive's city_presence files, which hold every row it counts. Never pruned",
+    "archive_city_presence_pruned": "per dataset and city, every day whose archive_daily_city_presence row the archive removed and their number, written by its prune for v_archive_by_city (24 Dec); rebuildable from the archive's city_presence files, which hold every row it counts. Never pruned",
     "archive_daily_rollup": "rebuildable from data/archive",
     "derived_model_forecast_scored": "five columns of each derived_model_forecast row the archive removed, written by its prune for the forward-skill view; the whole rows are in data/archive/model_predictions and the mirror's derived_model_forecast. Append-only, never pruned",
     "focus_sets": "seeded from the repository by its migration (data/eval/focus/, docs/FOCUS_PREREG.md); the repo is the source",
