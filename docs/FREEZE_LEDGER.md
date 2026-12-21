@@ -368,6 +368,23 @@ PYTHONPATH=scripts python -m pytest tests/test_freeze_ledger.py -q
 npm test --prefix tests/database        # includes freeze-ledger.cjs
 ```
 
+## 21 Dec: settlement stopped on the first confirmed band
+
+The 03:36Z tick of 21 Dec was the first to find a confirmed band for an open
+entry. Its settle step stopped with `KeyError: 'token_id'`, and so did every
+tick through 07:36Z (Actions logs). `reports.settle` pays on the entry's own
+token, and reads open entries from `v_freeze_ledger_book`, which selected every
+entry column but `token_id`. The unit tests built entries by hand with the
+key, so they never read the view's shape. Nothing was written: the step failed
+before its first insert.
+
+`20261227090000_the_freeze_ledger_book_carries_the_token.sql` appends
+`token_id` as the view's last column. Two tests now hold the shape:
+`test_the_book_view_carries_every_entry_key_settlement_reads` (every key
+`settle` reads is a column of the newest view definition; it fails without the
+migration) and the database contract, which reads an open entry's token back
+from the view.
+
 ## Verified and blocked
 
 **Verified:**
