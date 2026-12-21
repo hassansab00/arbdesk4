@@ -98,6 +98,9 @@ create or replace function refresh_calibration_adjustment(
 ) returns jsonb
 language plpgsql security definer
 set search_path = public, pg_temp
+-- 21 Dec: without this the planner nests the whole market-resolution
+-- aggregate inside a loop and the call passes 120 s (migration 20261227110000).
+set enable_nestloop = off
 as $ad4$
 declare
   v_rows int := 0;
