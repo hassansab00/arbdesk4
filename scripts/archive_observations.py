@@ -431,6 +431,51 @@ TABLES = {
                                   "text rejoins it (and market_rules_archived's sha256 checks it)",
         "content_addressed": True,
     },
+    # SUPERSEDED CAPACITY COMPUTATIONS (26 Dec; Hassan, 15 Dec: "Supabase
+    # keeps recent data only, full history in the private archive"; 18 Dec:
+    # the database under 425 MiB before 28 Dec). recompute_capacity_city
+    # inserts one row per city and UTC hour a day and nothing removed the old
+    # ones. Every reader takes the newest computation per city (v_city_stats,
+    # distinct on city_key by computed_at) or the 500 newest rows
+    # (signal_engine._context, scripts/signal_engine.py:388-390);
+    # v_prunable_capacity never offers a city's newest computation nor a row
+    # at or after the 500th-newest, and prune_capacity rolls back if either
+    # set moves (sql/ad4_short_windows.sql). The mirror copies the table by
+    # computed_at a whole UTC day a night, after the prune (mirror_to_repo,
+    # "append"); prune_capacity refuses a row computed since yesterday's UTC
+    # midnight. A later computation can make an older row prunable inside an
+    # archived range, so the file name carries its content.
+    "capacity": {
+        "table": "derived_capacity",
+        "read_from": "v_prunable_capacity",
+        "pk": "capacity_key",
+        # the table's composite primary key, which the view joins into `pk`
+        "pk_joins": ["city_key", "computed_at", "hour_utc"],
+        "cutoff_col": "computed_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_capacity",
+        "tag": "capacity-archive",
+        "columns": ["city_key", "computed_at", "hour_utc", "usd_at_2c", "usd_at_5c", "usd_at_10c",
+                    "usd_full", "live_bands"],
+        # TWO DAYS, WANTED AND FLOOR: no reader reads a superseded
+        # computation by age, and two days back is always before the midnight
+        # the mirror has reached; prune_capacity refuses under 2.
+        "keep_days": 2,
+        "min_keep_days": 2,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 5.8 MiB on the 21 Dec storage receipt is the table
+        # with its indexes; the row count and what this frees are not read here.
+        "bytes_per_row": None,
+        "content_addressed": True,
+        # No receipt: request_reclaim's live list is re-stated by other open
+        # changes, so this dataset does not ask it. Routine autovacuum is set
+        # by sql/ad4_short_windows.sql, and the files' space comes back with
+        # the table rewrites (20261219110000), not a receipt.
+        "reclaim": False,
+        "reclaim_note": "routine autovacuum (sql/ad4_short_windows.sql); the table rewrites return the "
+                        "files' space; request_reclaim is not asked",
+    },
     # FOUR FORECAST-HISTORY TABLES (19 Dec; Hassan, 15 Dec: "Supabase keeps
     # recent data only, full history in the private archive"; 18 Dec: move
     # all history out of Supabase before 28 Dec). Their readers, read one by
@@ -1319,17 +1364,21 @@ TABLES = {
                     "band_volume", "band_volume_24hr", "raw_book",
                     "no_best_bid", "no_best_ask", "no_book"],
         "bytes_per_row": 400,
-        # THREE DAYS AT FULL RESOLUTION (P1.6 phase 3, step 3.2, 29 Sep; it
-        # was 7, and 4 while over the high-water mark). The intra-day readers
-        # in Postgres read 48 hours at most (v_band_price_history,
-        # v_opportunity_context; checked 29 Sep), and three days is the
-        # shortest prune_books accepts. The one reader further back
-        # is the backtest, at 12:00 UTC on the day before each date, and it
-        # reads the pruned rows back from data/archive/books
-        # (scripts/book_history.py). Edges and signals still pin the books
-        # they cite until their own prune.
-        "keep_days": 3,
-        "min_keep_days": 3,
+        # TWO DAYS AT FULL RESOLUTION (26 Dec; three from 29 Sep, P1.6 phase
+        # 3, step 3.2). The intra-day readers in Postgres read 48 hours at
+        # most (v_band_price_history, sql/ad4_26_temp_trend.sql:345;
+        # v_opportunity_context, sql/ad4_22_opportunity_context.sql:111-128;
+        # checked again 26 Dec), and the cutoff is an instant, now() minus the
+        # keep (cutoff_for), which prune_books clamps to its own now(): a book
+        # leaves only once it is older than 48 hours at the prune, whatever
+        # the hour, and every later 48-hour read starts after that. Two days
+        # is the shortest prune_books accepts (sql/ad4_short_windows.sql).
+        # The one reader further back is the backtest, at 12:00 UTC on the
+        # day before each date, and it reads the pruned rows back from
+        # data/archive/books (scripts/book_history.py). Edges and signals
+        # still pin the books they cite until their own prune.
+        "keep_days": 2,
+        "min_keep_days": 2,
         "needs_feature_cache": False,
     },
 }

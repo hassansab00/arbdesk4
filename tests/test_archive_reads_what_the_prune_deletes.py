@@ -126,6 +126,9 @@ EXPORT_SOURCE = {
     # newest 100, as text with their sha256; the rows stay (26 Dec)
     "paper_order_payloads": "v_prunable_paper_order_payloads",
     "paper_plan_payloads": "v_prunable_paper_plan_payloads",
+    # capacity computations a newer one of their city superseded, below the
+    # 500 newest rows, with the three-column key joined into one (26 Dec)
+    "capacity": "v_prunable_capacity",
     "hit_forecasts": "v_prunable_hit_forecasts",
     # pg_cron's run history with each job's name joined in (16 Dec)
     "scheduler_runs": "v_prunable_scheduler_runs",
@@ -230,6 +233,7 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_market_rules": "ad4_bands_markets_history.sql",
         "v_prunable_paper_order_payloads": "ad4_paper_ledger_history.sql",
         "v_prunable_paper_plan_payloads": "ad4_paper_ledger_history.sql",
+        "v_prunable_capacity": "ad4_short_windows.sql",
         "v_prunable_hit_forecasts": "ad4_forecast_history_2.sql",
         "v_unarchived_ladders":           "../supabase/migrations/20261007190000_a_decided_bands_last_ladder_goes_to_the_repo.sql",
         "v_forecast_features_export":     "ad4_93_prune_forecast_features.sql",

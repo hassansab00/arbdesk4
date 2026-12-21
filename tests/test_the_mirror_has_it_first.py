@@ -39,7 +39,7 @@ BY_DAY = sorted(set(MIRRORED) - set(BY_DATE))
 
 
 def test_the_datasets_the_mirror_copies_by_day_are_marked():
-    assert MIRRORED == ["band_day_volume", "books", "call_record", "checkpoint_rows", "correlation", "forecast_features", "forecast_latest",
+    assert MIRRORED == ["band_day_volume", "books", "call_record", "capacity", "checkpoint_rows", "correlation", "forecast_features", "forecast_latest",
                         "forecast_models", "forecast_skill", "forecast_variables", "hit_forecasts",
                         "job_log", "live_capture", "market_rules", "model_payloads", "model_predictions", "model_skill", "probabilities",
                         "resolution_attempts", "s10_shadow", "trades", "variant_shadow", "verdicts"]
@@ -67,6 +67,7 @@ REFUSES_UNMIRRORED = {
     "verdicts": ("ad4_settlement_history.sql", "recorded_at"),
     "model_predictions": ("ad4_forecast_history_2.sql", "predicted_at"),
     "call_record": ("ad4_call_record_history.sql", "decided_at"),
+    "capacity": ("ad4_short_windows.sql", "computed_at"),
 }
 
 

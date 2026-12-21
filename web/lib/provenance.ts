@@ -1937,6 +1937,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "fact_checkpoint_outcome",
     "prediction_checkpoints"
   ],
+  "v_prunable_capacity": [
+    "derived_capacity"
+  ],
   "v_prunable_city_correlation": [
     "derived_city_correlation"
   ],

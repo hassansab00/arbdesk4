@@ -3479,3 +3479,69 @@ Left out, and why:
   `scripts/data_integrity.py`, read whole by calibration, the databank and
   paper settlement, and by whole-history browser pages (the reliability view
   on the opportunities page, the city hit history on the predictive page).
+
+### Shorter windows where no reader needs more (26 Dec 2026)
+
+Hassan, 15 Dec: "Supabase keeps recent data only, full history in the private
+archive"; 18 Dec: the database under 425 MiB before 28 Dec. Four windows were
+examined (`sql/ad4_short_windows.sql`, migration `20261226190000`). Rows still
+leave only through the verified archive. Two change; two are left as they are.
+
+**Order books keep two days, not three.** `prune_books` now refuses under 2
+(was 3) and the archive's `books` dataset keeps 2 days (wanted and floor). The
+cut is an instant, now() minus the keep (`cutoff_for` in
+`scripts/archive_observations.py`; `prune_books` clamps it to its own now()),
+not a date, so a book leaves only once it is more than 48 hours old at the
+prune, whatever hour the run starts. The two readers older than a day read
+`observed_at > now() - 48 hours` and nothing older: `v_band_price_history`
+(`sql/ad4_26_temp_trend.sql:345`) and the four probes of
+`v_opportunity_context` (`sql/ad4_22_opportunity_context.sql:108-130`). Every
+other book a reader needs is held by `v_prunable_books`, which is unchanged
+(a cited book, each market's first, a live band's newest, an unarchived
+ladder). Two outputs follow what the table holds rather than a window, and move
+one night earlier, as they did when the keep became 3 on 21 Dec:
+`recompute_capacity_city` sums every band's newest remaining book, and
+`book_ladder_cache`'s install-time backfill reads three days of books.
+Proven in PGlite (`tests/database/short-windows.cjs`): the floor, every guard,
+a book five minutes past 48 hours offered and one five minutes inside kept, and
+both readers' rows identical before and after the prune (EXCEPT ALL both ways).
+
+**Superseded capacity computations leave through the archive (new dataset
+`capacity`).** `recompute_capacity_city` appends one row per city and UTC hour
+a day; nothing removed the old ones. Every reader takes a city's newest
+computation (`v_city_stats`, distinct on city by computed_at), the 500 newest
+rows (`signal_engine._context`) or max(computed_at) (`v_data_freshness`); the
+Analytics page reads `v_city_stats`. `v_prunable_capacity` offers a row only
+when its city has a newer computation and it is older than the table's
+500th-newest row, so neither set can change; `prune_capacity` has the standard
+guards (floor 2, explicit dry run, the archive's exact count, signed manifest,
+nothing computed since yesterday's UTC midnight, a two-second lock wait) and
+rolls back unless every city's newest computation and every row at or after the
+500th-newest are exactly as before. Keep 2 days. It asks for no reclaim receipt
+(`"reclaim": False`): other open changes re-state `request_reclaim`'s live
+list; autovacuum is set by the migration, and the table is on `ad4_66`'s lists
+for a fresh install. `archive_capacity` is on the watchdog (job_sla, daily).
+
+**Left as they are:**
+
+* **`live_capture`**: no database code reads the `books` or `focus_book` kinds
+  (`live_capture_asof` reads report, hourly, hourly2, models1, models2,
+  hourly0, models0 and awc_metar; the other readers read awc_metar, wx_features,
+  models0, hourly0 or rows by capture_id; the tools that read books read the
+  mirror's CSVs). But `prune_live_capture` already cuts every kind at yesterday's
+  UTC midnight, and that midnight is also the mirror guard: the mirror copies a
+  day only after the prune. No kind can leave sooner without changing when the
+  mirror copies, which writers and the workflow order decide; not changed here.
+* **`mv_forecast_convergence_all`, 45 -> 30 days**: the Predictive page's
+  "Actual against predicted" panel reads every settled lead-1 row of the
+  selected cities up to 1,000 and computes its error, bias and within-a-bucket
+  figures over all of them; the funnel reads one city's newest 1,000. For a
+  selection with fewer than 1,000 rows in the window, days 31-45 are on the page
+  now and a 30-day view would drop them. How many rows each selection has is
+  not measured, so 30 is not shown to serve every reader. `derived_forecast_latest`
+  keeps its 46 days.
+
+Sizes (21 Dec storage receipt, whole tables with indexes): `book_snapshots`
+51.2 MiB before that night's prune, `derived_capacity` 5.8 MiB. What this frees
+is not measured; it will be read from the storage receipts after the first
+nights it runs.
