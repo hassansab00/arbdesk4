@@ -30,6 +30,12 @@
 -- nws 148 in 11; 'research': open_meteo_best_match 793. Service role only.
 -- ===========================================================================
 
+-- SUPERSEDED: v_hit_ladders is restated in sql/ad4_band_price_marks.sql (later in
+-- INSTALL_ORDER.txt), which reads a banked band's frozen marks
+-- (derived_band_price_marks / derived_city_day_price) before
+-- band_probabilities. Re-running this file alone puts the reader back
+-- on the table only, and history the prune has taken drops out: re-run
+-- sql/ad4_band_price_marks.sql after it.
 create or replace view public.v_hit_ladders as
 with day as (
   select o.city_key, o.for_date,

@@ -1027,6 +1027,48 @@ TABLES = {
         "bytes_per_row": None,
         "content_addressed": True,
     },
+    # FORECAST OUTCOMES (26 Dec; Hassan, 15 Dec: "Supabase keeps recent data
+    # only, full history in the private archive"; 18 Dec: all history out of
+    # Supabase before 28 Dec). The readers, read one by one, are in
+    # sql/ad4_forecast_outcome_totals.sql and docs/PLAN_PROGRESS.md (26 Dec).
+    #
+    # Every forecast against its outcome, by for_date. 46: the convergence
+    # views read the last 45 days; databank rewrites 7. The whole-history
+    # views read fact_forecast_outcome_compact beside the table (the columns
+    # they read of every removed row, written by the prune in the same
+    # transaction); forecast_postprocess reads its 365 days through
+    # scripts/forecast_outcome_history.py (the database's rows plus these
+    # files). The numbers are exported as Postgres's own text. The mirror
+    # copies the table by for_date once a day is 9 days old ("closed");
+    # prune_forecast_outcomes refuses a row captured since yesterday's UTC
+    # midnight. A databank run over a wider window can bank a key never banked
+    # before for a day already archived, and a later night exports it, so the
+    # file name carries its content.
+    "forecast_outcomes": {
+        "table": "fact_forecast_outcome",
+        "read_from": "v_prunable_forecast_outcomes",
+        "pk": "forecast_outcome_key",
+        "pk_joins": ["city_key", "for_date", "model", "lead_days"],
+        "cutoff_col": "for_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_forecast_outcomes",
+        "tag": "forecast-outcomes-archive",
+        "columns": ["city_key", "for_date", "model", "lead_days", "run_at", "forecast_max_c",
+                    "observed_max_c", "error_c", "abs_error_c", "obs_source", "n_obs", "captured_at"],
+        "keep_days": 46,
+        "min_keep_days": 46,
+        "mirror_first": True,
+        "mirrored_by_date": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 17.8 MiB on 21 Dec is the table with its indexes, and
+        # the row count is not read here.
+        "bytes_per_row": None,
+        # request_reclaim is not re-stated for this table
+        # (sql/ad4_forecast_outcome_totals.sql sets its routine autovacuum).
+        "reclaim": False,
+        "reclaim_note": "routine autovacuum (sql/ad4_forecast_outcome_totals.sql); no receipt asked for",
+        "content_addressed": True,
+    },
     "observations": {
         "table": "weather_observations",
         "pk": "obs_id",
@@ -1432,6 +1474,16 @@ TABLES = {
     # mirror_to_repo copies the table by computed_at after the prune;
     # prune_band_probabilities refuses a row computed since yesterday's
     # midnight.
+    # A BANKED BAND'S MARKS ARE FROZEN, THEN ITS ROWS GO (26 Dec,
+    # sql/ad4_band_price_marks.sql): once fact_band_outcome holds a band, its
+    # pre-day, eve and priced rows are copied into derived_band_price_marks,
+    # and a city-day's published ladder into derived_city_day_price, and the
+    # readers take them from there; the view then offers every row of such a
+    # band but its newest and one an edge cites. Which rows it offers does not
+    # depend on whether the marks are frozen yet, so the export and the prune
+    # count the same rows. prune_band_probabilities freezes them itself before
+    # it deletes; `freeze_rpc` does it once before the export too, so the
+    # prune's own transaction has little left to copy.
     "probabilities": {
         "table": "band_probabilities",
         "read_from": "v_prunable_band_probabilities",
@@ -1439,6 +1491,7 @@ TABLES = {
         "cutoff_col": "resolution_date",
         "cutoff_is_date": True,
         "prune_rpc": "prune_band_probabilities",
+        "freeze_rpc": "freeze_band_price_marks",
         "tag": "probabilities-archive",
         "columns": ["prob_id", "band_id", "computed_at", "forecast_version", "calibration_version",
                     "raw_prob", "calibrated_prob", "input_forecast_run", "input_book_snapshot",
@@ -2613,12 +2666,27 @@ def export_one(spec, name, args):
                                           "keep_days": keep_days, "storage": pressure})
             return 1
 
+    # 1d - MARKS FROZEN BEFORE THE EXPORT (26 Dec). Idempotent, and the rows
+    # the view offers do not depend on it: it only leaves the prune less to
+    # copy inside its own transaction, which freezes whatever is still due
+    # before it deletes. A failure here is logged and the export goes on.
+    freeze = None
+    if spec.get("freeze_rpc"):
+        try:
+            freeze = _rpc(spec["freeze_rpc"])
+            print(f"{spec['freeze_rpc']}: {freeze}")
+        except Exception as e:
+            freeze = {"ok": False, "error": str(e)[:300]}
+            print(f"  ! {spec['freeze_rpc']} failed ({e}); the prune freezes before it deletes",
+                  file=sys.stderr)
+
     # 2 - export
     print(f"reading {read_source(spec)} older than {cutoff.isoformat()} ...")
     blob, n_rows, lo, hi = export_cold(spec, cutoff)
     if not n_rows:
         print(f"nothing older than {cutoff} - nothing to archive.")
-        log_run(job, "ok", 0, {"keep_days": keep_days, "storage": pressure})
+        log_run(job, "ok", 0, {"keep_days": keep_days, "storage": pressure,
+                               **({"freeze": freeze} if freeze is not None else {})})
         return 0
 
     asset_name = archive_asset_name(name, spec, lo, hi, blob)
@@ -2677,6 +2745,8 @@ def export_one(spec, name, args):
         "cutoff": prune_args["p_before"], "keep_days": keep_days, "storage": pressure,
         "exported_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
+    if freeze is not None:
+        pending[name]["freeze"] = freeze
     save_pending(pending)
     return 0
 

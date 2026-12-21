@@ -8,10 +8,14 @@ ROOT = Path(__file__).resolve().parents[1]
 SQL = (ROOT / "sql/ad4_66_reclaim_archived_tables.sql").read_text()
 # pg_cron's run history (16 Dec) is the one archived table outside public: an
 # extension's own table, kept by routine autovacuum, with no receipt asked for.
+# fact_forecast_outcome (26 Dec) asks for no receipt either: its file sets its
+# routine autovacuum instead of re-stating request_reclaim's list.
+NO_RECEIPT = {"fact_forecast_outcome": "sql/ad4_forecast_outcome_totals.sql"}
 # A dataset that deletes no row (the payload strips, 26 Dec) asks for none
 # either: it says why, and its table is in the list only if another dataset
 # of the same table deletes rows.
-PUBLIC = [s for s in ao.TABLES.values() if "." not in s["table"] and s.get("reclaim", True)]
+PUBLIC = [s for s in ao.TABLES.values() if "." not in s["table"] and s["table"] not in NO_RECEIPT
+          and s.get("reclaim", True)]
 
 
 def test_the_one_table_outside_public_asks_for_no_receipt():
@@ -26,15 +30,16 @@ def test_a_dataset_that_asks_no_receipt_says_why():
     quiet = {n: s for n, s in ao.TABLES.items() if s.get("reclaim", True) is False}
     # pg_cron's run history, the ladders' stamp, the ten payload strips and the
     # capacity rows, whose autovacuum ad4_66 sets but whose live receipt list no
-    # migration re-states (26 and 27 Dec)
+    # migration re-states (26 and 27 Dec); and the forecast outcomes, whose file
+    # sets their routine autovacuum (NO_RECEIPT above)
     assert set(quiet) == {"scheduler_runs", "ladders", "job_log_details", "signal_payloads", "model_configs",
                           "mos_payloads", "day_review_payloads", "paper_activity_payloads",
                           "resolution_payloads", "s10_inputs_payloads", "capacity",
-                          "evidence_raw_payloads", "checkpoint_context_payloads"}
+                          "evidence_raw_payloads", "checkpoint_context_payloads", "forecast_outcomes"}
     for name, s in quiet.items():
         assert s["reclaim"] is False
         assert s.get("reclaim_note") or name == "ladders"
-        if name not in ("ladders", "scheduler_runs", "capacity"):
+        if name not in ("ladders", "scheduler_runs", "capacity", "forecast_outcomes"):
             assert "nothing deleted" in s["reclaim_note"]
     sql = (ROOT / "sql/ad4_payload_strips.sql").read_text()
     for t in ("model_versions", "derived_mos_forecast", "derived_day_review"):
@@ -80,3 +85,17 @@ def test_the_archive_records_the_maintenance_receipt():
     prune = code[code.index("def prune_one("):code.index("def request_reclaim(")]
     assert 'reclaim = request_reclaim(spec["table"])' in prune
     assert '"reclaim": reclaim' in prune
+
+
+def test_a_public_table_that_asks_no_receipt_sets_its_own_autovacuum():
+    """The one public table the archive prunes without a receipt is kept by the
+    same routine autovacuum, set in its own file, and never asks for one."""
+    for table, path in NO_RECEIPT.items():
+        specs = [s for s in ao.TABLES.values() if s["table"] == table]
+        assert specs and all(s["reclaim"] is False and s["reclaim_note"] for s in specs)
+        sql = (ROOT / path).read_text()
+        assert (f"alter table public.{table} set (autovacuum_enabled=true, autovacuum_vacuum_scale_factor=0.05, "
+                "autovacuum_vacuum_threshold=1000, autovacuum_analyze_scale_factor=0.05, "
+                "autovacuum_analyze_threshold=500)") in sql
+        assert "create or replace function public.request_reclaim" not in sql
+        assert "'" + table + "'" not in SQL

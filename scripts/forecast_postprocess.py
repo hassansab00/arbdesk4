@@ -496,9 +496,15 @@ def load_evidence(lookback_days=365, verified_only=True, eligibility=None):
     # The order has to be UNIQUE or pagination skips rows: the primary key is
     # (city_key, for_date, model, lead_days), and leaving `model` out of the
     # sort leaves ties for the server to break however it likes between pages.
-    rows = rest_all("v_verified_fact_forecast_outcome", params,
-                    order="city_key.asc,for_date.asc,lead_days.asc,model.asc",
-                    page_size=1000)
+    #
+    # THROUGH THE ARCHIVE (26 Dec): fact_forecast_outcome keeps 46 days, so
+    # the older days of the 365 come from data/archive/forecast_outcomes,
+    # kept on the view's own verification (scripts/forecast_outcome_history.py).
+    import forecast_outcome_history
+    rows = forecast_outcome_history.read("v_verified_fact_forecast_outcome", params,
+                                         rest_all_fn=rest_all,
+                                         order="city_key.asc,for_date.asc,lead_days.asc,model.asc",
+                                         page_size=1000)
     counts = {"verified_fact_rows": len(rows), "accepted_point_rows": 0,
               "excluded_bucket_or_missing_truth": 0, "excluded_point_mismatch": 0}
     if rows:

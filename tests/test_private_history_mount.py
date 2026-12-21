@@ -43,14 +43,15 @@ def test_selects_complete_datasets_without_shortening_the_original_history(histo
     selected = prepare.history_paths(root, commit, ['forecasts', 'forecast_models'])
     assert len(selected) == 2
     assert all('/forecast' in p for p in selected)
-    assert len(prepare.history_paths(root, commit, list(prepare.HISTORY))) == len(prepare.HISTORY) == 11
+    assert len(prepare.history_paths(root, commit, list(prepare.HISTORY))) == len(prepare.HISTORY) == 12
     for bad in ([], ['forecasts', 'forecasts'], ['original_side_evidence'], ['../forecasts']):
         with pytest.raises(ValueError):prepare.history_paths(root, commit, bad)
 
 
 def test_a_dataset_never_archived_yet_mounts_nothing_and_any_other_missing_one_refuses(history):
-    """forecast_skill (19 Dec), model_predictions and hit_forecasts (22 Dec)
-    and call_record (23 Dec) have no index entry until their first prune;
+    """forecast_skill (19 Dec), model_predictions and hit_forecasts (22 Dec),
+    call_record (23 Dec) and forecast_outcomes (26 Dec) have no index entry
+    until their first prune;
     their readers then read the database alone. A missing established dataset
     is still a refusal."""
     root, commit = history
@@ -59,6 +60,7 @@ def test_a_dataset_never_archived_yet_mounts_nothing_and_any_other_missing_one_r
     del index['datasets']['model_predictions']
     del index['datasets']['hit_forecasts']
     del index['datasets']['call_record']
+    del index['datasets']['forecast_outcomes']
     del index['datasets']['probabilities']
     (root / reader.INDEX).write_text(json.dumps(index))
     receipt = json.loads((root / reader.RECEIPT).read_text())
@@ -67,7 +69,7 @@ def test_a_dataset_never_archived_yet_mounts_nothing_and_any_other_missing_one_r
     git(root, 'add', '.');git(root, 'commit', '-qm', 'Synthetic index before the first skill and forecast prunes')
     commit = git(root, 'rev-parse', 'HEAD')
     selected = prepare.history_paths(root, commit, ['forecasts', 'forecast_skill', 'model_predictions', 'hit_forecasts',
-                                                    'call_record'])
+                                                    'call_record', 'forecast_outcomes'])
     assert selected == ['data/archive/forecasts/forecasts-2026-10-01-to-2026-10-01.csv.gz']
     with pytest.raises(KeyError):prepare.history_paths(root, commit, ['forecasts', 'probabilities'])
 

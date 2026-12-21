@@ -45,6 +45,8 @@ SLA_ADDED = [MIGRATIONS / "20261011160000_the_trade_backfill_joins_the_watchdog.
              MIGRATIONS / "20261226140000_bands_markets_history.sql",
              # the paper ledger's payload archive datasets (26 Dec)
              MIGRATIONS / "20261226150000_paper_ledger_history.sql",
+             # the forecast outcomes' archive dataset (26 Dec)
+             MIGRATIONS / "20261227160000_forecast_outcome_totals.sql",
              # five tables' payload archive datasets (26 Dec)
              MIGRATIONS / "20261227120000_payload_strips.sql",
              # three append-only tables' payload archive datasets (26 Dec)
