@@ -257,7 +257,13 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # which are never offered, and every row stays. 30, the window
               # asked for
               "paper_order_payloads": 30,
-              "paper_plan_payloads": 30}
+              "paper_plan_payloads": 30,
+              # every forecast against its outcome (26 Dec): the convergence
+              # views read 45 days; the whole-history views read
+              # fact_forecast_outcome_compact beside the table, and
+              # forecast_postprocess its 365 days through the archive
+              # (forecast_outcome_history)
+              "forecast_outcomes": 46}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")

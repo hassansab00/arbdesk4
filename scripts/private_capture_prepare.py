@@ -21,12 +21,13 @@ HISTORY = {'forecasts': 'weather_forecasts', 'forecast_models': 'weather_forecas
            'ladders': 'book_snapshots', 'probabilities': 'band_probabilities',
            'resolution': 'paper_resolution_evidence', 'forecast_skill': 'derived_forecast_skill',
            'model_predictions': 'derived_model_forecast', 'hit_forecasts': 'derived_hit_forecasts',
-           'call_record': 'checkpoint_call_record'}
+           'call_record': 'checkpoint_call_record', 'forecast_outcomes': 'fact_forecast_outcome'}
 # A dataset the archive may not have written yet: before its first prune the
 # private index has no entry, and its reader reads the database alone
-# (skill_history, forecast_history and call_record_history refuse if a prune
-# is logged and its file is not mounted).
-NOT_YET_ARCHIVED = {'forecast_skill', 'model_predictions', 'hit_forecasts', 'call_record'}
+# (skill_history, forecast_history, call_record_history and
+# forecast_outcome_history refuse if a prune is logged and its file is not
+# mounted).
+NOT_YET_ARCHIVED = {'forecast_skill', 'model_predictions', 'hit_forecasts', 'call_record', 'forecast_outcomes'}
 # The PolyTherm fitted-weather engine (scripts/ptw/engine.py). It is not a
 # data file with a row receipt: the engine verifies itself against the
 # MANIFEST.json SHA-256 that ArbDesk4 pins, and refuses anything else. Its

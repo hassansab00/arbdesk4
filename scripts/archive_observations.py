@@ -628,6 +628,48 @@ TABLES = {
         "bytes_per_row": None,
         "content_addressed": True,
     },
+    # FORECAST OUTCOMES (26 Dec; Hassan, 15 Dec: "Supabase keeps recent data
+    # only, full history in the private archive"; 18 Dec: all history out of
+    # Supabase before 28 Dec). The readers, read one by one, are in
+    # sql/ad4_forecast_outcome_totals.sql and docs/PLAN_PROGRESS.md (26 Dec).
+    #
+    # Every forecast against its outcome, by for_date. 46: the convergence
+    # views read the last 45 days; databank rewrites 7. The whole-history
+    # views read fact_forecast_outcome_compact beside the table (the columns
+    # they read of every removed row, written by the prune in the same
+    # transaction); forecast_postprocess reads its 365 days through
+    # scripts/forecast_outcome_history.py (the database's rows plus these
+    # files). The numbers are exported as Postgres's own text. The mirror
+    # copies the table by for_date once a day is 9 days old ("closed");
+    # prune_forecast_outcomes refuses a row captured since yesterday's UTC
+    # midnight. A databank run over a wider window can bank a key never banked
+    # before for a day already archived, and a later night exports it, so the
+    # file name carries its content.
+    "forecast_outcomes": {
+        "table": "fact_forecast_outcome",
+        "read_from": "v_prunable_forecast_outcomes",
+        "pk": "forecast_outcome_key",
+        "pk_joins": ["city_key", "for_date", "model", "lead_days"],
+        "cutoff_col": "for_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_forecast_outcomes",
+        "tag": "forecast-outcomes-archive",
+        "columns": ["city_key", "for_date", "model", "lead_days", "run_at", "forecast_max_c",
+                    "observed_max_c", "error_c", "abs_error_c", "obs_source", "n_obs", "captured_at"],
+        "keep_days": 46,
+        "min_keep_days": 46,
+        "mirror_first": True,
+        "mirrored_by_date": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 17.8 MiB on 21 Dec is the table with its indexes, and
+        # the row count is not read here.
+        "bytes_per_row": None,
+        # request_reclaim is not re-stated for this table
+        # (sql/ad4_forecast_outcome_totals.sql sets its routine autovacuum).
+        "reclaim": False,
+        "reclaim_note": "routine autovacuum (sql/ad4_forecast_outcome_totals.sql); no receipt asked for",
+        "content_addressed": True,
+    },
     "observations": {
         "table": "weather_observations",
         "pk": "obs_id",
