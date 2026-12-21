@@ -88,7 +88,7 @@ const TABLES = `
       const r = (await db.query(`select public.${fn}(7,true) r`)).rows[0].r;
       assert.equal(r.ok, false); assert.match(r.error, /not installed/, fn);
     }
-    const r = (await db.query(`select public.prune_day_review_payloads(10,true) r`)).rows[0].r;
+    const r = (await db.query(`select public.prune_day_review_payloads(31,true) r`)).rows[0].r;
     assert.equal(r.ok, false); assert.match(r.error, /not installed/);
     await db.close();
   }
@@ -239,7 +239,7 @@ const TABLES = `
         pd = a => prune('prune_day_review_payloads', a);
 
   // Guards, each refusing without changing anything.
-  for (const [p, floor] of [[pj, 7], [ps, 7], [pm, 2], [po, 2], [pd, 10]]) {
+  for (const [p, floor] of [[pj, 7], [ps, 7], [pm, 2], [po, 2], [pd, 31]]) {
     assert.match((await p(`${floor - 1},true`)).error, new RegExp(`at least ${floor}`));
     assert.match((await p('null,true')).error, /at least/);
     assert.match((await p(`${floor},null`)).error, /explicit/);
@@ -263,8 +263,9 @@ const TABLES = `
       calls_moved is not null c,afternoon_moved is not null a,models_moved is not null m,surprises_moved is not null s
       from v_prunable_day_review_payloads order by city_key,target_date desc`);
   const byCity = c => offeredReviews.filter(r => r.city_key === c);
-  assert.deepEqual(byCity('A').map(r => r.ago), Array.from({ length: 30 }, (_, i) => i + 11));   // 11..40
-  assert.ok(byCity('A').every(r => r.c && r.a && r.m && r.s === (r.ago > 31)));
+  assert.deepEqual(byCity('A').map(r => r.ago), Array.from({ length: 9 }, (_, i) => i + 32));   // 32..40
+  // all four parts together, past 31 days: a row's parts never change once offered
+  assert.ok(byCity('A').every(r => r.c && r.a && r.m && r.s));
   assert.equal(byCity('B').length, 0);
   assert.deepEqual(byCity('C').map(r => r.ago), [57]);
   assert.equal(byCity('D').length, 0);
@@ -278,15 +279,16 @@ const TABLES = `
   assert.equal((await ps('7,true')).would_delete, 2);
   assert.equal((await pm('2,true')).would_delete, 1);
   assert.equal((await po('2,true')).would_delete, 2);
-  assert.equal((await pd('10,true')).would_delete, 32);
-  assert.equal((await pd(`10,true,(now() at time zone 'UTC')::date-40`)).would_delete, 1);
+  assert.equal((await pd('31,true')).would_delete, 11);
+  assert.equal((await pd(`31,true,(now() at time zone 'UTC')::date-40`)).would_delete, 1);
+  assert.match((await pd('30,true')).error, /at least 31/);
   for (const [p, a] of [[pj, '7,false,null,2'], [ps, '7,false,null,3'], [pm, '2,false,null,2'],
-                        [po, '2,false,null,1'], [pd, '10,false,null,31']])
+                        [po, '2,false,null,1'], [pd, '31,false,null,10']])
     assert.match((await p(a)).error, /count mismatch/);
   // A signed dataset of the table refuses.
   for (const [p, a, ds] of [[pj, '7,false,null,3', 'ingest_log'], [ps, '7,false,null,2', 'signals'],
                             [pm, '2,false,null,1', 'model_versions'], [po, '2,false,null,2', 'derived_mos_forecast'],
-                            [pd, '10,false,null,32', 'derived_day_review']]) {
+                            [pd, '31,false,null,11', 'derived_day_review']]) {
     await db.query(`insert into proprietary_data_manifests values($1)`, [ds]);
     assert.match((await p(a)).error, /signed/);
     await db.exec(`delete from proprietary_data_manifests`);
@@ -311,7 +313,7 @@ const TABLES = `
     create table x_sig as select * from v_prunable_signal_payloads where fired_at<now()-interval '7 days';
     create table x_mod as select * from v_prunable_model_configs where created_at<now()-interval '2 days';
     create table x_mos as select * from v_prunable_mos_payloads where computed_at<now()-interval '2 days';
-    create table x_rev as select * from v_prunable_day_review_payloads where target_date<(now() at time zone 'UTC')::date-10;`);
+    create table x_rev as select * from v_prunable_day_review_payloads where target_date<(now() at time zone 'UTC')::date-31;`);
 
   // signal_inputs takes decision_inputs first (PRUNE_BEFORE); then signal 5
   // enters the set, marker and all, on a later night.
@@ -325,8 +327,8 @@ const TABLES = `
   const ds = await ps('7,false,null,3'); assert.equal(ds.ok, true); assert.equal(ds.deleted, 3); assert.equal(ds.parts, 3);
   const dm = await pm('2,false,null,1'); assert.equal(dm.ok, true); assert.equal(dm.deleted, 1);
   const dmo = await po('2,false,null,2'); assert.equal(dmo.ok, true); assert.equal(dmo.deleted, 2); assert.equal(dmo.parts, 3);
-  const dd = await pd('10,false,null,32'); assert.equal(dd.ok, true); assert.equal(dd.deleted, 32);
-  assert.equal(dd.parts, 30 * 3 + 9 + 4 + 1);   // A: 30 rows x 3 and 9 surprises; C: 4; F: 1
+  const dd = await pd('31,false,null,11'); assert.equal(dd.ok, true); assert.equal(dd.deleted, 11);
+  assert.equal(dd.parts, 9 * 4 + 4 + 1);   // A: 9 rows x 4 parts; C: 4; F: 1
   assert.equal(Number(await n('select count(*) n from research_captures')), captures, 'no research capture was written');
 
   // No row left or came; the named columns and keys alone changed.
@@ -354,10 +356,11 @@ const TABLES = `
   assert.deepEqual((await one(`select calibration from derived_mos_forecast where city_key='nyc'`)).calibration, {});
   const a20 = await one(`select calls,afternoon,models,surprises from derived_day_review
                           where city_key='A' and target_date=(now() at time zone 'UTC')::date-20`);
-  assert.deepEqual([a20.calls, a20.afternoon, a20.models], [[], {}, {}]);
-  assert.deepEqual(a20.surprises, JSON.parse(surp));
-  const a35 = await one(`select surprises from derived_day_review where city_key='A' and target_date=(now() at time zone 'UTC')::date-35`);
-  assert.deepEqual(a35.surprises, []);
+  // 20 days old: not yet offered, so every part is as written
+  assert.deepEqual([a20.calls, a20.afternoon, a20.models, a20.surprises],
+                   [JSON.parse(calls), JSON.parse(aft), JSON.parse(models), JSON.parse(surp)]);
+  const a35 = await one(`select calls,afternoon,models,surprises from derived_day_review where city_key='A' and target_date=(now() at time zone 'UTC')::date-35`);
+  assert.deepEqual([a35.calls, a35.afternoon, a35.models, a35.surprises], [[], {}, {}, []]);
 
   // Every column comes back exactly from the archive's text: each table with
   // its parts put back is the table as it was, both ways.
@@ -436,7 +439,7 @@ const TABLES = `
   assert.equal((await ps('7,true')).would_delete, 0);
   assert.equal((await pm('2,true')).would_delete, 0);
   assert.equal((await po('2,true')).would_delete, 0);
-  assert.equal((await pd('10,true')).would_delete, 0);
+  assert.equal((await pd('31,true')).would_delete, 0);
 
   // The pipeline panel's guard: 400 newer rows of its jobs, logged before
   // tonight, and the old tick may go.
@@ -448,8 +451,8 @@ const TABLES = `
   // A writer rewriting a stripped review puts it back in the set; the record
   // keeps both strips.
   await db.exec(`update derived_day_review set calls='[{"again":1}]' where city_key='C'`);
-  assert.equal((await pd('10,true')).would_delete, 1);
-  assert.equal((await pd('10,false,null,1')).parts, 1);
+  assert.equal((await pd('31,true')).would_delete, 1);
+  assert.equal((await pd('31,false,null,1')).parts, 1);
   assert.equal(await n(`select count(*) n from archived_payload_parts where dataset='day_review_payloads'
                          and row_key=jsonb_build_array('C',(now() at time zone 'UTC')::date-57)::text and column_name='calls'`), 2);
 
@@ -465,7 +468,7 @@ const TABLES = `
   const views = ['archived_payload_parts', 'v_prunable_job_log_details', 'v_prunable_signal_payloads',
                  'v_prunable_model_configs', 'v_prunable_mos_payloads', 'v_prunable_day_review_payloads'];
   const fns = ['prune_job_log_details(7,true)', 'prune_signal_payloads(7,true)', 'prune_model_configs(2,true)',
-               'prune_mos_payloads(2,true)', 'prune_day_review_payloads(10,true)', 'payload_strips_receipt()'];
+               'prune_mos_payloads(2,true)', 'prune_day_review_payloads(31,true)', 'payload_strips_receipt()'];
   for (const role of ['anon', 'authenticated']) {
     await db.exec(`set role ${role}`);
     for (const t of views) await assert.rejects(db.query(`select * from ${t}`), /permission denied/);

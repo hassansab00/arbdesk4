@@ -37,7 +37,7 @@ DATASETS = {
     "model_configs": ("model_versions", "v_prunable_model_configs", "prune_model_configs", "created_at", 2, True, False),
     "mos_payloads": ("derived_mos_forecast", "v_prunable_mos_payloads", "prune_mos_payloads", "computed_at", 2, False, False),
     "day_review_payloads": ("derived_day_review", "v_prunable_day_review_payloads", "prune_day_review_payloads",
-                            "target_date", 10, True, True),
+                            "target_date", 31, True, True),
 }
 
 
@@ -214,7 +214,7 @@ def test_the_day_review_keeps_what_the_popup_and_the_validation_read():
     assert "for s in r.get('surprises') or []:" in validation
     assert "f.target_date < b.today - 31 and jsonb_typeof(f.surprises)='array'" in view
     for col in ("calls", "afternoon", "models"):
-        assert f"f.target_date < b.today - 10 and jsonb_typeof(f.{col})" in view
+        assert f"f.target_date < b.today - 31 and jsonb_typeof(f.{col})" in view
     # the writer sends no computed_at, so a rewrite keeps the first one
     writer = (ROOT / "tools" / "wxpredict" / "day_review.py").read_text()
     assert '"computed_at"' not in writer and "upsert_replace(TABLE, rows" in writer

@@ -262,13 +262,14 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # stays; each keep is the widest window a reader of the column
               # reads (v_run_arrivals 7 days of the clock's detail; the
               # databank 7 days of signals; no reader of model configs, the
-              # mirror a night; the engine 36 hours of MOS rows; the mirror
-              # copies a day review at 9 days)
+              # mirror a night; the engine 36 hours of MOS rows; and
+              # predictive validation reads 30 days of a review's surprises,
+              # with all four of its parts moving together)
               "job_log_details": 7,
               "signal_payloads": 7,
               "model_configs": 2,
               "mos_payloads": 2,
-              "day_review_payloads": 10,
+              "day_review_payloads": 31,
               # the bulky jsonb of three append-only tables (26 Dec): no
               # reader reads a paper activity row's venue record at any age
               # (each desk's newest 100 are never offered); a cited proof's

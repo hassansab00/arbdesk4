@@ -548,10 +548,12 @@ TABLES = {
                     "afternoon_sha256", "afternoon_moved", "afternoon_moved_sha256",
                     "models_sha256", "models_moved", "models_moved_sha256",
                     "surprises_sha256", "surprises_moved", "surprises_moved_sha256"],
-        # 10, wanted and floor: the mirror copies a review 9 days after its
-        # date; prune_day_review_payloads refuses under 10.
-        "keep_days": 10,
-        "min_keep_days": 10,
+        # 31, wanted and floor: predictive validation reads 30 days of
+        # surprises, and all four parts move together so a row's parts never
+        # change once offered (Codex on #618); prune_day_review_payloads
+        # refuses under 31. The mirror copies a review 9 days after its date.
+        "keep_days": 31,
+        "min_keep_days": 31,
         "mirror_first": True,
         "mirrored_by_date": True,
         "needs_feature_cache": False,
@@ -2316,7 +2318,7 @@ def finish_stranded_export(spec, name, keep_days):
               f"prune; nothing new is exported for {name} until it has.")
         return 0
 
-    if ok and committed and spec.get("pk_is_exported_because"):
+    if ok and committed and (spec.get("pk_is_exported_because") or spec.get("pk_joins")):
         resumed = resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days)
         if resumed is not None:
             return resumed
@@ -2331,14 +2333,23 @@ def finish_stranded_export(spec, name, keep_days):
     return 1
 
 
-def _keys_in(blob, pk):
+def _keys_in(blob, pk, joins=None):
     """The primary keys a gzipped CSV export holds, as the strings it stores,
     or None for a file written before its dataset exported the key (books
-    before 21 Dec)."""
+    before 21 Dec).
+
+    A dataset whose key joins several columns (pk_joins) does not export the
+    joined key; its key is then the tuple of those columns as the file stores
+    them. The live side is read by the same exporter, so both sides spell each
+    value the same way (Codex on #618: a capacity export stranded by a later
+    recomputation could otherwise never settle)."""
     reader = csv.DictReader(io.StringIO(gzip.decompress(blob).decode()))
-    if pk not in (reader.fieldnames or []):
-        return None
-    return {row[pk] for row in reader}
+    fields = reader.fieldnames or []
+    if pk in fields:
+        return {row[pk] for row in reader}
+    if joins and all(c in fields for c in joins):
+        return {tuple(row[c] for c in joins) for row in reader}
+    return None
 
 
 def _parse_cutoff(spec, through):
@@ -2377,7 +2388,7 @@ def resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days)
         return None
     pk = spec["pk"]
     with open(os.path.join(_root(), rel), "rb") as fh:
-        file_keys = _keys_in(fh.read(), pk)
+        file_keys = _keys_in(fh.read(), pk, spec.get("pk_joins"))
     if file_keys is None:
         print(f"{name}: {rel} was written without {pk}; not resuming by key.", file=sys.stderr)
         return None
@@ -2387,7 +2398,7 @@ def resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days)
         print(f"{name}: the live set older than {through} moved while it was read "
               f"({left:,} then {n_rows:,}); not resuming by key.", file=sys.stderr)
         return None
-    live_keys = _keys_in(blob, pk)
+    live_keys = _keys_in(blob, pk, spec.get("pk_joins"))
     base = {"asset": last["asset"], "cutoff": through, "keep_days": keep_days,
             "resumed": True, "prune_rows": left,
             "exported_at": last.get("archived_at")}
@@ -2409,8 +2420,10 @@ def resume_stranded_by_key(spec, name, last, rel, got, left, through, keep_days)
         w.writeheader()
         n_rest, lo, hi = 0, None, None
         cut_col = spec["cutoff_col"]
+        joins = spec.get("pk_joins")
         for row in reader:
-            if row[pk] in file_keys:
+            key = row[pk] if pk in row else tuple(row[c] for c in joins)
+            if key in file_keys:
                 continue
             w.writerow(row)
             n_rest += 1

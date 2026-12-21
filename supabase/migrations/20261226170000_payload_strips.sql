@@ -29,7 +29,7 @@
 --   mos_payloads         derived_mos_forecast.calibration and inputs, whole,
 --                        to '{}'
 --   day_review_payloads  derived_day_review.calls ('[]'), afternoon ('{}'),
---                        models ('{}') after 10 days; surprises ('[]') after 31
+--                        models ('{}') and surprises ('[]'), together, after 31
 --
 -- ---------------------------------------------------------------------------
 -- 1. job_log_details: ingest_log.detail. ingest_log has no trigger and no
@@ -146,9 +146,9 @@
 --
 -- 5. day_review_payloads: derived_day_review (all jsonb not null:
 -- models '{}', afternoon '{}', surprises '[]', calls '[]';
--- 20261013020000:32-36). calls, afternoon and models move 10 days after
--- target_date (floor 10); surprises 31 days after, because
--- scripts/predictive_validation.py:666-675 reads target_date >= today - 30
+-- 20261013020000:32-36). All four move together, 31 days after target_date
+-- (floor 31), because scripts/predictive_validation.py:666-675 reads
+-- target_date >= today - 30
 -- and its diagnostic reads surprises (:503-511) - the other fields it reads
 -- (peak_local_hour, usual_peak_hour, forecast_error_c, winner_band_id,
 -- computed_at; :246-270, :503-516) are not jsonb and stay. The city popup
@@ -157,7 +157,12 @@
 -- or more rows of its city with a later target_date were computed before
 -- today's UTC midnight (computed_at is set on insert only; the writer's
 -- upsert_replace sends no computed_at, tools/wxpredict/day_review.py:235-250),
--- so no row in a city's newest 7 is ever offered. day_review.py rewrites the
+-- so no row in a city's newest 7 is ever offered. calls, afternoon and models
+-- have no reader after 10 days, but they move with surprises at 31 so that a
+-- row's moved parts never change once it is offered: a retried prune of an
+-- export written the night before strips exactly what that file holds
+-- (Codex on #618: with two thresholds a row could gain its surprises part
+-- between the export and a retried prune). day_review.py rewrites the
 -- last 3 settled dates (:45) and reads no stored review. The mirror copies
 -- each target_date once it is 9 days old (mirror_to_repo.py:147, closed), so
 -- the dataset is mirror_first by date.
@@ -278,8 +283,8 @@ begin
                coalesce(sum(coalesce(octet_length(calls_moved),0)+coalesce(octet_length(afternoon_moved),0)
                             +coalesce(octet_length(models_moved),0)+coalesce(octet_length(surprises_moved),0)),0))
                from public.v_prunable_day_review_payloads
-              where target_date<(now() at time zone ''UTC'')::date-10' into v;
-    out := out || jsonb_build_object('archivable_day_review_payloads_10_days',v);
+              where target_date<(now() at time zone ''UTC'')::date-31' into v;
+    out := out || jsonb_build_object('archivable_day_review_payloads_31_days',v);
   end if;
   out := out || jsonb_build_object('parts_archived',(select count(*) from public.archived_payload_parts));
   return out;
@@ -663,13 +668,14 @@ declare
   v_today date := (now() at time zone 'UTC')::date;
   v_before date;
   -- The mirror copies a target_date once it is 9 days old, the night after
-  -- (mirror_to_repo "closed"): last night's run reached today - 10.
+  -- (mirror_to_repo "closed"): last night's run reached today - 10, well
+  -- inside the 31-day floor.
   v_mirrored_through date := (now() at time zone 'UTC')::date - 10;
   v_doomed bigint; v_young bigint; v_parts bigint;
   v_recorded bigint; v_stripped bigint; v_bad bigint;
 begin
-  if p_keep_days is null or p_keep_days<10 then
-    return jsonb_build_object('ok',false,'error','keep_days must be at least 10: the mirror copies a day review once it is 9 days old');
+  if p_keep_days is null or p_keep_days<31 then
+    return jsonb_build_object('ok',false,'error','keep_days must be at least 31: predictive validation reads 30 days of surprises, and all four parts move together');
   end if;
   if p_dry_run is null then
     return jsonb_build_object('ok',false,'error','p_dry_run must be explicit');
@@ -748,7 +754,7 @@ begin
                            'note','verified archive retains every stripped column; every day review row and its numbers and why stay and archived_payload_parts keeps each part''s sha256 and length');
 end $fn$;
 comment on function public.prune_day_review_payloads(integer,boolean,date,bigint) is
-  'Empties derived_day_review.calls, afternoon and models (over 10 days old) and surprises (over 31) to each column''s default for the rows v_prunable_day_review_payloads offers dated before the cutoff, once the archive (dataset day_review_payloads) holds them: 10-day floor, explicit dry run, the archive''s exact count for a commit, no signed derived_day_review dataset, no date the mirror has not copied, a two-second lock limit and a lock, each part''s sha256 and length recorded in the same statement, and a rollback unless every changed column || its part hashes to the column as it was. Deletes no row (sql/ad4_payload_strips.sql).';
+  'Empties derived_day_review.calls, afternoon, models and surprises (together, over 31 days old) to each column''s default for the rows v_prunable_day_review_payloads offers dated before the cutoff, once the archive (dataset day_review_payloads) holds them: 31-day floor, explicit dry run, the archive''s exact count for a commit, no signed derived_day_review dataset, no date the mirror has not copied, a two-second lock limit and a lock, each part''s sha256 and length recorded in the same statement, and a rollback unless every changed column || its part hashes to the column as it was. Deletes no row (sql/ad4_payload_strips.sql).';
 revoke all on function public.prune_day_review_payloads(integer,boolean,date,bigint) from public,anon,authenticated;
 grant execute on function public.prune_day_review_payloads(integer,boolean,date,bigint) to service_role;
 
@@ -901,11 +907,11 @@ select jsonb_build_array(f.city_key,f.target_date)::text as day_review_key,
        encode(sha256(convert_to(x.surprises_moved,'UTF8')),'hex') as surprises_moved_sha256
   from ranked f cross join b
   cross join lateral (select
-         case when f.target_date < b.today - 10 and jsonb_typeof(f.calls)='array' and f.calls<>'[]'::jsonb
+         case when f.target_date < b.today - 31 and jsonb_typeof(f.calls)='array' and f.calls<>'[]'::jsonb
               then f.calls::text end as calls_moved,
-         case when f.target_date < b.today - 10 and jsonb_typeof(f.afternoon)='object' and f.afternoon<>'{}'::jsonb
+         case when f.target_date < b.today - 31 and jsonb_typeof(f.afternoon)='object' and f.afternoon<>'{}'::jsonb
               then f.afternoon::text end as afternoon_moved,
-         case when f.target_date < b.today - 10 and jsonb_typeof(f.models)='object' and f.models<>'{}'::jsonb
+         case when f.target_date < b.today - 31 and jsonb_typeof(f.models)='object' and f.models<>'{}'::jsonb
               then f.models::text end as models_moved,
          case when f.target_date < b.today - 31 and jsonb_typeof(f.surprises)='array' and f.surprises<>'[]'::jsonb
               then f.surprises::text end as surprises_moved) x
@@ -913,7 +919,7 @@ select jsonb_build_array(f.city_key,f.target_date)::text as day_review_key,
    and (x.calls_moved is not null or x.afternoon_moved is not null
         or x.models_moved is not null or x.surprises_moved is not null)$view$;
   comment on view public.v_prunable_day_review_payloads is
-    'Day reviews with 7 or more later reviews of their city computed before today''s UTC midnight (the city popup reads the newest 7): calls, afternoon and models once target_date is over 10 days old, surprises once over 31 (predictive validation reads 30 days of them), each non-empty, as text with its sha256 and the sha256 of each whole column. The caller cuts on target_date (10 days at least). What the archive exports (dataset day_review_payloads) and prune_day_review_payloads strips to each column''s default. Service role only (sql/ad4_payload_strips.sql).';
+    'Day reviews with 7 or more later reviews of their city computed before today''s UTC midnight (the city popup reads the newest 7): calls, afternoon, models and surprises together once target_date is over 31 days old (predictive validation reads 30 days of surprises; one threshold keeps a row''s parts fixed once offered), each non-empty, as text with its sha256 and the sha256 of each whole column. The caller cuts on target_date (31 days at least). What the archive exports (dataset day_review_payloads) and prune_day_review_payloads strips to each column''s default. Service role only (sql/ad4_payload_strips.sql).';
   revoke all on public.v_prunable_day_review_payloads from public,anon,authenticated;
   grant select on public.v_prunable_day_review_payloads to service_role;
 end $migration$;
