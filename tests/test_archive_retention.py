@@ -242,7 +242,12 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # banking and the checkpoint prune read calls the view never
               # offers; strategy_learn reads every ladder through the archive
               # (call_record_history). 7, the window of prediction_checkpoints
-              "call_record": 7}
+              "call_record": 7,
+              # the Data Bank's per-day city presence (24 Dec): v_archive_daily
+              # reads 90 days; v_archive_by_city adds the days the prune
+              # removed (archive_city_presence_pruned); prune_trades reads the
+              # presence of trades kept a day
+              "city_presence": 91}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")
