@@ -122,7 +122,7 @@ const READERS = [SCORECARD_ALL, SCORECARD, COVERAGE, FINDINGS, LEARNING, GAPS, E
 
 (async () => {
   const sql = read('sql/ad4_forecast_outcome_totals.sql');
-  assert.equal(read('supabase/migrations/20261226210000_forecast_outcome_totals.sql'), sql);
+  assert.equal(read('supabase/migrations/20261227160000_forecast_outcome_totals.sql'), sql);
 
   // Without the table (a fresh install from sql/ before ad4_18) the file
   // installs, twice, and the prune refuses rather than fails.
@@ -317,6 +317,40 @@ const READERS = [SCORECARD_ALL, SCORECARD, COVERAGE, FINDINGS, LEARNING, GAPS, E
   assert.equal((await prune('46,false,null,1')).deleted, 1);
   await allSame('after the second prune');
 
+  // A WHOLE-HISTORY READER RE-CREATED FROM ITS sql/ BODY after a prune
+  // (re-running sql/INSTALL_ORDER.txt, or a later migration) reads the 46-day
+  // table again and loses every pruned day. The prune refuses, names it and
+  // changes nothing; re-running this file rebuilds it over the whole views,
+  // checked against its old body over the whole history (the table and the
+  // compact rows), and the prune runs again.
+  const viewdef = async v => (await one(`select pg_get_viewdef($1::regclass, true) d`, [`public.${v}`])).d;
+  const REVERTED = ['v_prediction_scorecard_all', 'v_databank_coverage'];
+  await db.exec(SCORECARD_ALL + '\n' + COVERAGE);   // ad4_62's and ad4_18's own bodies
+  for (const v of REVERTED) {
+    assert.doesNotMatch(await viewdef(v), /fact_forecast_outcome_whole/, `${v} re-created from sql/`);
+    assert.ok(await differences(v) > 0, `${v} re-created from sql/ has lost the pruned days`);
+  }
+  const counts = async () => (await one(`select (select count(*) from fact_forecast_outcome)::int t,
+    (select count(*) from fact_forecast_outcome_compact)::int c`));
+  const countsBefore = await counts();
+  for (const args of ['46,true', '46,false,null,0']) {
+    const r = await prune(args);
+    assert.equal(r.ok, false, JSON.stringify(r)); assert.match(r.error, /not a known 46-day or whole-history reader/);
+    for (const v of REVERTED) assert.match(r.readers, new RegExp(`public\\.${v}\\b`));
+    assert.doesNotMatch(r.readers, /v_forecast_convergence|v_verified_fact_forecast_outcome|v_prunable|_whole|ref\./);
+  }
+  assert.deepEqual(await counts(), countsBefore, 'the refused prune changed nothing');
+  // The re-run repairs them: before this change step 1d compared the rebuilt
+  // view with the old body over the pruned table and refused.
+  await db.exec(sql);
+  for (const v of REVERTED)
+    assert.match(await viewdef(v), /fact_forecast_outcome_whole/, `${v} reads the whole history again`);
+  await allSame('after the re-run repaired the re-created readers');
+  const again = await prune('46,true');
+  assert.equal(again.ok, true, JSON.stringify(again)); assert.equal(again.would_delete, 0);
+  assert.equal((await prune('46,false,null,0')).ok, true);
+  assert.equal((await one(`select to_regclass('pg_temp.ad4_ffo_history') x`)).x, null, 'step 1d drops its temporary views');
+
   // A row captured since yesterday's UTC midnight is refused: the mirror's
   // copy of its day is older.
   await both('gamma', 300, 'icon', 0, '10', '11', 0);
@@ -350,6 +384,28 @@ const READERS = [SCORECARD_ALL, SCORECARD, COVERAGE, FINDINGS, LEARNING, GAPS, E
     await db2.close();
   }
 
+  // A fresh install of sql/ in INSTALL_ORDER.txt (this file is its last
+  // entry, run again here as the migration): the views it leaves reading the
+  // table or the verified view are on the prune's list, so the nightly prune
+  // does not refuse. Files that need what PGlite lacks (pg_cron, the
+  // migrations' tables) stop, as in sql-parses.cjs.
+  {
+    const db4 = new PGlite();
+    await db4.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+      create table public.proprietary_data_manifests(dataset text);`);
+    const order = read('sql/INSTALL_ORDER.txt').split('\n').map(l => l.replace(/#.*/, '').trim()).filter(l => l.endsWith('.sql'));
+    assert.equal(order[order.length - 1], 'ad4_forecast_outcome_totals.sql');
+    for (const f of order) {
+      try { await db4.exec(read(`sql/${f}`)); } catch (e) { try { await db4.exec('rollback'); } catch (_) { /* none open */ } }
+    }
+    await db4.exec(sql);
+    assert.ok((await db4.query(`select to_regclass('public.v_databank_coverage') x`)).rows[0].x, 'ad4_18 installed');
+    assert.match((await db4.query(`select pg_get_viewdef('public.v_databank_coverage'::regclass) d`)).rows[0].d, /v_fact_forecast_outcome_whole/);
+    const r = (await db4.query(`select public.prune_forecast_outcomes(46,true) r`)).rows[0].r;
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.would_delete, 0);
+    await db4.close();
+  }
+
   // A reader that needs a column the compact copy does not hold fails the
   // install loudly rather than read a null.
   {
@@ -358,7 +414,7 @@ const READERS = [SCORECARD_ALL, SCORECARD, COVERAGE, FINDINGS, LEARNING, GAPS, E
     await assert.rejects(db3.exec(sql), /run_at/);
     await db3.close();
   }
-  console.log('forecast outcome totals part 1: 46-day keep, guards, compact copy, eight readers exact before and after the prune, later verification, re-banked and late keys, anon reads passed');
+  console.log('forecast outcome totals part 1: 46-day keep, guards, compact copy, eight readers exact before and after the prune, later verification, re-banked and late keys, a reader re-created from sql/ refused by the prune and repaired by a re-run, a fresh sql/ install passes the reader guard, anon reads passed');
 
   // ------------------------------------------------------------------------
   // PART 2: the stored band verdicts keep the days the stored ladder shows.

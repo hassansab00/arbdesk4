@@ -72,20 +72,25 @@
 --                                   and the verified view as the verified
 --                                   whole view; each install refuses unless
 --                                   the view returns exactly what its old
---                                   body returned (EXCEPT ALL both ways)
---                                   with the same options. A view that does
---                                   not exist here, or that names neither,
---                                   is left as it is.
+--                                   body returns over the whole history
+--                                   (the table plus the compact rows; EXCEPT
+--                                   ALL both ways) with the same options, so
+--                                   a re-run after a prune repairs a reader
+--                                   re-created from its sql/ body. A view
+--                                   that does not exist here, or that names
+--                                   neither, is left as it is.
 --   a key once removed              is never written again: an insert of a
 --                                   key the compact copy holds is skipped,
 --                                   which is what databank's upsert did with
 --                                   a key the table held.
 --
 -- prune_forecast_outcomes has the floor (46), an explicit dry run, the
--- archive's exact count for a commit, no signed manifest, no row captured
--- since yesterday's UTC midnight (the mirror's copy of its day would be
--- older), a two-second lock limit and a lock, the DELETE-only archive
--- exemption, and count checks that roll back.
+-- archive's exact count for a commit, no signed manifest, no view reading
+-- the table or the verified view but the listed 46-day and whole-history
+-- ones (a reader re-created from its sql/ body after a prune would lose the
+-- pruned days), no row captured since yesterday's UTC midnight (the
+-- mirror's copy of its day would be older), a two-second lock limit and a
+-- lock, the DELETE-only archive exemption, and count checks that roll back.
 --
 -- PART 2. mv_venue_band_resolution, the hourly stored copy of
 -- v_venue_band_resolution, is read by one view, v_prediction_ladder_bands;
@@ -207,11 +212,53 @@ end $migration$;
 -- ---------------------------------------------------------------------------
 -- 1d. The whole-history readers read the whole history
 -- ---------------------------------------------------------------------------
+-- Each reader's old body is checked over the WHOLE history, not over what the
+-- table holds now: ad4_ffo_history is the table's rows and the compact rows
+-- in the table's own columns (run_at, obs_source and n_obs null; error_c and
+-- abs_error_c by the table's own generated-column expressions, cast to their
+-- types), and ad4_ffo_verified_history is v_verified_fact_forecast_outcome's
+-- own body over it. Before the first prune they are the table and the
+-- verified view exactly. After a prune, a reader that was re-created from
+-- its sql/ body (re-running INSTALL_ORDER, or a later migration) reads the
+-- 46-day table again; this step is then the repair: its old body over the
+-- whole history is what the reader answered before any prune, and the
+-- rebuilt view must answer exactly that. A body that reads run_at, obs_source
+-- or n_obs fails the create below, so a null there cannot change an answer
+-- the check accepts. Both are temporary, dropped at the end of this step.
 do $migration$
 declare
-  v_name text; v_old text; v_new text; v_alias text; v_options text[]; v_with text; v_differences bigint;
+  v_name text; v_old text; v_new text; v_whole text; v_alias text; v_options text[]; v_with text;
+  v_differences bigint; v_cols text; v_verified_ok boolean := false; v_compact_rows boolean;
 begin
   if to_regclass('public.v_fact_forecast_outcome_whole') is null then return; end if;
+  drop view if exists pg_temp.ad4_ffo_verified_history;
+  drop view if exists pg_temp.ad4_ffo_history;
+  select string_agg(case
+           when a.attname in ('city_key','for_date','model','lead_days','forecast_max_c','observed_max_c','captured_at')
+             then format('c.%I::%s', a.attname, format_type(a.atttypid,a.atttypmod))
+           when a.attgenerated='s'
+             then format('(%s)::%s', pg_get_expr(d.adbin,d.adrelid), format_type(a.atttypid,a.atttypmod))
+           else format('null::%s', format_type(a.atttypid,a.atttypmod)) end
+         ||' as '||quote_ident(a.attname), ', ' order by a.attnum)
+    into v_cols
+    from pg_attribute a left join pg_attrdef d on d.adrelid=a.attrelid and d.adnum=a.attnum
+   where a.attrelid='public.fact_forecast_outcome'::regclass and a.attnum>0 and not a.attisdropped;
+  execute format('create temporary view ad4_ffo_history as
+    select * from public.fact_forecast_outcome
+    union all
+    select %s from public.fact_forecast_outcome_compact c', v_cols);
+  if to_regclass('public.v_verified_fact_forecast_outcome') is not null then
+    begin
+      execute 'create temporary view ad4_ffo_verified_history as '||regexp_replace(
+        regexp_replace(pg_get_viewdef('public.v_verified_fact_forecast_outcome'::regclass,true),';\s*$',''),
+        '\m(public\.)?fact_forecast_outcome\M','ad4_ffo_history','g');
+      v_verified_ok := true;
+    exception when others then
+      raise notice 'v_verified_fact_forecast_outcome cannot be rebuilt over the whole history here: %', sqlerrm;
+    end;
+  end if;
+  v_compact_rows := exists (select 1 from public.fact_forecast_outcome_compact);
+
   foreach v_name in array array['v_prediction_scorecard_all','v_prediction_scorecard','v_synthesis_findings',
                                 'v_learning_state','v_databank_coverage','v_outcome_evidence_health',
                                 'v_market_settlement_gaps','v_synthesis_inventory'] loop
@@ -224,6 +271,17 @@ begin
                             '\1v_fact_forecast_outcome_whole','g');
     -- Already reads the whole history, or never read the table: unchanged.
     continue when v_new=v_old;
+    -- The old body over the whole history: what the reader answered before
+    -- any prune.
+    v_whole := regexp_replace(v_old,'\m(public\.)?v_verified_fact_forecast_outcome\M','ad4_ffo_verified_history','g');
+    v_whole := regexp_replace(v_whole,'\m(public\.)?fact_forecast_outcome\M','ad4_ffo_history','g');
+    if position('ad4_ffo_verified_history' in v_whole)>0 and not v_verified_ok then
+      -- Not reconstructible here. With no compact rows the table is the
+      -- whole history, so the old body itself is the reference; with compact
+      -- rows there is no exact reference, and this reader's check is skipped
+      -- (said below) rather than compared with a partial history.
+      v_whole := case when v_compact_rows then null else v_old end;
+    end if;
     -- Postgres stores `f.*` as every column by name, so a body that takes
     -- f.* in a subquery and reads a few of them names run_at, obs_source and
     -- n_obs too (v_prediction_scorecard_all). Those three leave a select list
@@ -245,17 +303,23 @@ begin
     -- create or replace sets the options it names: keep the ones it has.
     v_with := coalesce(' with ('||array_to_string(v_options,', ')||')','');
     execute format('create or replace view public.%I%s as %s',v_name,v_with,v_new);
-    execute format('with previous as materialized (%s), current as materialized (select * from public.%I)
-      select count(*) from ((select * from previous except all select * from current)
-        union all (select * from current except all select * from previous)) differences',v_old,v_name)
-      into v_differences;
-    if v_differences<>0 then
-      raise exception '% over the whole forecast outcome history differs from its old body: % rows',v_name,v_differences;
+    if v_whole is null then
+      raise notice '% rebuilt over the whole history without the check: v_verified_fact_forecast_outcome cannot be rebuilt over the compact rows here',v_name;
+    else
+      execute format('with previous as materialized (%s), current as materialized (select * from public.%I)
+        select count(*) from ((select * from previous except all select * from current)
+          union all (select * from current except all select * from previous)) differences',v_whole,v_name)
+        into v_differences;
+      if v_differences<>0 then
+        raise exception '% over the whole forecast outcome history differs from its old body over the same history: % rows',v_name,v_differences;
+      end if;
     end if;
     if (select reloptions from pg_class where oid=to_regclass('public.'||v_name)) is distinct from v_options then
       raise exception '% options changed',v_name;
     end if;
   end loop;
+  drop view if exists pg_temp.ad4_ffo_verified_history;
+  drop view if exists pg_temp.ad4_ffo_history;
 end $migration$;
 
 -- ---------------------------------------------------------------------------
@@ -291,6 +355,7 @@ declare
   v_before date;
   v_unmirrored timestamptz := (date_trunc('day',now() at time zone 'UTC')-interval '1 day') at time zone 'UTC';
   v_doomed bigint; v_young bigint; v_back bigint; v_kept bigint; v_gone bigint;
+  v_readers text;
 begin
   if p_keep_days is null or p_keep_days<46 then
     return jsonb_build_object('ok',false,'error','keep_days must be at least 46: the convergence views read the last 45 days');
@@ -308,6 +373,57 @@ begin
   if to_regclass('public.v_prunable_forecast_outcomes') is null
      or to_regclass('public.v_fact_forecast_outcome_whole') is null then
     return jsonb_build_object('ok',false,'error','fact_forecast_outcome is not installed here');
+  end if;
+  -- Every view that reads the table or the verified view must be one that
+  -- reads 46 days or less, or one that reads the whole history through the
+  -- whole views. A whole-history reader re-created from its sql/ body after
+  -- a prune (re-running INSTALL_ORDER, or a later migration) reads the table
+  -- again and would silently lose every pruned day: the prune refuses until
+  -- this file is re-run, which rebuilds it over the whole views (step 1d).
+  -- The allowed readers, every one in sql/ and supabase/migrations that
+  -- reads either relation directly (grep, 27 Dec):
+  --   v_fact_forecast_outcome_whole,      this file: the whole history itself
+  --   v_verified_fact_forecast_outcome_whole
+  --   v_prunable_forecast_outcomes        this file: what the archive exports
+  --                                       and this function deletes
+  --   v_verified_fact_forecast_outcome    20260913100000: the table joined to
+  --                                       the verified weather outcome, row by
+  --                                       row; whole-history readers read it
+  --                                       through v_verified_fact_forecast_
+  --                                       outcome_whole
+  --   v_forecast_convergence              ad4_31 (the table) and
+  --                                       20260913100000 / 20260929180000 (the
+  --                                       verified view): for_date >=
+  --                                       current_date - 45
+  --   v_forecast_convergence_all          ad4_62 (the table): for_date >=
+  --                                       current_date - 45
+  --   v_forecast_convergence_all_live     ad4_89 (ad4_62's body, renamed) and
+  --                                       20260929180000: for_date >=
+  --                                       current_date - 45
+  --   v_data_freshness                    ad4_39: the table's own row count and
+  --                                       newest captured_at, which describe
+  --                                       the table as it is, as for every
+  --                                       table the archive prunes
+  -- The eight whole-history readers of step 1d are not on the list: rebuilt,
+  -- they read only the whole views.
+  select string_agg(distinct format('%I.%I',n.nspname,c.relname),', ')
+    into v_readers
+    from pg_depend d
+    join pg_rewrite w on w.oid=d.objid
+    join pg_class c on c.oid=w.ev_class
+    join pg_namespace n on n.oid=c.relnamespace
+   where d.classid='pg_rewrite'::regclass and d.refclassid='pg_class'::regclass
+     and d.refobjid in (to_regclass('public.fact_forecast_outcome')::oid,
+                        coalesce(to_regclass('public.v_verified_fact_forecast_outcome')::oid,0::oid))
+     and c.oid<>d.refobjid and c.relkind in ('v','m')
+     and not (n.nspname='public' and c.relname = any(array[
+       'v_fact_forecast_outcome_whole','v_verified_fact_forecast_outcome_whole','v_prunable_forecast_outcomes',
+       'v_verified_fact_forecast_outcome','v_forecast_convergence','v_forecast_convergence_all',
+       'v_forecast_convergence_all_live','v_data_freshness']));
+  if v_readers is not null then
+    return jsonb_build_object('ok',false,
+      'error','a view reads fact_forecast_outcome or v_verified_fact_forecast_outcome and is not a known 46-day or whole-history reader: re-run sql/ad4_forecast_outcome_totals.sql, or prove the reader reads 46 days or less and add it to the list',
+      'readers',v_readers);
   end if;
   v_before := least(coalesce(p_before,current_date-p_keep_days),current_date-p_keep_days);
   if not p_dry_run then

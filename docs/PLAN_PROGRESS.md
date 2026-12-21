@@ -2997,7 +2997,7 @@ Left out, and why:
 Part of moving all history out of Supabase before 28 Dec (Hassan, 15 Dec:
 "Supabase keeps recent data only, full history in the private archive, the
 platform reads history from the archive"; 18 Dec). `sql/ad4_forecast_outcome_totals.sql`
-(migration `20261226210000`).
+(migration `20261227160000`).
 
 **Part 1: `fact_forecast_outcome`** (17.8 MiB with its indexes on the 21 Dec
 receipt; row count not read here) keeps 46 days by `for_date`. Older rows
@@ -3043,7 +3043,15 @@ table read as `v_fact_forecast_outcome_whole` and the verified view as
 are not in the whole views; where a stored `f.*` names them as a select-list
 item they are dropped, anywhere else the install fails on the missing column.
 The install refuses unless each view returns exactly what its old body
-returned (EXCEPT ALL both ways) with the same options.
+returns over the whole history (the table plus the compact rows in the
+table's twelve columns: `run_at`, `obs_source` and `n_obs` null, `error_c`
+and `abs_error_c` by the table's own generated-column expressions; the
+verified view's own body over that), EXCEPT ALL both ways, with the same
+options. So the file can be re-run after a prune: a reader re-created from
+its `sql/` body (re-running `INSTALL_ORDER.txt`, or a later migration) reads
+the 46-day table again, and the re-run rebuilds it over the whole views
+(the earlier check compared with the old body over the pruned table, and
+refused).
 `tests/database/forecast-outcome-totals.cjs` builds all eight from their
 bodies in the repository and checks them against those bodies over a copy of
 every row ever banked that nothing prunes, EXCEPT ALL both ways: before and
@@ -3052,10 +3060,25 @@ outcome appears or is superseded, after a removed key is written again
 (skipped), after a never-banked key is banked for an old day and pruned, and
 as anon. Removing the compact rows from the whole view, or tightening the
 verified join to `< 0.01`, fails it.
+It also re-creates `v_prediction_scorecard_all` and `v_databank_coverage`
+from their `sql/` bodies after a prune: the prune refuses (dry run and
+commit), names both and changes nothing; re-running the file makes both whole
+again and the prune runs. With the earlier step 1d the re-run raised
+"differs from its old body: 36 rows" there. A fresh install of `sql/` in
+`INSTALL_ORDER.txt` in PGlite (the files PGlite cannot run stop, as in
+`sql-parses.cjs`) leaves `v_data_freshness` and `v_forecast_convergence`
+reading the table, both on the list, and the prune's dry run passes. Views
+the live database may hold outside the repository were not read (no live
+query in this change): the first dry run names any.
 
 `prune_forecast_outcomes`: the 46-day floor (the convergence views read 45),
 an explicit dry run, the archive's exact count for a commit, no signed
-dataset, no row captured since yesterday's UTC midnight (the mirror closes a
+dataset, no view reading the table or the verified view but the listed
+46-day and whole-history readers (`v_fact_forecast_outcome_whole`,
+`v_verified_fact_forecast_outcome_whole`, `v_prunable_forecast_outcomes`,
+`v_verified_fact_forecast_outcome`, the three convergence views at 45 days,
+and `v_data_freshness`, the table's own size; the refusal names the readers),
+no row captured since yesterday's UTC midnight (the mirror closes a
 day by `for_date` and would not have it), no removed key back in the table, a
 two-second lock limit and locks on both tables, the DELETE-only archive
 exemption, and count checks that roll back. `request_reclaim` is not

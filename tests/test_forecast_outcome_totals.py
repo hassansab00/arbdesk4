@@ -31,7 +31,7 @@ import private_retirement as pr  # noqa: E402
 import weather_history as wh  # noqa: E402
 
 SQL = (ROOT / "sql" / "ad4_forecast_outcome_totals.sql").read_text()
-MIGRATION = ROOT / "supabase" / "migrations" / "20261226210000_forecast_outcome_totals.sql"
+MIGRATION = ROOT / "supabase" / "migrations" / "20261227160000_forecast_outcome_totals.sql"
 SPEC = ao.TABLES["forecast_outcomes"]
 
 
@@ -159,7 +159,7 @@ READERS = {
     "supabase/migrations/20260929180000_the_station_days_and_forecast_leads_outlast_the_keep.sql",
     "sql/ad4_61_verified_outcome_view_access.sql",
     # this change, and the generated owner list
-    "sql/ad4_forecast_outcome_totals.sql", "supabase/migrations/20261226210000_forecast_outcome_totals.sql",
+    "sql/ad4_forecast_outcome_totals.sql", "supabase/migrations/20261227160000_forecast_outcome_totals.sql",
     "sql/ad4_98_ui_health.sql",
 }
 SCRIPTS = {
