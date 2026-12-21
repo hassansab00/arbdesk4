@@ -392,6 +392,175 @@ TABLES = {
                                   "part rejoins it (and paper_ledger_payloads_archived's sha256 checks it)",
         "content_addressed": True,
     },
+    # FIVE TABLES' BULKY COLUMNS OF OLD ROWS (26 Dec; Hassan, 15 Dec:
+    # "Supabase keeps recent data only, full history in the private archive";
+    # 18 Dec: all history out of Supabase before 28 Dec). Every row stays;
+    # only a column no reader reads at that age leaves, as Postgres's own text
+    # with its sha256 and the whole column's sha256. archived_payload_parts
+    # keeps both, and each prune rolls back unless column || part hashes to
+    # the column as it was. Every reader, one by one, is in
+    # sql/ad4_payload_strips.sql and docs/PLAN_PROGRESS.md (26 Dec). Nothing is
+    # deleted, so request_reclaim is not asked: the space comes back at the
+    # table rewrites (20261219110000). A row can become offered later inside
+    # an archived range (superseded, banked, pushed out of its city's newest
+    # seven, or rewritten by its writer), so each file name carries its
+    # content.
+    #
+    # The job log's detail, 7 days after logged_at: never the newest row of a
+    # job and status, an archive receipt (archived_through, asset), the trade
+    # ingest mark (since), a row in the pipeline panel's newest 400, or a row
+    # the job_log dataset deletes whole (prunable_after more than 15 days
+    # before today's midnight; job_log's cutoff is 16 days at least).
+    # v_run_arrivals reads 7 days of the clock's detail. The detail becomes
+    # '{}', which leaves v_prunable_ingest_log's set and cutoffs unchanged.
+    "job_log_details": {
+        "table": "ingest_log",
+        "read_from": "v_prunable_job_log_details",
+        "pk": "log_id",
+        "cutoff_col": "logged_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_job_log_details",
+        "tag": "job-log-details-archive",
+        "columns": ["log_id", "job", "status", "logged_at", "prunable_after",
+                    "detail_sha256", "detail_moved", "detail_moved_sha256"],
+        # 7, wanted and floor: v_run_arrivals reads the clock's last 7 days;
+        # prune_job_log_details refuses under 7.
+        "keep_days": 7,
+        "min_keep_days": 7,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 16.7 MiB on the 21 Dec storage receipt is the table
+        # with its indexes; payload_strips_receipt() reads what detail takes.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the job log row stays in Postgres, and log_id is how the archived "
+                                  "detail rejoins it (and archived_payload_parts' sha256 checks it)",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays; the space comes back at the table rewrites",
+    },
+    # A banked signal's payload, 7 days after it fired, but band_ids and
+    # basket_group (the strategy board's v_signal_mark) and the
+    # decision_inputs_in_repo marker. Only once signal_inputs has taken
+    # decision_inputs (its prune runs first: private_retirement PRUNE_BEFORE),
+    # and only once the databank has banked the signal (or it names no band):
+    # the databank reads decision_snapshot when it banks, and never again.
+    # Research capture is off for the strip's transaction.
+    "signal_payloads": {
+        "table": "signals",
+        "read_from": "v_prunable_signal_payloads",
+        "pk": "signal_id",
+        "cutoff_col": "fired_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_signal_payloads",
+        "tag": "signal-payloads-archive",
+        "columns": ["signal_id", "strategy_id", "band_id", "fired_at",
+                    "payload_sha256", "payload_moved", "payload_moved_sha256"],
+        # 7, wanted and floor: the databank banks the last 7 days of signals;
+        # prune_signal_payloads refuses under 7.
+        "keep_days": 7,
+        "min_keep_days": 7,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 7.4 MiB on the 21 Dec storage receipt.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the signal row stays in Postgres, and signal_id is how the archived "
+                                  "keys rejoin it (and archived_payload_parts' sha256 checks them)",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays; the space comes back at the table rewrites",
+    },
+    # A model version's config, 2 days after it was made. Nothing reads config
+    # (the lookup and the views read kind and label, which stay); the mirror
+    # copies the table by created_at the night after. Research capture is off
+    # for the strip's transaction.
+    "model_configs": {
+        "table": "model_versions",
+        "read_from": "v_prunable_model_configs",
+        "pk": "version_id",
+        "cutoff_col": "created_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_model_configs",
+        "tag": "model-configs-archive",
+        "columns": ["version_id", "kind", "label", "created_at",
+                    "config_sha256", "config_moved", "config_moved_sha256"],
+        # 2, wanted and floor: no reader reads config at any age; the mirror
+        # has a version the night after. prune_model_configs refuses under 2.
+        "keep_days": 2,
+        "min_keep_days": 2,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 13.0 MiB on the 21 Dec storage receipt.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the model version row stays in Postgres (band_probabilities and "
+                                  "decisions refer to it), and version_id is how the archived config rejoins it",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays; the space comes back at the table rewrites",
+    },
+    # A station MOS forecast's calibration and inputs, 2 days after
+    # computed_at, for a date before yesterday. The engine reads rows computed
+    # within settings.station_mos_pricing.max_age_hours (36);
+    # prune_mos_payloads refuses while that exceeds 48. The mirror snapshots
+    # the table whole every night (mirror_to_repo, "snapshot"), so its earlier
+    # files hold every row as it was; a snapshot has no `through`, so the
+    # prune refuses a row computed since yesterday's UTC midnight instead of
+    # `mirror_first`.
+    "mos_payloads": {
+        "table": "derived_mos_forecast",
+        "read_from": "v_prunable_mos_payloads",
+        "pk": "mos_key",
+        # the table's composite primary key, which the view joins into `pk`
+        "pk_joins": ["city_key", "for_date"],
+        "cutoff_col": "computed_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_mos_payloads",
+        "tag": "mos-payloads-archive",
+        "columns": ["city_key", "for_date", "lead_days", "version", "computed_at",
+                    "calibration_sha256", "calibration_moved", "calibration_moved_sha256",
+                    "inputs_sha256", "inputs_moved", "inputs_moved_sha256"],
+        # 2, wanted and floor: the engine's window is 36 hours (48 at most).
+        "keep_days": 2,
+        "min_keep_days": 2,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 6.5 MiB on the 21 Dec storage receipt.
+        "bytes_per_row": None,
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays; the space comes back at the table rewrites",
+    },
+    # A day review's calls, afternoon and models 10 days after target_date,
+    # its surprises 31 days after (predictive_validation reads 30 days of
+    # them); never a review among its city's newest 7 (the city popup). The
+    # mirror copies a target_date once it is 9 days old (mirror_to_repo
+    # "closed"), so it must have reached the day before the cutoff.
+    "day_review_payloads": {
+        "table": "derived_day_review",
+        "read_from": "v_prunable_day_review_payloads",
+        "pk": "day_review_key",
+        # the table's composite primary key, which the view joins into `pk`
+        "pk_joins": ["city_key", "target_date"],
+        "cutoff_col": "target_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_day_review_payloads",
+        "tag": "day-review-payloads-archive",
+        "columns": ["city_key", "target_date", "version", "computed_at",
+                    "calls_sha256", "calls_moved", "calls_moved_sha256",
+                    "afternoon_sha256", "afternoon_moved", "afternoon_moved_sha256",
+                    "models_sha256", "models_moved", "models_moved_sha256",
+                    "surprises_sha256", "surprises_moved", "surprises_moved_sha256"],
+        # 10, wanted and floor: the mirror copies a review 9 days after its
+        # date; prune_day_review_payloads refuses under 10.
+        "keep_days": 10,
+        "min_keep_days": 10,
+        "mirror_first": True,
+        "mirrored_by_date": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: 5.4 MiB on the 21 Dec storage receipt.
+        "bytes_per_row": None,
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays; the space comes back at the table rewrites",
+    },
     # OLD MARKETS' RULES TEXT (25 Dec; Hassan, 15 Dec: "Supabase keeps recent
     # data only, full history in the private archive"; 18 Dec: all history out
     # of Supabase before 28 Dec). The market row stays (foreign keys and every

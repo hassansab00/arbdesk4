@@ -2992,6 +2992,92 @@ Left out, and why:
   `ledger`**: no wide column (under 0.7 MB of text each in the same
   snapshots).
 
+### Five tables' bulky columns to the archive (26 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
+Like the paper ledger part above, every row stays and only a column no
+reader reads at that age leaves. `sql/ad4_payload_strips.sql` (migration
+`20261226170000`).
+
+**Sizes.** On the 21 Dec storage receipt (whole tables with their indexes):
+`ingest_log` 16.7 MiB, `signals` 7.4, `model_versions` 13.0,
+`derived_mos_forecast` 6.5, `derived_day_review` 5.4. What the stripped
+columns take is not measured here; `payload_strips_receipt()` reads it and
+the migration logs it once (`ingest_log`, job `payload_strips_receipt`).
+Space freed: not measured. Nothing is deleted, so `request_reclaim` is not
+asked; the files shrink only when a table is rewritten (`20261219110000`).
+
+**What moves**, each part as Postgres's own text with its sha256 and the
+whole column's sha256; `archived_payload_parts` (append-only, service role
+only) keeps per row and column the keys (signals only), both sha256s and the
+length. A stripped column is left as the empty value of its JSON type, so it
+comes back exactly as `column || part::jsonb`; every prune checks that by
+sha256 for every row it changed and rolls back otherwise.
+
+| dataset | column | when | floor |
+|---|---|---|---|
+| `job_log_details` | `ingest_log.detail` (to `{}`) | 7 days after `logged_at` | 7 |
+| `signal_payloads` | `signals.payload`, every key but `band_ids`, `basket_group`, `decision_inputs_in_repo` | 7 days after `fired_at` | 7 |
+| `model_configs` | `model_versions.config` (to `{}`) | 2 days after `created_at` | 2 |
+| `mos_payloads` | `derived_mos_forecast.calibration`, `inputs` (to `{}`) | 2 days after `computed_at`, date before yesterday | 2 |
+| `day_review_payloads` | `derived_day_review.calls`, `afternoon`, `models`; `surprises` | 10 days after `target_date`; 31 | 10 |
+
+**Who reads these columns**, one by one (file and line in the SQL file's
+header), and what keeps each answer unchanged:
+
+* Job log. Readers read the newest row of a job and status (the workflow
+  page, calibration status, page cache receipts, the trade ingest's previous
+  run, the Day Max panel, the paper pipeline panel's newest tick), a row with
+  `since`, `archived_through` or `asset` (the trade prune, the archive
+  boundary readers, `prune_was_recorded`), or a recent window (the clock: 30
+  and 15 minutes; `v_run_arrivals`: 7 days; the paper pipeline panel: 3 days;
+  the engine replay: yesterday). A row is offered only when
+  `v_prunable_ingest_log` offers it with every superseding row logged before
+  tonight, its detail holds none of those three keys, and, for the pipeline
+  panel's jobs, 400 or more of those jobs' rows came after it (the panel reads
+  the newest 400). The detail becomes `{}`, not null, which leaves
+  `v_prunable_ingest_log`'s set and cutoffs unchanged. Rows the `job_log`
+  dataset deletes whole (prunable 15 or more days before tonight; its cutoff
+  is 16 days at least) are never offered, so neither prune moves the other's
+  set.
+* Signals. The strategy board (`v_signal_mark`) reads `band_ids` and
+  `basket_group`: kept. The databank reads `decision_snapshot` once, when it
+  banks a signal, never again: a signal is offered only once banked (or when
+  it names no band, which the databank never banks). `paper_plans` reads 15
+  minutes; `decision_snapshot()` on a fill, minutes after the signal. A signal
+  still holding `decision_inputs` is not offered: `signal_inputs` takes it
+  first, and `private_retirement.PRUNE_BEFORE` runs this prune before that one
+  so its count does not move between export and prune. Research capture is
+  off for the strip, as for `signal_inputs`.
+* Model versions. Nothing reads `config`; the lookup reads `version_id` by
+  `kind` and `label`, and the views read `label`: kept. Research capture is
+  off for the strip.
+* Station MOS. The engine reads rows computed within
+  `settings.station_mos_pricing.max_age_hours` (36); the prune refuses while
+  that is above 48. It reads `calibration` as `or {}`, so `{}` and null read
+  alike.
+* Day reviews. The city popup reads each city's newest 7 (calls among them):
+  a review is offered only when 7 or more later reviews of its city were
+  computed before tonight. The predictive validation reads 30 days of
+  `surprises` (kept 31) and only non-jsonb columns otherwise.
+
+Every prune has the 2-, 7- or 10-day floor, an explicit dry run, the
+archive's exact count for a commit, a refusal of a signed dataset of its
+table, a refusal of a row the mirror may not have (`ingest_log`, `signals`,
+`model_versions` copied by time the night after; `derived_day_review` by
+date at 9 days; `derived_mos_forecast` snapshotted nightly), a two-second
+lock limit and a lock (`share update exclusive` on `ingest_log`, which every
+job writes to; its new rows cannot enter the set), and the restore check.
+`job_sla` knows the five jobs. A rewritten row can leave again later, so
+`archived_payload_parts` is keyed with its time.
+
+Not verified here: the sizes above are the receipt's, not measured by this
+change; how many rows each dataset offers on the live database is not
+measured (the receipt and the nightly dry runs will say). The legacy
+in-repo archive job (`archive_observations.py` run whole, disabled) prunes in
+name order, which would put `signal_inputs` before `signal_payloads`; the
+live path is `private_retirement.py`, which orders them.
+
 ### PolyTherm fitted weather inside ArbDesk4, part 1 of the FreezeLedger work (19 Dec 2026)
 
 Outside the plan, at Hassan's request (19 Dec): PolyTherm's fitted weather

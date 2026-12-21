@@ -257,7 +257,18 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # which are never offered, and every row stays. 30, the window
               # asked for
               "paper_order_payloads": 30,
-              "paper_plan_payloads": 30}
+              "paper_plan_payloads": 30,
+              # five tables' bulky columns of old rows (26 Dec): every row
+              # stays; each keep is the widest window a reader of the column
+              # reads (v_run_arrivals 7 days of the clock's detail; the
+              # databank 7 days of signals; no reader of model configs, the
+              # mirror a night; the engine 36 hours of MOS rows; the mirror
+              # copies a day review at 9 days)
+              "job_log_details": 7,
+              "signal_payloads": 7,
+              "model_configs": 2,
+              "mos_payloads": 2,
+              "day_review_payloads": 10}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")

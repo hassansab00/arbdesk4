@@ -8,13 +8,27 @@ ROOT = Path(__file__).resolve().parents[1]
 SQL = (ROOT / "sql/ad4_66_reclaim_archived_tables.sql").read_text()
 # pg_cron's run history (16 Dec) is the one archived table outside public: an
 # extension's own table, kept by routine autovacuum, with no receipt asked for.
-PUBLIC = [s for s in ao.TABLES.values() if "." not in s["table"]]
+# A dataset that deletes no row (the payload strips, 26 Dec) asks for none
+# either: it says why, and its table is in the list only if another dataset
+# of the same table deletes rows.
+PUBLIC = [s for s in ao.TABLES.values() if "." not in s["table"] and s.get("reclaim", True)]
 
 
 def test_the_one_table_outside_public_asks_for_no_receipt():
     outside = [s for s in ao.TABLES.values() if "." in s["table"]]
     assert [s["table"] for s in outside] == ["cron.job_run_details"]
     assert all(s["reclaim"] is False and s["reclaim_note"] for s in outside)
+
+def test_a_dataset_that_asks_no_receipt_says_why():
+    quiet = {n: s for n, s in ao.TABLES.items() if s.get("reclaim", True) is False}
+    # pg_cron's run history, the ladders' stamp, and the five payload strips (26 Dec)
+    assert set(quiet) == {"scheduler_runs", "ladders", "job_log_details", "signal_payloads", "model_configs",
+                          "mos_payloads", "day_review_payloads"}
+    assert all(s.get("reclaim_note") for n, s in quiet.items() if n != "ladders")
+    sql = (ROOT / "sql/ad4_payload_strips.sql").read_text()
+    for t in ("model_versions", "derived_mos_forecast", "derived_day_review"):
+        assert "'" + t + "'" in sql.split("5. Routine autovacuum", 1)[1]
+
 
 def test_every_archived_table_has_autovacuum_and_an_allowed_receipt():
     tune, receipt = SQL.split("create or replace function public.request_reclaim", 1)
