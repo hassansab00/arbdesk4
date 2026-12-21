@@ -6,7 +6,13 @@ calibration.py with its prior, bounds, minimum sample and version.
 """
 from decimal import Decimal
 
-VERSION = 'freeze-ledger-v1'
+VERSION = 'freeze-ledger-v2'
+# v2 (20 Dec, Hassan: "yes build the price aware v2"): every rule below is v1's;
+# only the conservative probability changes, to calibration.VERSION_V2, which counts
+# only calls the market priced alike. v1 makes no new decision, its open entries
+# still settle, and its record stays readable. A city-day either version decided is
+# not decided again.
+VERSIONS = ('freeze-ledger-v2', 'freeze-ledger-v1')
 CHECKPOINT = 'd1_eve'
 FREEZE_LOCAL = (-1, 18, 0)          # 18:00 city-local on D-1, the tick's d1_eve clock
 WINDOW_MINUTES = 75                 # the d1_eve freeze window; later is too late

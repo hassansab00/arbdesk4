@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';
-import {privateOperatorOwner,serviceClient} from '../../../lib/operatorAuth';
+import {privateOperatorOwner,serviceClient,signInRequired} from '../../../lib/operatorAuth';
 import {readPrivateArchive} from '../../../lib/privateArchive';
 
 export const runtime='nodejs';
@@ -15,7 +15,7 @@ export async function GET(request:Request){
   }
   if(!owner)owner=await privateOperatorOwner(request);
  }catch{owner=null;}
- if(!owner)return NextResponse.json({error:'Private owner session required for archived evidence.'},{status:401,headers});
+ if(signInRequired()&&!owner)return NextResponse.json({error:'Private owner session required for archived evidence.'},{status:401,headers});
  try{
   const data=await readPrivateArchive(new URL(request.url).searchParams,process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN||'');
   return NextResponse.json(data,{headers});

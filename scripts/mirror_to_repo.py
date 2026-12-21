@@ -256,19 +256,26 @@ TABLES = {
     "backtest_runs":                 snapshot("run_id"),
     "backtest_results":              snapshot("result_id"),
     "backtest_trades":               snapshot("bt_trade_id"),
+    # --- FreezeLedger and PolyTherm fitted weather (19 Dec) ------------------
+    # Append-only, service-only, never pruned. Mirrored from the PR that wired
+    # their runners into the tick, after the migrations were applied.
+    "freeze_ledger_decisions":       append("decided_at", "decision_id"),
+    "freeze_ledger_entries":         append("entered_at", "entry_id"),
+    "freeze_ledger_settlements":     append("settled_at", "entry_id"),
+    "freeze_ledger_reports":         append("built_at", "report_id"),
+    "ptw_inputs":                    append("recorded_at", "input_id"),
+    "ptw_fits":                      append("recorded_at", "fit_id"),
+    "ptw_forecasts":                 append("frozen_at", "forecast_id"),
+    "ptw_scores":                    append("scored_at", "forecast_id"),
+    # --- All-City NO price filter (20 Dec) ----------------------------------
+    # Append-only, service-only, never pruned; mirrored like FreezeLedger's.
+    "all_city_no_decisions":         append("decided_at", "decision_id"),
+    "all_city_no_settlements":       append("recorded_at", "settlement_id"),
 }
 
 # Every public table the mirror does NOT copy, and why. A table in neither
 # TABLES nor here fails tests/test_every_table_has_a_home.py.
 NOT_MIRRORED = {
-    "freeze_ledger_decisions": "FreezeLedger (freeze-ledger-v1) paper decisions, one per city and trade date. Append-only, service-only, never pruned. Not mirrored yet: production applies migrations by hand and the mirror fails on a table it cannot read; it moves to TABLES (append on decided_at) in the PR that wires the runner into the tick, after the migration is applied.",
-    "freeze_ledger_entries": "FreezeLedger (freeze-ledger-v1) paper entries of the qualified and fallback ledgers. Append-only, service-only, never pruned. Not mirrored yet: production applies migrations by hand and the mirror fails on a table it cannot read; it moves to TABLES (append on entered_at) in the PR that wires the runner into the tick, after the migration is applied.",
-    "freeze_ledger_settlements": "FreezeLedger (freeze-ledger-v1) paper settlements from the venue winning token. Append-only, service-only, never pruned. Not mirrored yet: production applies migrations by hand and the mirror fails on a table it cannot read; it moves to TABLES (append on settled_at) in the PR that wires the runner into the tick, after the migration is applied.",
-    "freeze_ledger_reports": "FreezeLedger (freeze-ledger-v1) paper 23:00 and 08:00 Asia/Beirut reports. Append-only, service-only, never pruned. Not mirrored yet: production applies migrations by hand and the mirror fails on a table it cannot read; it moves to TABLES (append on built_at) in the PR that wires the runner into the tick, after the migration is applied.",
-    "ptw_inputs": "PolyTherm fitted-weather inputs (ad4-ptw-d1eve-v1). Append-only, service-only, never pruned. Not mirrored yet because production applies migrations by hand and the mirror fails on a table it cannot read; it moves to TABLES (append on recorded_at) in the PR that wires the runner into the tick, after the migration is applied.",
-    "ptw_fits": "PolyTherm fitted-weather fitted states (ad4-ptw-d1eve-v1). Append-only, service-only, never pruned. Not mirrored yet for the same reason as ptw_inputs; moves to TABLES (append on recorded_at) with the tick wiring.",
-    "ptw_scores": "PolyTherm fitted-weather forecasts scored against confirmed venue winners (ptw_score()). Append-only, service-only, never pruned. Not mirrored yet for the same reason as ptw_inputs; moves to TABLES (append on scored_at) with the tick wiring.",
-    "ptw_forecasts": "PolyTherm fitted-weather d1_eve forecasts (ad4-ptw-d1eve-v1). Append-only, service-only, never pruned. Not mirrored yet for the same reason as ptw_inputs; moves to TABLES (append on frozen_at) with the tick wiring.",
     "derived_forecast_latest_days": "Every (city, day) derived_forecast_latest has held, for backtest_readiness once the archive moves the frozen forecasts out; rebuildable from the mirror's copy of derived_forecast_latest and the archive's forecast_latest files. Never pruned.",
     "checkpoint_call_summary": "Every prediction_checkpoints call without its ladder and book (23 Dec), written only by the copy trigger beside checkpoint_call_record; rebuildable from the mirror's copies of prediction_checkpoints and checkpoint_call_record, which carry every column it holds. Append-only, never pruned.",
     "market_rules_archived": "The sha256 and length of each markets.rules_text the archive cleared (25 Dec), written by prune_market_rules in the same transaction; rebuildable from the archive's market_rules files, which carry the text and its sha256, and the mirror's copy of markets, which holds every market's text as it was 9 days after its date. Append-only, never pruned.",

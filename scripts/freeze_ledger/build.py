@@ -6,6 +6,14 @@ from ptw import contract
 from . import calibration, policy, selection
 
 
+def call_ask(call):
+    """The YES ask on the call's top bucket, as the call recorded it (prediction_checkpoints.market), or None."""
+    market = call.get('market') or {}
+    quote = market.get(str(call.get('top_band_id'))) if isinstance(market, dict) else None
+    ask = quote.get('ask') if isinstance(quote, dict) else None
+    return None if ask is None else float(ask)
+
+
 def freeze_at(target, zone):
     day = dt.date.fromisoformat(str(target))
     local = dt.datetime.combine(day + dt.timedelta(days=policy.FREEZE_LOCAL[0]),
@@ -73,7 +81,7 @@ def candidate(city, target, site, *, ad4_calls, ptw_forecasts, matched, ad4_outc
             return dict(base, block=f'the chosen model (ArbDesk4 d1_eve) made no usable call: {why}')
         base['call'] = {'source': 'prediction_checkpoints', 'id': call['checkpoint_id'], 'band_id': call['top_band_id'],
                         'model_prob': call.get('top_prob'), 'engine_version': call.get('engine_version'),
-                        'decided_at': str(call['decided_at'])}
+                        'decided_at': str(call['decided_at']), 'ask': call_ask(call)}
         outcomes = ad4_outcomes
     else:
         f = ptw_forecasts.get((city, str(target)))
@@ -96,11 +104,16 @@ def candidate(city, target, site, *, ad4_calls, ptw_forecasts, matched, ad4_outc
     bucket = next((b for b in lad if b['band_id'] == base['call']['band_id']), None)
     if bucket is None:
         return dict(base, block='the call\'s bucket is not on the verified ladder')
-    hits, n, pool_hits, pool_n = calibration.history(outcomes, city, target, now.timestamp())
     base.update(band_id=bucket['band_id'], bucket=bucket['bucket'], bucket_lower_c=bucket['lowerC'],
                 bucket_upper_c=bucket['upperC'], token_yes=bucket.get('token_yes'), token_no=bucket.get('token_no'))
+    if model != 'ad4-d1_eve':
+        # fl-cal-v2 needs the YES ask each settled call recorded on its bucket; PolyTherm's
+        # forecasts record none yet, so a PolyTherm call has no price-conditioned record.
+        return dict(base, block=f'{calibration.VERSION_V2}: no price-conditioned record for PolyTherm fitted '
+                                'weather yet (its calls record no YES ask on their bucket)')
     try:
-        base['calibration'] = calibration.conservative(hits, n, pool_hits, pool_n, len(lad))
+        base['calibration'] = calibration.conservative_at_price(outcomes, city, target, now.timestamp(),
+                                                                base['call']['ask'])
     except calibration.ColdStart as error:
         return dict(base, block=str(error))
     if not base['token_yes'] or not base['token_no']:

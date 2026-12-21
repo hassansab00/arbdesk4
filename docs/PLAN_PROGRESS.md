@@ -2961,6 +2961,216 @@ audit, a sample card, the run commands and the verified/blocked list:
   tick (needs Hassan's approval). It is not running until a scheduled paper
   dry run has a verified save and delivery receipt.
 
+### FreezeLedger and PolyTherm fitted weather in the tick, part 3 (19 Dec 2026)
+
+Hassan approved the migrations and the tick wiring, and asked for reports in
+the app only.
+
+- **Migrations applied to production (19 Dec):** `ptw_fitted_weather`,
+  `ptw_accuracy` and `freeze_ledger` (`list_migrations`: versions
+  20261219195358, 20261219195605 and 20261219195706).
+- **The tick** runs, after `Checkpoints`:
+  - PTW `fit` and `infer`;
+  - FreezeLedger `decide`;
+  - PTW `score`;
+  - FreezeLedger `settle` and `report`.
+
+  Each step is bounded and `continue-on-error`, and its failure is reported.
+  The job timeout went from 10 to 20 minutes; the steps' run time is not
+  measured.
+- **The engine mount:** `private_capture_prepare.py --with-ptw-engine` offers
+  `AD4_PTW_ENGINE_ROOT` only when the archive's default branch has the
+  engine's manifest.
+- **Arrival windows:** the tick's three `clock_expected_jobs` windows went
+  from 20 to 30 minutes, so each still covers the job timeout with ten minutes
+  to spare (`20261224130000_the_tick_has_room_for_freeze_ledger.sql`, applied
+  19 Dec).
+- **Mirror:** the eight tables moved from `NOT_MIRRORED` to `TABLES` and
+  `web/lib/mirrorSpecs.json`.
+- **History-reader analysis** (`private_retirement.py`): it now knows the
+  `ptw` and `freeze_ledger` packages by their qualified names.
+  - Before, `from ptw import engine` matched `scripts/backtest/engine.py`. That
+    made the tick look like a reader of `weather_history` and
+    `skill_history`.
+  - A test pins the fix.
+- **Pre-existing, not from this change:** in this container (Python 3.13),
+  `test_s12_sizing_falls_as_the_posterior_widens` and
+  `test_the_rewrite_is_bit_identical_to_the_code_before_it` fail on clean
+  `main` too, on the last digits of floats. CI runs Python 3.11.
+- **Not yet verified:**
+  - a scheduled run's saved decisions and report rows;
+  - the engine's load in a scheduled tick (archive PR #1 merged 19 Dec,
+    4e5e831a; its manifest SHA-256 matches the pin);
+  - the PTW fit (it needs 7 dates of inputs).
+
+### PolyTherm fitted weather catches up its training days, part 4 (19 Dec 2026)
+
+- `ptw_run.py catchup`: the tick's fit step first backfills up to 2 of the
+  newest missing days of tomorrow's training window, starting no new day after
+  40 s, then fits.
+  - A day the single-runs API does not serve is saved incomplete and never
+    asked for again.
+  - The fit step's 3 minutes now hold both backstops (70 s and 100 s). No
+    timeout or schedule changes.
+- **Not verified:** how many past days the API serves. This container is over
+  Open-Meteo's daily limit; the tick's runners are not.
+- **The first scheduled tick on #600 (21:36Z, run 50542726149) worked:**
+  - It saved 49 decisions, including one Fallback paper entry (Buenos Aires,
+    NO 33°C, $4.997), and the two in-app reports.
+  - The six steps took 90 s of a 3 min 30 s job.
+  - The fit refused, with no training history yet.
+
+  Details are in `docs/FREEZE_LEDGER.md`.
+
+### The catch-up is bounded per request, part 5 (19 Dec 2026)
+
+- **The 22:36Z tick failed** (run 50548717463, on 8b3ffb62). The catch-up was
+  killed by its 70 s backstop (exit 124) and saved nothing.
+  - Its 40 s budget was checked only between days, and one day is up to 9
+    batched requests at 25 s each.
+  - The rest of the tick succeeded, and the failure was reported as designed.
+- **Fix:**
+  - The budget (35 s) is checked before every request, and each request has
+    15 s.
+  - Stations go 10 to a chunk, and each chunk is saved when fetched. A cut
+    chunk is not saved, so it is asked for again.
+  - Each run prints its request count and time, so the next tick measures a
+    day's cost.
+  - A test pins the backstop at no less than the budget plus one request plus
+    15 s.
+- **The 23:36Z tick on the fix succeeded** (run 50554564401).
+  - The catch-up stopped at its budget. Its three 10-station requests for a
+    past run each took the full 15 s, so nothing was saved.
+  - FreezeLedger made its first Qualified entry: NYC, 20 Dec, NO 44-45°F,
+    edge 0.2152, $2.50 in slot 1.
+- **Part 6:**
+  - A failed multi-station request is now a recorded refusal for each station
+    (it was dropped).
+  - The catch-up asks one station per request, to measure whether past runs
+    are answered at all.
+- **The 00:36Z tick of 20 Dec answered it** (run 50560182970):
+  - 98 one-station requests, the longest 4.95 s.
+  - 31 station-days of 18 Dec saved, 30 of them complete.
+  - The fit for 21 Dec refused with 30 rows over 1 date.
+  - The first fit is expected for 22 Dec, at 00:36Z on 21 Dec. That is not
+    yet verified.
+
+### A refused request or fit is asked again, part 7 (20 Dec 2026)
+
+- **What the ticks showed** (01:36Z to 09:36Z, 20 Dec, from their logs):
+  - Finishing 17 Dec took 8 runs. Most runs made 3 to 9 requests, most taking
+    the full 15 s (`ReadTimeout`).
+  - The 07:36Z run (50597227520) was refused 144 times by Open-Meteo, "Daily
+    API request limit exceeded". Its 18 station-days were saved incomplete
+    and then counted as done, so they were never asked again.
+  - The fit for 21 Dec, refused at 00:36Z, held all day: `ptw_fits` allowed
+    one row per target.
+- **Fix** (`20261225090000_ptw_retry_after_refusal.sql`, `ptw_run.py`):
+  - `ptw_inputs` and `ptw_fits` gain `attempt`. Rows stay immutable; a retry
+    is a new row. Triggers allow an input retry only after an incomplete
+    attempt (at most 4, training backfill only) and a fit retry only after a
+    refused one, with a later cutoff (at most 24, never after a fitted state).
+  - The catch-up asks again only refusals `cycles.transient` names: a timeout,
+    a connection error, HTTP 429 or 5xx, a request limit. A cycle the API
+    answered but could not serve stays final.
+  - Station-days are asked 6 at a time (`--workers 6`), at most 3 days a run,
+    within the same 35 s budget and 70 s backstop.
+  - A refused fit is retried on a later tick only when more usable rows exist
+    than it had; otherwise nothing is written (`unchanged`).
+  - Training takes a complete attempt over an incomplete one.
+- **Not verified:** the first tick on this change, and whether the runner's
+  daily request limit still holds the catch-up back.
+- **The first tick on it** (10:36Z, run 50614177974): 365 requests in 36.3 s,
+  87 station-days saved (74 complete), 18 refusals asked again, and the
+  21 Dec fit retried as attempt 2 (156 rows, 4 dates; it needs 7).
+  - 81 requests were refused "Too many concurrent requests". In the catch-up
+    such a refusal now stops the station's family instead of falling back to
+    an older cycle, and the tick asks 4 at a time. The 10:36Z rows that may
+    have fallen back are kept; their count is not measured.
+
+### The d1_eve forecast is saved even when the weather API is slow, part 8 (20 Dec 2026)
+
+- **What the ticks showed** (from their logs):
+  - 15:36Z (run 50644772255): the first fitted PolyTherm state, for 21 Dec,
+    attempt 7, with 294 rows over 7 dates.
+  - The next step, `ptw_run.py infer`, was killed at its 100 s backstop
+    (exit 124) and printed nothing. It was also killed at 12:38Z. It took
+    87 s at 10:38Z and 57 s at 13:38Z.
+  - The catch-up in the same 15:36Z run saw 7 ReadTimeouts.
+- **Cause:** infer asked the three model families one after another, up to
+  8 requests per day of up to 25 s each. Its rows are saved only after
+  every request returns, so a killed run saved nothing. The hour's freeze
+  window is 75 minutes, so that city-day's forecast is lost: no later run
+  may ask it again.
+- **Fix:**
+  - `cycles.fetch_day_by_family` asks the families side by side, each with
+    `fetch_day`'s own cycle order and acceptance. A test proves it selects
+    and records the same as one after another.
+  - It stops at a deadline rather than raising. A family still pending gets
+    one "out of time" refusal, so the row is saved incomplete and the
+    forecast blocked, with the reason.
+  - `ptw_run.py infer` starts no request after 45 s, and each request takes
+    25 s at most. The tick's backstop for the step goes from 100 s to 115 s,
+    inside its unchanged 2-minute step timeout and the job's unchanged
+    20 minutes.
+- **Not verified:** the first tick on this change. Also not measured: how long
+  infer's training load takes. The fit's took 31 s at 15:36Z.
+
+### FreezeLedger v2: priced against calls the market priced alike, part 9 (20 Dec 2026)
+
+- **Asked:** Hassan, 20 Dec: "Some bets in freezeledger are illogical ... like
+  chicago dec20", then "yes build the price aware v2".
+- **Cause:** v1 priced the city's top-bucket record at any price. In the
+  archive's 3,433 first d1_eve calls, a top bucket asked at 15-20c won 12.9% of
+  the time (139 calls).
+- **Built:**
+  - `fl-cal-v2`: v1's Beta quantile over only the calls whose top bucket's
+    recorded YES ask fell in the same band.
+  - `freeze-ledger-v2`: its own ledger. v1 is retired, but its open entries
+    settle and its record stays readable.
+  - The page has a "Rules" switch, v2 by default.
+  - `price_replay` in `scripts/freeze_ledger_replay.py`.
+  - No migration.
+- **Replay:** YES picks at the recorded ask:
+  - v1: 442 picks, won 10.2%, -6.8c a share.
+  - v2: 26 picks, won 26.9%, -23.9c a share.
+  - So v2 still has no winning YES rule. The details are in
+    `docs/FREEZE_LEDGER.md` ("v2").
+- **Not verified:** the first v2 decisions on a live tick.
+
+
+### All-City NO Price Filter port, batch 1 (20 Dec 2026)
+
+- **Asked:** Hassan, 20 Dec: "Can u implement the all city no strategy inside
+  the freezeledger section too?", with the build handoff.
+- **Built:**
+  - `scripts/all_city_no/` (policy, pure evaluator) and
+    `scripts/all_city_no_replay.py` (archive replay).
+  - `tests/test_all_city_no.py`: 32 tests. The Istanbul parity test runs only
+    where the private archive is mounted; the archive's receipts are not copied
+    into this public repository.
+- **Parity:** Istanbul 19 Dec matches the handoff from the archived receipts:
+  NO 14°C, 11.14 shares, $4.99663 all-in, P&L +$6.14337 if NO won.
+- **Not done:**
+  - Tokyo 20 Dec: its receipts are only in the live tables.
+  - Operations receipts: none are in either repository.
+  - Batch 2: stored decisions, the shadow step, the panel.
+- Details: `docs/ALL_CITY_NO.md`.
+
+### All-City NO Price Filter port, batch 2 (20 Dec 2026)
+
+- **Approved:** Hassan, 20 Dec: "Yes proceed".
+- **Live database:** migrations `20261226090000_all_city_no` and
+  `20261226100000_the_tick_has_room_for_all_city_no` are applied. They add the
+  read-only input lookup, the immutable decisions and settlements, and the book
+  view.
+- **Hourly step:** `acn_run` (`scripts/all_city_no_run.py`). The tick's timeout
+  goes from 20 to 21 minutes.
+- **Panel:** All-City NO on the FreezeLedger page.
+- **Off:** settlement writes, behind `ACN_SETTLEMENT_WRITES`.
+- **Not verified:** the first live decision, and Tokyo 20 Dec parity. Both come
+  from the first hourly runs after merge. Details: `docs/ALL_CITY_NO.md`.
+
 
 ### Forecast history part 3: the Data Bank's city presence to the archive (24 Dec 2026)
 

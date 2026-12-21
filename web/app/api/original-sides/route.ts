@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';
-import {privateOperatorOwner,requireOperator,serviceClient} from '../../../lib/operatorAuth';
+import {privateOperatorOwner,requireOperator,serviceClient,signInRequired} from '../../../lib/operatorAuth';
 import {AUDIT_HORIZONS} from '../../../lib/regressionAudit';
 import {readPrivateLedger,validLedgerCursor} from '../../../lib/privateLedger';
 import {readPrivateHistory,PrivateHistoryAccessError} from '../../../lib/privateHistory';
@@ -12,14 +12,29 @@ const headers={'Cache-Control':'private, no-store, max-age=0','Vary':'Cookie, Au
 const answer=(data:unknown,status=200)=>NextResponse.json(data,{status,headers});
 const fail=(message:string,status:number)=>answer({data:null,error:{message}},status);
 
-/** Always private, even when legacy single-user sign-in is off. */
-async function owner(request:Request,client:NonNullable<ReturnType<typeof serviceClient>>):Promise<string|null>{
+type Issued={token:string;expires:string}|null;
+/** The private owner: a valid owner session, else the strict private operator. With sign-in off (Hassan, 20 Dec:
+ * "Im the only one using ... So no gating accross the platform") the server resolves the platform's sole owner
+ * itself, through issue_original_side_session(null): the oldest owner, the rule that function already uses, and
+ * hands back the new session so the response installs it as the cookie and later reads verify it instead.
+ * With OPERATOR_SIGN_IN=required nothing is resolved: an owner session or the operator is still needed. */
+async function owner(request:Request,client:NonNullable<ReturnType<typeof serviceClient>>,issued:{value:Issued}):Promise<string|null>{
  const raw=request.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith(COOKIE+'='))?.slice(COOKIE.length+1);
  if(raw&&/^[a-f0-9]{64}$/.test(raw)){
   const {data,error}=await client.rpc('verify_original_side_session',{p_token:raw});
   if(!error&&typeof data==='string')return data;
  }
- return privateOperatorOwner(request);
+ const operator=await privateOperatorOwner(request);
+ if(operator||signInRequired())return operator;
+ const {data,error}=await client.rpc('issue_original_side_session',{p_owner:null});
+ const body=data as {token?:unknown;owner_id?:unknown;expires_at?:unknown}|null;
+ if(error||!body||typeof body.token!=='string'||!/^[a-f0-9]{64}$/.test(body.token)||typeof body.owner_id!=='string')return null;
+ issued.value={token:body.token,expires:String(body.expires_at??'')};
+ return body.owner_id;
+}
+function withSession(response:NextResponse,issued:Issued):NextResponse{
+ if(issued)response.cookies.set(COOKIE,issued.token,{httpOnly:true,secure:true,sameSite:'strict',path:'/',maxAge:7*86400});
+ return response;
 }
 /** The live readers see every call until a sealed part's calls leave the
  * live tables (20261218120000); then only the private archive reader does.
@@ -32,9 +47,9 @@ async function liveComplete(client:NonNullable<ReturnType<typeof serviceClient>>
 const archived=()=>fail('Older paper history is in the private archive, and its reader is not configured here.',503);
 function validDate(value:string|null):value is string{return !!value&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'));}
 
-async function read(request:Request){
+async function read(request:Request,issued:{value:Issued}){
  const client=serviceClient();if(!client)return fail('Private paper evidence is not configured.',503);
- const id=await owner(request,client);if(!id)return fail('Private owner session required for paper evidence.',401);
+ const id=await owner(request,client,issued);if(!id)return fail('Private owner session required for paper evidence.',401);
  const url=new URL(request.url),op=url.searchParams.get('op')??'history';
  if(op==='regression-audit'){
   const p=url.searchParams,city=p.get('city')||null,checkpoint=p.get('checkpoint')||null;
@@ -94,7 +109,7 @@ async function read(request:Request){
  return response;
 }
 
-async function write(request:Request){
+async function write(request:Request,issued:{value:Issued}){
  if(request.headers.get('origin')!==new URL(request.url).origin)return fail('Same-origin private request required.',403);
  const client=serviceClient();if(!client)return fail('Private paper evidence is not configured.',503);
  if(Number(request.headers.get('content-length')??0)>150000)return fail('Private request is too large.',413);
@@ -106,7 +121,7 @@ async function write(request:Request){
   const response=answer({data:{authorized:true},error:null});
   response.cookies.set(COOKIE,body.token,{httpOnly:true,secure:true,sameSite:'strict',path:'/',maxAge:7*86400});return response;
  }
- const id=await owner(request,client);if(!id)return fail('Private owner session required for paper evidence.',401);
+ const id=await owner(request,client,issued);if(!id)return fail('Private owner session required for paper evidence.',401);
  if(body.op==='resolve'){
   if(!Array.isArray(body.rows)||body.rows.length>300)return fail('At most 300 exact source rows per read.',400);
   const stake=String(body.stake??'10');if(!/^\d{1,7}(\.\d{1,6})?$/.test(stake)||Number(stake)<=0||Number(stake)>1000000)return fail('Invalid comparison stake.',400);
@@ -118,7 +133,7 @@ async function write(request:Request){
   return error?fail(error.message,503):answer({data,error:null});
  }
  // Every browser write still passes the repository's write gate. The private
- // owner check above is additional and cannot be disabled by single-user mode.
+ // owner check above is additional; with sign-in off both follow the platform switch.
  const gate=await requireOperator(request);if(!gate.ok)return fail(gate.message,gate.status);
  if(body.op==='save'){
   const {data,error}=await client.rpc('save_original_side_policy',{p_owner:id,p_config:body.config});
@@ -130,5 +145,5 @@ async function write(request:Request){
  }
  return fail('Unknown private paper command.',400);
 }
-export async function GET(request:Request){try{return await read(request);}catch(error){return error instanceof PrivateHistoryAccessError?fail(error.message,403):fail('Private evidence could not be read; no result was assumed.',503);}}
-export async function POST(request:Request){try{return await write(request);}catch(error){return error instanceof PrivateHistoryAccessError?fail(error.message,403):fail('Private paper request could not complete; check its retained stage before retrying.',503);}}
+export async function GET(request:Request){const issued={value:null as Issued};try{return withSession(await read(request,issued),issued.value);}catch(error){return error instanceof PrivateHistoryAccessError?fail(error.message,403):fail('Private evidence could not be read; no result was assumed.',503);}}
+export async function POST(request:Request){const issued={value:null as Issued};try{return withSession(await write(request,issued),issued.value);}catch(error){return error instanceof PrivateHistoryAccessError?fail(error.message,403):fail('Private paper request could not complete; check its retained stage before retrying.',503);}}

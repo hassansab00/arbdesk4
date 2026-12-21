@@ -1,4 +1,4 @@
-# FreezeLedger (`freeze-ledger-v1`)
+# FreezeLedger (`freeze-ledger-v2`; `freeze-ledger-v1` until 20 Dec)
 
 Hassan, 19 Dec: a new daily paper strategy that picks YES or NO on one bucket
 per city at the evening freeze ("regardless of the accuracy of predictions, i
@@ -7,9 +7,79 @@ its a no"). It is separate from All-City NO, ThermEdge and PolyTherm's 12-city
 job, and it changes none of them.
 
 **Paper only.** Nothing in `scripts/freeze_ledger/` places an order, and no
-signing credential exists for it. **It is not running.** The migration is
-not applied, and the runner is not in the tick. It is not running until a
-scheduled paper dry run has a verified save and a verified delivery receipt.
+signing credential exists for it. **Running in the hourly tick since 19 Dec.**
+Hassan approved the migrations and the tick wiring on 19 Dec. The three
+migrations (`ptw_fitted_weather`, `ptw_accuracy`, `freeze_ledger`) were
+applied to production that day. The first scheduled tick on the merged code
+(21:36Z) saved its decisions, a paper entry and both in-app reports
+(`freeze_ledger_reports`, read at `/freeze-ledger`), as its log shows (below).
+The PolyTherm fit has no training history yet, so every city uses ArbDesk4's
+call for now.
+
+## In the hourly tick
+
+`.github/workflows/tick.yml`, straight after `Checkpoints`, one step each,
+in this order:
+
+1. `ptw_run.py fit`: once per target date.
+2. `ptw_run.py infer`: the PolyTherm d1_eve forecasts of the cities due this hour.
+3. `freeze_ledger_run.py decide`: one decision per due city, and the entries.
+4. `ptw_run.py score`: skipped on a rehearsal, because it writes.
+5. `freeze_ledger_run.py settle`.
+6. `freeze_ledger_run.py report`.
+
+Each step has its own backstop (`timeout`) inside a step timeout, never fails
+the job alone, and a failure is reported by `Report research stage
+failures`. A rehearsal (`dry_run`) passes `--dry-run` and writes nothing.
+
+The PolyTherm engine reaches the job only through the verified private mount
+(`private_capture_prepare.py --with-ptw-engine`). `AD4_PTW_ENGINE_ROOT` is
+set only when `engines/polytherm_weather/MANIFEST.json` is in the archive's
+default branch, and `scripts/ptw/engine.py` then checks it against the pinned
+SHA-256. The engine reached the archive's default branch on 19 Dec (archive
+PR #1, merge 4e5e831a; the merged manifest's SHA-256 matches the pin). If it is
+ever missing, every `ptw_run.py` command except `score` refuses and logs
+`skipped`, and FreezeLedger keeps ArbDesk4's call for every city.
+
+The job's timeout went from 10 to 20 minutes for the six step timeouts
+(10 minutes between them). Their run time is not measured yet. The tick's
+arrival windows in `clock_expected_jobs` went from 20 to 30 minutes to match
+(`20261224130000_the_tick_has_room_for_freeze_ledger.sql`, applied 19 Dec).
+
+The eight tables are now in the repository mirror (`mirror_to_repo.TABLES`):
+`freeze_ledger_*` and `ptw_*`.
+
+### The first scheduled tick (19 Dec, 21:36Z)
+
+Actions run 50542726149 on bf59af38, conclusion success. The numbers below are
+from its job log and the jobs API.
+
+- **Job:** 3 min 30 s. The six new steps took 90 s together:
+  - fit: 29 s
+  - infer: 30 s
+  - decide: 26 s
+  - score: 1 s
+  - settle: 1 s
+  - report: 3 s
+- **Engine mount:** `{"ptw_engine_mounted": true}`.
+- **PolyTherm:**
+  - The fit for 20 Dec refused: "Insufficient verified weather training
+    history", with 0 rows.
+  - Infer had 2 cities due (Buenos Aires and São Paulo, for 20 Dec). Both were
+    blocked for lack of a fitted state.
+- **Decide:** 2 due and 47 missed, so 49 decisions were saved.
+  - Buenos Aires, 20 Dec: **Fallback NO on 33°C**. The edge was 0.0541, under
+    0.06. It entered the fallback ledger: 8.16 shares for $4.99701 (fee
+    $0.01941). Profit if it wins: $3.16299.
+  - São Paulo, 20 Dec: Blocked, with an edge of -0.0782.
+  - The 47 missed rows are windows that closed before the first run. They
+    were recorded when noticed, not backdated.
+- **Settle:** 1 open entry and 0 settled.
+- **Report:**
+  - `asia_2300` for 19 Dec, trade date 20 Dec, with 1 pick.
+  - `recap_0800` for 19 Dec, with 0 picks. It was written late, at the first
+    run after it fell due.
+  - Both are stored in `freeze_ledger_reports` and read at `/freeze-ledger`.
 
 ## The flow, per city and trade date D
 
@@ -90,6 +160,76 @@ The database enforces the window, the slot rules, the $5 day, the $30 bankroll
 and the settlement arithmetic as well as the Python
 (`20261224120000_freeze_ledger.sql`). The rows are append-only and
 service-only.
+
+## v2 (20 Dec): the probability counts only calls the market priced alike
+
+Hassan, 20 Dec: "Some bets in freezeledger are illogical.. they seem like
+profitable by are unlikely to win or reach, like chicago dec20". Then "yes
+build the price aware v2".
+
+**What was wrong.** Chicago 20 Dec was a Qualified YES on 44-45 F, at a cost
+of 19.2c a share. Its edge was 11.6c, from a conservative P(YES) of about 0.31,
+which is Chicago's top-bucket record at any price. The market's 19c price on
+that bucket was evidence v1 did not use. In the archive's first `d1_eve` calls
+(25 Sep to 18 Dec, measured 20 Dec):
+
+| YES ask on the call's top bucket | calls | top bucket won |
+|---|---|---|
+| 10-15c | 129 | 7.8% |
+| 15-20c | 139 | 12.9% |
+| 20-30c | 425 | 21.2% |
+
+**What changed.**
+- `fl-cal-v2` (`calibration.conservative_at_price`) keeps every rule of v1:
+  - walk-forward, settled before the decision;
+  - first call per city-day;
+  - Beta posterior shrunk to a pooled prior;
+  - 10th and 90th percentiles;
+  - no cold start.
+- It counts only the calls whose top bucket's YES ask, as recorded on the call
+  itself (`prediction_checkpoints.market`), fell in the same band as this
+  call's.
+  - Live, the settled calls' asks are read from `checkpoint_call_record`
+    through `call_record_history`, which adds the archive's copy of the calls
+    the record's prune has moved out. The tick mounts `call_record` for this.
+    `prediction_checkpoints` keeps only 7 days of target dates, so a join there
+    would have calibrated on one week. Codex found this on #609.
+  - The bands: 0-10c, 10-20c, 20-30c, 30-40c, 40-50c, 50-70c, 70c-1.
+  - The live call's band uses the same recorded ask, so history and today are
+    measured the same way.
+  - A call with no recorded ask, or a band whose pool holds fewer than 12
+    settled calls, is `Blocked`.
+- A PolyTherm fitted-weather call is `Blocked` under v2: its forecasts record
+  no ask yet, so there is no price-conditioned record for it.
+- Nothing else changes. The edge rule, slots, caps, bankroll, fallback and
+  settlement are v1's.
+- `freeze-ledger-v2` keeps its own ledger, with its own $30 per ledger.
+- v1 makes no new decision. A city-day either version decided is not decided
+  again, and v1's open entries still settle. The page reads either version
+  ("Rules").
+
+**Replay, no look-ahead** (`scripts/freeze_ledger_replay.py`, `price_replay`;
+3,332 calls scored by both, 28 Sep to 18 Dec). The YES picks each version
+would make at the YES ask the call recorded. These are research prices, less
+1c, with no fee, not fills:
+
+| version | YES picks | claimed P(YES) | won | mean ask | research P&L per share |
+|---|---|---|---|---|---|
+| v1 | 442 | 0.318 | 10.2% | 15.9c | -6.8c |
+| v2 | 26 | 0.592 | 26.9% | 49.9c | -23.9c |
+
+v2 removes the cheap long-shot YES picks. Its total research loss over the
+period is 6.2 per-share units against v1's 29.9. **It still shows no winning
+YES rule at d1_eve.**
+- The 26 picks that remain are cities whose short record at 50-70c looked
+  strong (Seoul 19 of 23, Paris 17 of 20), and they then won 7 of 26.
+- Requiring 12 or 20 calls of the city's own at that price did not help: 19
+  picks won 4, and 9 picks won 2. It was not adopted, and no other setting was
+  tuned on this archive.
+- Across all calls v2 stays conservative: mean P(YES) 0.273 against 0.397
+  observed, and mean P(NO) 0.455 against 0.603.
+- The NO side cannot be priced here: the calls recorded no NO ask, and 1 minus
+  YES is never a price.
 
 ## The conservative probability: `fl-cal-v1`, a candidate, promotion blocked
 
@@ -211,7 +351,10 @@ The page at `/freeze-ledger` shows these cards per trade date with their
 potential and settled P&L. Every date in the range is listed, including a
 date with no rows, so a missed day is visible. The page also shows both
 ledgers' balances, the reports, and PolyTherm's accuracy against settlement.
-The route is read-only and needs an owner session, like `/api/polytherm`.
+The route is read-only and follows the platform's sign-in switch (Hassan, 20 Dec: "Im the only one using ... So no gating accross the platform"):
+open while sign-in is off, and an owner session or the private operator with
+`OPERATOR_SIGN_IN=required`. `/api/polytherm`, `/api/private-archive` and
+`/api/original-sides` follow the same switch.
 
 ## Run commands
 
@@ -251,18 +394,27 @@ npm test --prefix tests/database        # includes freeze-ledger.cjs
   - the settlement arithmetic;
   - one report per kind and date;
   - append-only rows, and service-only access.
-- `web/tests/freeze-ledger.test.cjs` covers the owner gate in both sign-in
-  modes, the read-only and policy-scoped reads, the window, and the 503 with
+- `web/tests/freeze-ledger.test.cjs` covers the open read with sign-in off and
+  the owner gate with sign-in required, the read-only and policy-scoped reads, the window, and the 503 with
   nothing substituted.
 
 **Not verified or blocked:**
 
-- Applying the migration, and the tick wiring: decide, settle and report in
-  the scheduled tick. Both need Hassan's approval (rule 7 budget, rule 6).
-- A scheduled paper dry run with a verified save and delivery receipt.
+- The rows were checked in the run's log, not read back from the database:
+  this session has no database read access.
+- One run is not a day: the six steps' time is measured on one tick (90 s),
+  not across a day's runs.
+- PolyTherm in the tick: the engine is merged into the archive's default
+  branch (19 Dec), but its load in a scheduled tick is not yet checked.
+- The PolyTherm fit needs 60 rows and 7 dates of inputs. The tick's
+  `ptw_run.py catchup` saved 31 station-days of 18 Dec on its first working
+  run (00:36Z, 20 Dec). At that pace, the first fit should be the one for
+  22 Dec, at 00:36Z on 21 Dec. Until then every city uses ArbDesk4's call.
+  How far back the API serves runs is not measured yet.
 - Model selection on the record: no PolyTherm fitted-weather forecast has been
   scored yet, so every city keeps the ArbDesk4 incumbent.
 - Replay P&L and the All-City NO comparison, for the gaps above.
-- Promoting `fl-cal-v1`.
-- Delivery of the 23:00 and 08:00 reports outside the database: no channel is
-  wired, and email workflows stay disabled.
+- Promoting `fl-cal-v1` or `fl-cal-v2`.
+- Delivery of the 23:00 and 08:00 reports outside the app. Hassan, 19 Dec:
+  "Just report in app". Reports are read at `/freeze-ledger`. No other
+  channel is wired, and email workflows stay disabled.

@@ -382,9 +382,10 @@ def test_the_store_and_runner_never_read_a_price():
 
 def test_forecast_columns_exist_in_the_migration():
     from ptw import store
-    mig = next((ROOT / 'supabase' / 'migrations').glob('*_ptw_fitted_weather.sql')).read_text()
+    mig = (ROOT / 'supabase' / 'migrations' / '20261224100000_ptw_fitted_weather.sql').read_text()
+    retry = (ROOT / 'supabase' / 'migrations' / '20261225090000_ptw_retry_after_refusal.sql').read_text()
     for col in store.FORECAST_COLUMNS + store.INPUT_COLUMNS + store.FIT_COLUMNS + ('detail',):
-        assert re.search(rf'^\s+{col}\s', mig, re.M), col
+        assert re.search(rf'^\s+{col}\s', mig, re.M) or re.search(rf'add column if not exists {col}\s', retry), col
 
 
 # --------------------------------------------------------------------------
@@ -467,8 +468,13 @@ class MemoryStore:
     def inputs(self, first, last):
         return [r for r in self._inputs + self.saved_inputs if str(first) <= r['target_date'] <= str(last)]
 
+    def fits_for(self, policy, target):
+        return sorted((f for f in self.fits if f['fit_for_target'] == target), key=lambda f: f.get('attempt') or 1)
+
     def fit_for(self, policy, target):
-        return next((f for f in self.fits if f['fit_for_target'] == target), None)
+        rows = self.fits_for(policy, target)
+        fitted = [f for f in rows if f['status'] == 'fitted']
+        return fitted[0] if fitted else (rows[-1] if rows else None)
 
     def written(self, policy, dates):
         return {(f['city_key'], f['target_date']) for f in self.forecasts}
@@ -479,7 +485,7 @@ class MemoryStore:
         return saved
 
     def save_fit(self, record):
-        self.fits.append(json.loads(json.dumps(dict(record, fit_id='fit-cli'))))
+        self.fits.append(json.loads(json.dumps(dict(record, fit_id='fit-cli', row_count=record['rows']))))
 
     def save_forecast(self, row):
         self.forecasts.append(row)
@@ -556,3 +562,327 @@ def test_the_accuracy_is_scored_the_way_arbdesk4_scores_its_calls():
                  "1 - 1.0 / p.n_bands else 1 + 1.0 / p.n_bands"):
         assert rule in ad4
     assert "o.checkpoint = 'd1_eve'" in acc
+
+
+# --------------------------------------------------------------------------
+# catchup: the bounded backfill the tick runs (19 Dec)
+# --------------------------------------------------------------------------
+def _catchup_args(**k):
+    import argparse
+    return argparse.Namespace(**{'at': '2026-12-19T21:36:00Z', 'days': 2, 'budget': 35.0, 'workers': 1,
+                                 'dry_run': False, **k})
+
+
+def _record_days(monkeypatch, tried):
+    import ptw_run
+
+    def fake_day(eng, st, group, day, have, get, dry, out, deadline=None, monotonic=None, attempt=1):
+        tried.append((str(day), group[0][0], attempt))
+        return []
+    monkeypatch.setattr(ptw_run, '_backfill_day', fake_day)
+
+
+def _refused(url):
+    return {'error': True, 'status': 400, 'reason': 'run not available'}
+
+
+def _limited(url):
+    """20 Dec, 07:36Z on the runner: Open-Meteo's daily limit."""
+    return {'error': True, 'status': 429, 'reason': '{"reason":"Daily API request limit exceeded. Please try again"}'}
+
+
+def test_catchup_takes_the_newest_missing_days_of_tomorrows_window(monkeypatch):
+    import ptw_run
+    store = MemoryStore()
+    store._inputs = []
+    tried = []
+    _record_days(monkeypatch, tried)
+    out = ptw_run.cmd_catchup(fake, store, _catchup_args(), 'f' * 64, get=_refused)
+    # tomorrow is 20 Dec: its window is 18 Nov..18 Dec, cut to settled days (..17 Dec)
+    assert out['window'] == ['2026-11-18', '2026-12-17']
+    assert list(dict.fromkeys(d for d, _, _ in tried)) == ['2026-12-17', '2026-12-16'] and out['missing_days'] == 30
+    assert len(tried) == 2 * len(stations()), 'one station-day a call'
+
+
+def test_catchup_asks_only_for_the_stations_a_day_still_lacks(monkeypatch):
+    import ptw_run
+    store = MemoryStore()
+    store._inputs = [{'city_key': s[0], 'target_date': '2026-12-17', 'purpose': 'training_backfill',
+                      'complete': True} for s in stations()]
+    store._inputs.append({'city_key': stations()[0][0], 'target_date': '2026-12-16', 'purpose': 'training_backfill',
+                          'complete': True})
+    tried = []
+    _record_days(monkeypatch, tried)
+    ptw_run.cmd_catchup(fake, store, _catchup_args(days=1), 'f' * 64, get=_refused)
+    assert sorted(c for _, c, _ in tried) == sorted(s[0] for s in stations()[1:])
+    assert {d for d, _, _ in tried} == {'2026-12-16'}, 'a full day is skipped; a partial day asks the rest'
+
+
+def test_catchup_saves_each_station_day_and_leaves_a_cut_one_for_the_next_run():
+    """22:36Z, 19 Dec: one whole day ran past the step's 70 s backstop and the
+    kill saved nothing. The budget is checked before every request; a finished
+    station-day is saved, one the budget cut is not, and is asked again."""
+    import ptw_run
+    store = MemoryStore()
+    store._inputs = []
+    n = len(stations())
+    assert n >= 2
+    t = [0.0]
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        t[0] += 10.0   # every request takes 10 s on this clock
+        return _refused(url)
+    per_day = sum(len(list(o)) for o in fake.CYCLES.values())   # requests for a station-day the API refuses
+    budget = per_day * 10.0 - 1    # room for one whole station-day, not two
+    out = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1, budget=budget), 'f' * 64, get=get,
+                              monotonic=lambda: t[0])
+    assert out['rows'] == 1 and len(store.saved_inputs) == 1, 'the first saved, the cut ones not'
+    assert out['stopped'] == f'budget: {n - 1} station-day(s) cut, not saved'
+    assert out['requests'] == len(asked) and out['refusals'] and out['left_station_days'] == 30 * n - 1
+    # the next run, with time to spare: the cut stations, nothing twice
+    again = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1, budget=budget), 'f' * 64, get=get,
+                                monotonic=lambda: 0.0)
+    assert again['tried'] == ['2026-12-17'] and again['stopped'] is None and again['rows'] == n - 1
+    saved = [r['city_key'] for r in store.saved_inputs if r['target_date'] == '2026-12-17']
+    assert sorted(saved) == sorted(s[0] for s in stations())
+
+
+def test_catchup_saves_an_unserved_day_incomplete_so_it_is_never_asked_again():
+    import ptw_run
+    store = MemoryStore()
+    store._inputs = []
+    out = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1), 'f' * 64, get=_refused)
+    assert out['rows'] == len(stations()) and out['complete'] == 0 and out['stopped'] is None
+    assert all(r['purpose'] == 'training_backfill' and r['cycle_policy'] == runner.BACKFILL and not r['complete']
+               and r['attempt'] == 1 for r in store.saved_inputs)
+    again = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1), 'f' * 64, get=_refused)
+    assert again['tried'] == ['2026-12-16'], 'the next run moves on to an older day'
+
+
+def test_a_rate_limited_or_timed_out_station_day_is_asked_again_as_a_new_attempt():
+    """20 Dec, 07:36Z: 144 requests refused by the daily limit, saved as
+    incomplete and then counted as done. A transient refusal is now retried,
+    as a new row with the next attempt, up to MAX_INPUT_ATTEMPTS in all."""
+    import ptw_run
+    store = MemoryStore()
+    store._inputs = []
+    n = len(stations())
+    first = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1), 'f' * 64, get=_limited)
+    assert first['rows'] == n and first['complete'] == 0
+    again = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1), 'f' * 64, get=_limited)
+    assert again['tried'] == ['2026-12-17'] and again['retried'] == n, 'the same day, asked again'
+    assert {r['attempt'] for r in store.saved_inputs} == {1, 2}
+    for _ in range(5):
+        ptw_run.cmd_catchup(fake, store, _catchup_args(days=1), 'f' * 64, get=_limited)
+    per_key = {}
+    for r in store.saved_inputs:
+        if r['target_date'] == '2026-12-17':
+            per_key[r['city_key']] = max(per_key.get(r['city_key'], 0), r['attempt'])
+    assert set(per_key.values()) == {ptw_run.MAX_INPUT_ATTEMPTS}, 'bounded: never past the last attempt'
+    timed_out = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1), 'f' * 64,
+                                    get=lambda url: {'error': True, 'reason': 'ReadTimeout'})
+    assert timed_out['tried'] == ['2026-12-16']
+
+
+def test_transient_is_a_timeout_a_connection_failure_or_a_rate_limit_only():
+    assert cycles.transient({'accepted': False, 'refusal': 'ReadTimeout'})
+    assert cycles.transient({'accepted': False, 'refusal': 'ConnectionError'})
+    assert cycles.transient({'accepted': False, 'refusal': 'x', 'status': 503})
+    assert cycles.transient({'accepted': False, 'refusal': '{"reason":"Daily API request limit exceeded."}'})
+    assert not cycles.transient({'accepted': False, 'refusal': 'run not available', 'status': 400})
+    assert not cycles.transient({'accepted': False})                      # answered, not usable
+    assert not cycles.transient({'accepted': True, 'refusal': 'ReadTimeout'})
+
+
+def test_a_complete_retry_is_the_row_training_uses(monkeypatch):
+    """Attempt 1 refused (incomplete), attempt 2 complete: training takes attempt 2."""
+    rows = [{'city_key': 'a', 'target_date': '2026-12-10', 'policy_version': runner.POLICY, 'complete': False,
+             'cycle_policy': runner.BACKFILL, 'attempt': 1},
+            {'city_key': 'a', 'target_date': '2026-12-10', 'policy_version': runner.POLICY, 'complete': True,
+             'cycle_policy': runner.BACKFILL, 'attempt': 2}]
+    monkeypatch.setattr(runner, 'weather_of', lambda eng, row: 'weather' if row['complete'] else None)
+    for order in (rows, rows[::-1]):
+        _, excluded, _ = runner.training_rows(fake, order, {}, '2026-12-20', 1e12, {'a'})
+        assert excluded == [{'key': 'a/2026-12-10', 'reason': 'no verified label'}], 'the complete one was chosen'
+
+
+def test_the_catchup_asks_in_parallel_and_saves_every_station_day():
+    import ptw_run
+    store = MemoryStore()
+    store._inputs = []
+    out = ptw_run.cmd_catchup(fake, store, _catchup_args(days=2, workers=6), 'f' * 64, get=_refused)
+    assert out['rows'] == 2 * len(stations()) and len(store.saved_inputs) == 2 * len(stations())
+    assert len({(r['city_key'], r['target_date']) for r in store.saved_inputs}) == 2 * len(stations())
+
+
+def test_catchup_dry_run_writes_nothing():
+    import ptw_run
+    store = MemoryStore()
+    store._inputs = []
+    out = ptw_run.cmd_catchup(fake, store, _catchup_args(days=1, dry_run=True), 'f' * 64, get=_refused)
+    assert out['rows'] == len(stations()) and store.saved_inputs == []
+
+
+def test_without_a_deadline_nothing_is_cut():
+    calls = []
+    cycles.fetch_day(fake, [s[:4] for s in stations()[:1]], dt.date(2026, 12, 17),
+                     lambda url: calls.append(url) or _refused(url), monotonic=lambda: 1e12)
+    assert calls, 'no deadline given, so every cycle is asked'
+
+
+def _newest_refused(url):
+    n = url.count('%2C') // 2 + 1
+    newest = 'run=2026-12-17T12%3A00' in url
+    return [{'ok': not newest, 'max': 30.0} for _ in range(n)] if n > 1 else {'ok': not newest, 'max': 30.0}
+
+
+def _plain(receipts):
+    return sorted((r['city_key'], r['family'], r['initialization_at'], r['fallback'], r['accepted'],
+                   r.get('refusal')) for r in receipts)
+
+
+def test_by_family_selects_and_records_exactly_what_one_after_another_does():
+    group = [s[:4] for s in stations()]
+    day = dt.date(2026, 12, 18)
+    sel_a, rec_a = cycles.fetch_day(fake, group, day, _newest_refused)
+    sel_b, rec_b = cycles.fetch_day_by_family(fake, group, day, _newest_refused)
+    assert sel_a == sel_b and _plain(rec_a) == _plain(rec_b)
+    assert [r['family'] for r in rec_b] == sorted((r['family'] for r in rec_b), key=list(fake.CYCLES).index)
+
+
+def test_by_family_asks_the_families_side_by_side():
+    """12:38Z and 15:38Z, 20 Dec: infer asked the families one after another
+    and was killed at 100 s with nothing saved."""
+    import threading
+    lock, now, most = threading.Lock(), [0], [0]
+    gate = threading.Barrier(len(fake.CYCLES), timeout=5)
+
+    def get(url):
+        with lock:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+        try:
+            gate.wait()
+        except threading.BrokenBarrierError:
+            pass
+        with lock:
+            now[0] -= 1
+        return _newest_refused(url)
+    cycles.fetch_day_by_family(fake, [s[:4] for s in stations()], dt.date(2026, 12, 18), get)
+    assert most[0] == len(fake.CYCLES)
+
+
+def test_by_family_stops_at_the_deadline_and_records_the_miss():
+    calls = []
+    group = [s[:4] for s in stations()]
+    sel, receipts = cycles.fetch_day_by_family(fake, group, dt.date(2026, 12, 18),
+                                               lambda url: calls.append(url) or _newest_refused(url),
+                                               deadline=10.0, monotonic=lambda: 11.0)
+    assert calls == [] and sel == {s[0]: {} for s in group}
+    assert {(r['city_key'], r['family']) for r in receipts} == {(s[0], f) for s in group for f in fake.CYCLES}
+    assert all(r['refusal'] == cycles.OUT_OF_TIME and not r['accepted'] for r in receipts)
+
+
+def test_a_stop_at_the_deadline_keeps_what_was_received():
+    ticks = iter([0.0] + [20.0] * 100)   # the first request starts in time, the next does not
+    sel, receipts = cycles.fetch_day(fake, [stations()[0][:4]], dt.date(2026, 12, 18), _newest_refused,
+                                     cycles={'ecmwf_ifs025': (12, 6, 0)}, deadline=10.0,
+                                     monotonic=lambda: next(ticks), on_deadline='stop')
+    assert sel == {'kuala_lumpur': {}}
+    assert [(r['accepted'], r.get('refusal')) for r in receipts] == [(False, None), (False, cycles.OUT_OF_TIME)]
+
+
+def test_infer_out_of_time_saves_a_blocked_forecast_not_nothing():
+    import argparse
+    import ptw_run
+    store = MemoryStore()
+    fit_args = argparse.Namespace(target='2026-12-19', at='2026-12-18T04:36:00Z', dry_run=False)
+    assert ptw_run.cmd_fit(fake, store, fit_args, 'f' * 64)['status'] == 'fitted'
+    clock = iter([0.0] + [ptw_run.INFER_BUDGET_S + 1] * 1000)
+    infer_args = argparse.Namespace(at='2026-12-18T10:36:00Z', dry_run=False)
+    out = ptw_run.cmd_infer(fake, store, infer_args, 'f' * 64, get=_newest_refused,
+                            monotonic=lambda: next(clock))
+    assert out['due'] == 1 and len(store.forecasts) == 1 and store.forecasts[0]['block_reason']
+    saved = store.saved_inputs[0]
+    assert not saved['complete'] and all(a['refusal'] == cycles.OUT_OF_TIME for a in saved['attempts'])
+    assert ptw_run.cmd_infer(fake, store, infer_args, 'f' * 64, get=_newest_refused)['due'] == 0, \
+        'recorded once; a later run never re-asks the freeze'
+
+
+def test_a_failed_request_is_a_recorded_refusal_for_every_station_in_it():
+    """23:36Z, 19 Dec: three 10-station requests timed out and the run said
+    `refusals: {}`: an error answer to a multi-station request was dropped."""
+    group = [s[:4] for s in stations()[:3]]
+    _, receipts = cycles.fetch_day(fake, group, dt.date(2026, 12, 17),
+                                   lambda url: {'error': True, 'reason': 'ReadTimeout'})
+    assert receipts and all(r['refusal'] == 'ReadTimeout' and not r['accepted'] for r in receipts)
+    assert {r['city_key'] for r in receipts} == {s[0] for s in group}
+
+
+def test_an_exception_is_a_recorded_refusal_too():
+    def boom(url):
+        raise TimeoutError('slow')
+    _, receipts = cycles.fetch_day(fake, [s[:4] for s in stations()[:2]], dt.date(2026, 12, 17), boom)
+    assert receipts and all(r['refusal'] == 'TimeoutError' for r in receipts)
+
+
+def test_a_refused_fit_is_tried_again_only_when_there_is_more_to_learn_from(monkeypatch):
+    """20 Dec: the 00:36Z fit for 21 Dec was refused (30 rows, 1 date) and held
+    all day while inputs kept arriving. A refusal is now retried on a later run,
+    as attempt n+1, only when more usable rows exist; a fitted state is final."""
+    import argparse
+    import ptw_run
+    store = MemoryStore()
+    rows = iter([10, 10, 25, 80])
+
+    def fit(eng, stations, inputs, labels, excluded, target, cutoff, manifest):
+        n = next(rows)
+        rec = {'policy_version': runner.POLICY, 'fit_for_target': str(target), 'rows': n, 'dates': 1, 'cycle_mix': {},
+               'status': 'fitted' if n >= 60 else 'refused'}
+        if n < 60:
+            rec['refusal'] = 'Insufficient verified weather training history'
+        return rec, None
+    monkeypatch.setattr(runner, 'fit', fit)
+    monkeypatch.setattr(ptw_run, '_labels', lambda *a: ({}, []))
+    args = argparse.Namespace(at='2026-12-20T00:36:00Z', target=None, dry_run=False)
+    first = ptw_run.cmd_fit(fake, store, args, 'f' * 64)
+    assert first['status'] == 'refused' and first['attempt'] == 1
+    same = ptw_run.cmd_fit(fake, store, args, 'f' * 64)
+    assert same['status'] == 'unchanged' and len(store.fits) == 1, 'the same refusal is not written twice'
+    more = ptw_run.cmd_fit(fake, store, args, 'f' * 64)
+    assert more['status'] == 'refused' and more['attempt'] == 2 and len(store.fits) == 2
+    fitted = ptw_run.cmd_fit(fake, store, args, 'f' * 64)
+    assert fitted['status'] == 'fitted' and fitted['attempt'] == 3
+    assert store.fit_for(runner.POLICY, '2026-12-21')['status'] == 'fitted'
+    assert ptw_run.cmd_fit(fake, store, args, 'f' * 64)['status'] == 'exists'
+
+
+def test_too_many_concurrent_requests_is_transient():
+    """10:36Z, 20 Dec, 6 workers: 81 refusals with this body."""
+    assert cycles.transient({'accepted': False, 'refusal': '{"error":true,"reason":"Too many concurrent requests"}'})
+
+
+def test_the_catchup_never_trains_on_an_older_cycle_because_of_a_rate_limit():
+    """A fallback cycle is for a run the API does not have. After a transient
+    refusal the station-day stops, stays incomplete and is asked again; after
+    an answer that the run is not available it still falls back."""
+    day = dt.date(2026, 12, 17)
+    station = [s[:4] for s in stations()[:1]]
+    family, order = next((f, list(o)) for f, o in fake.CYCLES.items() if len(list(o)) > 1)
+    asked = []
+
+    def busy(url):
+        asked.append(url)
+        return {'error': True, 'status': 429, 'reason': '{"reason":"Too many concurrent requests"}'}
+    _, receipts = cycles.fetch_day(fake, station, day, busy, stop_on_transient=True)
+    per_family = {}
+    for r in receipts:
+        per_family[r['family']] = per_family.get(r['family'], 0) + 1
+    assert set(per_family.values()) == {1}, 'one cycle asked per family, no older one after a rate limit'
+    asked.clear()
+    _, receipts = cycles.fetch_day(fake, station, day, _refused, stop_on_transient=True)
+    assert sum(1 for r in receipts if r['family'] == family) == len(order), 'an unserved run still falls back'
+    _, receipts = cycles.fetch_day(fake, station, day, busy)
+    assert sum(1 for r in receipts if r['family'] == family) == len(order), 'a forward fetch is unchanged'

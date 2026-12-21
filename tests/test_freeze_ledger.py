@@ -339,7 +339,8 @@ class Memory:
 
     def ad4_calls(self, dates):
         return {(c, d): [{'checkpoint_id': f'cp-{c}', 'decided_at': '2026-12-18T10:00:30+00:00', 'top_band_id': f'm{c}-32',
-                          'top_prob': 0.31, 'inputs_ok': True, 'engine_version': 'v'}]
+                          'top_prob': 0.31, 'inputs_ok': True, 'engine_version': 'v',
+                          'market': {f'm{c}-32': {'ask': 0.20, 'bid': 0.19, 'last': 0.2}}}]
                 for c in SITES for d in dates}
 
     def ptw_forecasts(self, dates):
@@ -349,8 +350,13 @@ class Memory:
         return []
 
     def ad4_outcomes(self):
-        return [{'city_key': 'kuala_lumpur', 'target_date': f'2026-11-{d:02d}', 'hit': d % 3 == 0,
-                 'settled_at': f'2026-11-{d + 1:02d}T08:00:00+00:00'} for d in range(1, 29)]
+        # 28 calls whose top bucket was asked at 20-30c (the band of today's 0.20), and 10 at
+        # 50-70c that fl-cal-v2 must not count
+        alike = [{'city_key': 'kuala_lumpur', 'target_date': f'2026-11-{d:02d}', 'hit': d % 3 == 0, 'ask': 0.25,
+                  'settled_at': f'2026-11-{d + 1:02d}T08:00:00+00:00'} for d in range(1, 29)]
+        dear = [{'city_key': 'kuala_lumpur', 'target_date': f'2026-10-{d:02d}', 'hit': True, 'ask': 0.6,
+                 'settled_at': f'2026-10-{d + 1:02d}T08:00:00+00:00'} for d in range(1, 11)]
+        return alike + dear
 
     def markets(self, dates):
         return [{'market_id': f'm{c}', 'city_key': c, 'resolution_date': d, 'unit': 'C'} for c in SITES for d in dates]
@@ -402,8 +408,10 @@ def test_the_runner_decides_each_due_city_once_and_records_the_rest(monkeypatch)
     entered = [(e['ledger'], e['city_key']) for e in store.entry_rows]
     assert ('fallback', entered[0][1]) in entered
     kl = next(r for r in store.decision_rows if r['city_key'] == 'kuala_lumpur' and r['target_date'] == '2026-12-19')
-    assert kl['calibration_version'] == 'fl-cal-v1' and kl['calibration_promoted'] is False
-    assert kl['calibration']['n'] == 28 and kl['model'] == 'ad4-d1_eve'
+    assert kl['calibration_version'] == 'fl-cal-v2' and kl['calibration_promoted'] is False
+    assert kl['calibration']['n'] == 28 and kl['model'] == 'ad4-d1_eve'   # the 10 dearer calls are not counted
+    assert kl['calibration']['price_band'] == '0.20-0.30' and kl['calibration']['ask'] == 0.20
+    assert all(r['policy_version'] == 'freeze-ledger-v2' for r in store.decision_rows)
     n = len(store.decision_rows)
     again = fl.cmd_decide(store, args, capture_book=fake_capture, budget=budget, clock=clock)
     assert again['due'] == 0 and again['missed'] == 0 and len(store.decision_rows) == n
@@ -438,7 +446,10 @@ def test_the_freeze_clock_is_the_tick_d1_eve_clock():
     import re
     src = (pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'tick.py').read_text()
     assert re.search(r'"d1_eve":\s*\(-1,\s*18,\s*0\)', src) and policy.FREEZE_LOCAL == (-1, 18, 0)
-    mig = next((pathlib.Path(__file__).resolve().parents[1] / 'supabase' / 'migrations').glob('*_freeze_ledger.sql'))
+    # Named exactly: a glob's first match follows directory order, and
+    # 20261224130000_the_tick_has_room_for_freeze_ledger.sql matches too (CI on #602).
+    mig = (pathlib.Path(__file__).resolve().parents[1] / 'supabase' / 'migrations'
+           / '20261224120000_freeze_ledger.sql')
     text = mig.read_text()
     for rule in ("interval '75 minutes'", 'spent + new.cost > 5.00', '30.00 + coalesce(sum(s.pnl), 0)'):
         assert rule in text
@@ -532,3 +543,266 @@ def test_the_trade_date_audit_prices_nothing_it_cannot_and_a_late_run_enters_not
     assert a['late_at_audit'] == 4 and a['a_run_now'].startswith('no entry')
     early = replay.audit(str(tmp_path), '2026-12-19', dt.datetime(2026, 12, 18, 9, 30, tzinfo=UTC).timestamp(), rows, cities)
     assert early['late_at_audit'] == 1 and not early['a_run_now'].startswith('no entry')   # only Wellington's window is over
+
+
+# ---------------------------------------------------------------------------
+# the tick wiring (19 Dec, approved by Hassan)
+# ---------------------------------------------------------------------------
+def _tick_steps():
+    import pathlib
+    import yaml
+    root = pathlib.Path(__file__).resolve().parents[1]
+    doc = yaml.safe_load((root / '.github' / 'workflows' / 'tick.yml').read_text())
+    return next(iter(doc['jobs'].values()))['steps']
+
+
+def test_the_tick_runs_ptw_then_freezeledger_right_after_the_checkpoints():
+    steps = _tick_steps()
+    ids = [s.get('id') for s in steps]
+    names = [s.get('name') for s in steps]
+    order = ['ptw_fit', 'ptw_infer', 'fl_decide', 'ptw_score', 'fl_settle', 'fl_report']
+    at = [ids.index(i) for i in order]
+    assert at == sorted(at) and at == list(range(at[0], at[0] + 6)), 'in this order, one after another'
+    assert at[0] == names.index('Checkpoints') + 1, 'decided inside the d1_eve window, before the slower stages'
+    commands = {'ptw_fit': 'ptw_run.py fit', 'ptw_infer': 'ptw_run.py infer', 'fl_decide': 'freeze_ledger_run.py decide',
+                'ptw_score': 'ptw_run.py score', 'fl_settle': 'freeze_ledger_run.py settle',
+                'fl_report': 'freeze_ledger_run.py report'}
+    for sid, command in commands.items():
+        s = steps[ids.index(sid)]
+        assert s['continue-on-error'] is True and '!cancelled()' in s['if']
+        assert 'timeout ' in s['run'] and command in s['run'] and int(s['timeout-minutes']) >= 1
+        backstop = int(s['run'].split('timeout ')[1].split()[0])
+        assert backstop < int(s['timeout-minutes']) * 60, 'the shell backstop ends the run before the step timeout'
+        if sid == 'ptw_score':
+            assert "dry_run != 'true'" in s['if'], 'score writes, so a rehearsal skips it'
+        else:
+            assert '--dry-run' in s['run'] and s['env']['TICK_DRY_RUN'] == '${{ github.event.inputs.dry_run }}'
+    report = next(s for s in steps if s.get('name') == 'Report research stage failures')
+    for sid in order:
+        assert f"steps.{sid}.outcome == 'failure'" in report['if'], 'a failed stage is reported, not hidden'
+
+
+def test_the_tick_offers_the_engine_only_through_the_verified_mount():
+    steps = _tick_steps()
+    prep = next(s for s in steps if s.get('name') == 'Prepare verified private weather captures')
+    assert '--with-ptw-engine' in prep['run']
+    assert all('AD4_PTW_ENGINE_ROOT' not in str(s.get('env', {})) for s in steps), 'set only by the mount'
+
+
+def test_the_tick_steps_pass_dry_run_and_at_as_arguments(tmp_path):
+    import os
+    import stat
+    import subprocess
+    steps = _tick_steps()
+    s = next(x for x in steps if x.get('id') == 'fl_decide')
+    fake = tmp_path / '.venv' / 'bin' / 'python'
+    fake.parent.mkdir(parents=True)
+    fake.write_text('#!/bin/bash\necho "$@"\n')
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    for dry, at, expect in (('true', '2026-12-19T15:36:00Z', 'scripts/freeze_ledger_run.py decide --dry-run --at 2026-12-19T15:36:00Z'),
+                            ('false', '', 'scripts/freeze_ledger_run.py decide'),
+                            ('', '', 'scripts/freeze_ledger_run.py decide')):
+        env = {**os.environ, 'TICK_DRY_RUN': dry, 'TICK_AT': at}
+        out = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', s['run']],
+                             cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30)
+        assert out.returncode == 0 and out.stdout.strip() == expect, out.stdout + out.stderr
+
+
+def test_the_ledger_and_forecast_tables_are_mirrored():
+    import mirror_to_repo as mirror
+    expected = {'freeze_ledger_decisions': 'decided_at', 'freeze_ledger_entries': 'entered_at',
+                'freeze_ledger_settlements': 'settled_at', 'freeze_ledger_reports': 'built_at',
+                'ptw_inputs': 'recorded_at', 'ptw_fits': 'recorded_at', 'ptw_forecasts': 'frozen_at',
+                'ptw_scores': 'scored_at'}
+    for table, time in expected.items():
+        assert mirror.TABLES[table] == {'kind': 'append', 'time': time, 'pk': mirror.TABLES[table]['pk']}
+        assert table not in mirror.NOT_MIRRORED
+
+
+def test_the_engine_root_is_offered_only_when_its_manifest_is_mounted(tmp_path, monkeypatch):
+    import sys
+    import private_capture_prepare as prep
+    assert prep.ptw_engine_root(tmp_path) is None
+    engine = tmp_path / 'engines' / 'polytherm_weather'
+    engine.mkdir(parents=True)
+    (engine / 'MANIFEST.json').write_text('{}')
+    assert prep.ptw_engine_root(tmp_path) == str(engine)
+    for mounted in (str(engine), None):
+        out = tmp_path / f'env-{bool(mounted)}'
+        monkeypatch.setenv('GITHUB_ENV', str(out))
+        seen = {}
+
+        def fake(*a, _m=mounted, **k):
+            seen.update(k)
+            return {'root': str(tmp_path), 'commit': 'c' * 40, 'files': 1, 'rows': 1, 'training': False,
+                    'models': False, 'research': False, 'history': [], 'checkpoints': [], 'ptw_engine': _m}
+        monkeypatch.setattr(prep, 'prepare', fake)
+        monkeypatch.setattr(sys, 'argv', ['private_capture_prepare.py', '--private-root', str(tmp_path / 'm'),
+                                          '--github-env', '--with-ptw-engine'])
+        assert prep.main() == 0
+        assert seen['include_ptw_engine'] is True
+        assert ('AD4_PTW_ENGINE_ROOT=' + str(engine) in out.read_text()) is bool(mounted)
+        if not mounted:
+            assert 'AD4_PTW_ENGINE_ROOT' not in out.read_text()
+
+
+def test_the_fit_step_catches_up_first_and_reports_a_failed_catchup(tmp_path):
+    import os
+    import re
+    import stat
+    import subprocess
+    s = next(x for x in _tick_steps() if x.get('id') == 'ptw_fit')
+    backstops = [int(n) for n in re.findall(r'timeout (\d+) ', s['run'])]
+    assert len(backstops) == 2 and sum(backstops) < int(s['timeout-minutes']) * 60
+    fake = tmp_path / '.venv' / 'bin' / 'python'
+    fake.parent.mkdir(parents=True)
+    fake.write_text('#!/bin/bash\necho "$@" >> calls.txt\n[ "$2" = catchup ] && exit "${CATCHUP_RC:-0}"\nexit 0\n')
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    for rc in ('0', '3'):
+        (tmp_path / 'calls.txt').unlink(missing_ok=True)
+        env = {**os.environ, 'TICK_DRY_RUN': 'false', 'TICK_AT': '', 'CATCHUP_RC': rc}
+        out = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', s['run']],
+                             cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30)
+        calls = (tmp_path / 'calls.txt').read_text().splitlines()
+        assert calls == ['scripts/ptw_run.py catchup --days 3 --budget 35 --workers 4', 'scripts/ptw_run.py fit']
+        assert out.returncode == int(rc), 'the fit runs either way; a failed catch-up fails the step'
+
+
+def test_the_catchup_backstop_covers_its_budget_and_one_request():
+    """22:36Z, 19 Dec: the catch-up ran past its 70 s backstop (exit 124) and
+    saved nothing. No request starts after the budget, and one request lasts
+    at most CATCHUP_REQUEST_S, so the backstop must cover both, with room to
+    start up and save the last chunk."""
+    import re
+    import ptw_run
+    s = next(x for x in _tick_steps() if x.get('id') == 'ptw_fit')
+    backstop, budget = map(int, re.search(r'timeout (\d+) \S+ scripts/ptw_run\.py catchup .*--budget (\d+)',
+                                          s['run']).groups())
+    assert backstop >= budget + ptw_run.CATCHUP_REQUEST_S + 15
+
+
+# --------------------------------------------------------------------------
+# fl-cal-v2: the probability counts only calls the market priced alike (20 Dec)
+# --------------------------------------------------------------------------
+def _calls(n, hit_every, ask, month=11, city='chicago'):
+    return [{'city_key': city, 'target_date': f'2026-{month:02d}-{d:02d}', 'hit': d % hit_every == 0, 'ask': ask,
+             'settled_at': dt.datetime(2026, month, d + 1, 8, tzinfo=UTC).timestamp()} for d in range(1, n + 1)]
+
+
+CHICAGO_AT = dt.datetime(2026, 12, 20, 0, 36, tzinfo=UTC).timestamp()
+
+
+def test_a_cheap_top_bucket_is_priced_from_cheap_calls_not_the_city_average():
+    """Chicago 20 Dec: YES on 44-45 F at 19.2c. Chicago's top bucket won often when
+    the market agreed (asked 50-70c) and rarely when it was cheap; v1 averaged the two."""
+    history = _calls(20, 1, 0.60, month=10) + _calls(20, 10, 0.17)   # dear: all won; cheap: 2 of 20
+    v1 = calibration.conservative(*calibration.history(history, 'chicago', '2026-12-20', CHICAGO_AT))
+    v2 = calibration.conservative_at_price(history, 'chicago', '2026-12-20', CHICAGO_AT, 0.192)
+    assert v2['version'] == 'fl-cal-v2' and v2['price_band'] == '0.10-0.20' and v2['n'] == 20
+    assert v1['p_yes'] > 0.192 + 0.07          # v1: a YES "edge" at 19.2c
+    assert v2['p_yes'] < 0.192                 # v2: no YES edge at 19.2c
+    assert v2['p_no'] > v1['p_no']
+
+
+def test_v2_never_counts_a_call_settled_after_the_decision():
+    late = [dict(c, settled_at=CHICAGO_AT + 1) for c in _calls(20, 1, 0.15, month=12)]
+    out = calibration.conservative_at_price(_calls(12, 4, 0.15) + late, 'chicago', '2026-12-20', CHICAGO_AT, 0.15)
+    assert out['n'] == 12 and out['pool_n'] == 12
+
+
+def test_v2_blocks_without_an_ask_or_with_too_few_calls_at_that_price():
+    import pytest
+    history = _calls(28, 3, 0.25)
+    for ask in (None, 0, 1, 'x'):
+        with pytest.raises(calibration.ColdStart, match='no YES ask'):
+            calibration.conservative_at_price(history, 'chicago', '2026-12-20', CHICAGO_AT, ask)
+    with pytest.raises(calibration.ColdStart, match='at YES ask 0.50-0.70'):
+        calibration.conservative_at_price(history + _calls(11, 2, 0.55, month=10), 'chicago', '2026-12-20',
+                                          CHICAGO_AT, 0.55)
+
+
+def test_price_bands_cover_every_ask_once():
+    assert [calibration.price_band(a) for a in (0.001, 0.0999, 0.10, 0.45, 0.69, 0.70, 0.999)] == [0, 0, 1, 4, 5, 6, 6]
+
+
+def test_a_polytherm_call_is_blocked_under_v2_until_it_records_prices(monkeypatch):
+    import freeze_ledger.build as b
+    monkeypatch.setattr(b.selection, 'choose', lambda *a: ('ptw-fitted', {'why': 'test'}))
+    cand = b.candidate('chicago', '2026-12-20', {'icao': 'KORD', 'zone': 'America/Chicago'},
+                       ad4_calls={}, ptw_forecasts={('chicago', '2026-12-20'): {
+                           'forecast_id': 'f1', 'model': 'fitted-weather', 'pick_band_id': 'mchicago-32',
+                           'pick_prob': 0.4, 'model_version': 'v', 'frozen_at': '2026-12-20T00:00:00Z'}},
+                       matched=[], ad4_outcomes=[], ptw_outcomes=[],
+                       markets={('chicago', '2026-12-20'): [{'market_id': 'mchicago', 'unit': 'C'}]},
+                       bands_by_market={'mchicago': band_rows('mchicago')},
+                       now=dt.datetime(2026, 12, 20, 0, 36, tzinfo=UTC))
+    assert cand['model'] == 'ptw-fitted' and 'fl-cal-v2' in cand['block'] and cand['calibration'] is None
+
+
+def test_the_call_ask_is_the_one_recorded_on_the_calls_own_bucket():
+    from freeze_ledger.build import call_ask
+    call = {'top_band_id': 'b1', 'market': {'b1': {'ask': 0.19, 'bid': 0.17}, 'b2': {'ask': 0.5}}}
+    assert call_ask(call) == 0.19
+    assert call_ask({'top_band_id': 'b3', 'market': call['market']}) is None
+    assert call_ask({'top_band_id': 'b1', 'market': None}) is None
+
+
+def test_a_city_day_v1_decided_is_not_decided_again_and_v1_entries_still_settle(monkeypatch):
+    import argparse
+    import freeze_ledger.store as st
+    import freeze_ledger_run as fl
+    seen = {}
+    monkeypatch.setattr(st, 'rest', lambda table, params: seen.setdefault(table, params) and [])
+    st.Store.decided(object.__new__(st.Store), policy.VERSIONS, ['2026-12-20'])
+    assert seen['freeze_ledger_decisions']['policy_version'] == 'in.(freeze-ledger-v2,freeze-ledger-v1)'
+
+    class Books:
+        asked = []
+
+        def book(self, version):
+            self.asked.append(version)
+            return [{'entry_id': f'e-{version}', 'state': 'open', 'band_id': 'b'}]
+
+        def band_resolution(self, ids):
+            return {}
+    out = fl.cmd_settle(Books(), argparse.Namespace(dry_run=True))
+    assert set(Books.asked) == {'freeze-ledger-v1', 'freeze-ledger-v2'} and out['open'] == 2
+
+
+def test_v2_reads_every_settled_calls_ask_from_the_call_record_not_the_7_day_table(monkeypatch):
+    """Codex on #609: prediction_checkpoints keeps 7 days, so joining asks there left every older outcome
+    without one and fl-cal-v2 calibrated on a week. The asks come from checkpoint_call_record through
+    call_record_history, which adds the archive's copy of what the record's prune moved out."""
+    from freeze_ledger import store as fl_store
+    reads = []
+
+    def fake_rest_all(name, params, order=None, page_size=1000):
+        reads.append(name)
+        assert name == 'fact_checkpoint_outcome', name
+        return [{'checkpoint_id': 'old', 'city_key': 'chicago', 'target_date': '2026-10-01',
+                 'decided_at': '2026-09-30T23:00:00Z', 'hit': False, 'settled_at': '2026-10-02T06:00:00Z'},
+                {'checkpoint_id': 'new', 'city_key': 'chicago', 'target_date': '2026-12-18',
+                 'decided_at': '2026-12-17T23:00:00Z', 'hit': True, 'settled_at': '2026-12-19T06:00:00Z'}]
+
+    def fake_history(name, params, *, rest_fn=None, rest_all_fn, order, **kw):
+        reads.append(name)
+        assert name == 'checkpoint_call_record' and rest_all_fn is fake_rest_all and rest_fn is not None
+        assert dict(params)['checkpoint'] == 'eq.d1_eve'
+        return [{'checkpoint_id': 'old', 'top_band_id': 'b1', 'market': {'b1': {'ask': 0.15}}},   # archived
+                {'checkpoint_id': 'new', 'top_band_id': 'b2', 'market': {'b2': {'ask': 0.42}}}]
+
+    monkeypatch.setattr(fl_store, 'rest_all', fake_rest_all)
+    monkeypatch.setattr(fl_store.call_record_history, 'read', fake_history)
+    out = {r['checkpoint_id']: r['ask'] for r in fl_store.Store.ad4_outcomes(object.__new__(fl_store.Store))}
+    assert out == {'old': 0.15, 'new': 0.42}
+    assert 'prediction_checkpoints' not in reads
+
+
+def test_the_tick_mounts_the_call_record_archive_before_freezeledger_decides():
+    import shlex
+    steps = _tick_steps()
+    prep = next(s for s in steps if 'scripts/private_capture_prepare.py' in s.get('run', ''))
+    args = shlex.split(prep['run'])
+    assert 'call_record' in args[args.index('--with-history') + 1].split(',')
+    decide_step = next(s for s in steps if s.get('id') == 'fl_decide')
+    assert steps.index(prep) < steps.index(decide_step)

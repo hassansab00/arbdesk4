@@ -11,29 +11,77 @@ credential. Packets themselves are returned to the caller, never cached here:
 a failed refresh cannot fall back to an older packet.
 """
 import datetime as dt
+import re
+import threading
+import time
 from urllib.parse import urlencode
 
 TIMEOUT_S = 25
 
 
-def http_get(session=None):
+class OutOfTime(Exception):
+    """The caller's deadline passed before the next request; nothing of this call is complete."""
+
+    def __init__(self, receipts):
+        super().__init__('deadline passed before the next request')
+        self.receipts = receipts
+
+
+# A refusal that says nothing about whether the API serves the cycle: the
+# request did not complete (a requests exception's name), or the API was
+# rate-limited or failing (429, 5xx, its daily or minutely limit). Seen on
+# 20 Dec: "ReadTimeout", "Daily API request limit exceeded" and, with
+# parallel requests, "Too many concurrent requests". A cycle the
+# API answered and could not serve is not transient.
+TRANSIENT_STATUS = {429} | set(range(500, 600))
+TRANSIENT_REASON = re.compile(r'Timeout|Connection|ProxyError|SSLError|ChunkedEncoding|limit exceeded|too many',
+                              re.IGNORECASE)
+
+
+def transient(receipt):
+    """True when this receipt's refusal can be asked again (see TRANSIENT_REASON)."""
+    if receipt.get('accepted') or not receipt.get('refusal'):
+        return False
+    status = receipt.get('status')
+    return (isinstance(status, int) and status in TRANSIENT_STATUS) or bool(TRANSIENT_REASON.search(receipt['refusal']))
+
+
+def http_get(session=None, timeout=TIMEOUT_S):
     import requests
-    s = session or requests.Session()
+    local = threading.local()   # one session per thread: the catch-up asks stations in parallel
 
     def get(url):
-        r = s.get(url, timeout=TIMEOUT_S)
+        s = session or getattr(local, 'session', None)
+        if s is None:
+            s = local.session = requests.Session()
+        r = s.get(url, timeout=timeout)
         if r.status_code != 200:
             return {'error': True, 'status': r.status_code, 'reason': (r.text or '')[:200]}
         return r.json()
     return get
 
 
-def fetch_day(engine, stations, day, get, clock=None, cycles=None):
+OUT_OF_TIME = 'out of time: the run\'s deadline passed before this cycle was asked'
+
+
+def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None, monotonic=time.monotonic,
+              stop_on_transient=False, on_deadline='raise'):
     """stations: [(city_key, lat, lon, zone)]. Returns (selected, receipts).
 
     selected: {city_key: {family: packet}}; receipts: one per station, family
     and attempted cycle, accepted or not. `cycles` overrides the cycle order
     (the backfill uses the original D-1 order; forward runs use the engine's).
+    `deadline` (a `monotonic` value): no request starts after it; OutOfTime is
+    raised instead, carrying the receipts so far, and the day is not complete.
+    `stop_on_transient` (the catch-up): a station whose cycle was refused for a
+    transient reason (see `transient`) is not offered the next, older cycle of
+    that family. Falling back is for a cycle the API does not have; after a
+    timeout or a rate limit it would train on an older run than the collector
+    would have used. The station-day stays incomplete and is asked again.
+    `on_deadline='stop'` (the forward run): instead of raising, every station
+    still pending in a family gets one refused receipt (OUT_OF_TIME, the cycle
+    it would have asked next) and the family stops there, so what was received
+    is kept and the miss is recorded. The station-day is then incomplete.
     """
     clock = clock or (lambda: dt.datetime.now(dt.timezone.utc))
     selected = {s[0]: {} for s in stations}
@@ -49,13 +97,24 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None):
             query = dict(latitude=','.join(str(s[1]) for s in roster), longitude=','.join(str(s[2]) for s in roster),
                          timezone='UTC', forecast_days=3, hourly=','.join(needed), models=family, run=run)
             url = engine.ENDPOINT + '?' + urlencode(query)
+            if deadline is not None and monotonic() >= deadline:
+                if on_deadline != 'stop':
+                    raise OutOfTime(receipts)
+                for city, *_ in roster:
+                    receipts.append({'city_key': city, 'family': family, 'initialization_at': run + ':00Z',
+                                     'fallback': hour != order[0], 'accepted': False, 'refusal': OUT_OF_TIME,
+                                     'asked_at': None, 'received_at': None, 'source_url': url})
+                break
             asked_at = clock()
             try:
                 result = get(url)
             except Exception as error:  # a network failure is a refused cycle, recorded
                 result = {'error': True, 'reason': type(error).__name__}
             received_at = clock()
-            packets = [result] if isinstance(result, dict) and len(roster) == 1 else result
+            if isinstance(result, dict) and result.get('error'):
+                packets = [result] * len(roster)   # one failed request refuses every station in it, recorded
+            else:
+                packets = [result] if isinstance(result, dict) and len(roster) == 1 else result
             if not isinstance(packets, list) or len(packets) != len(roster):
                 packets = [None] * len(roster)
             for station, packet in zip(roster, packets):
@@ -74,5 +133,34 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None):
                     del pending[city]
                 elif isinstance(packet, dict) and packet.get('error'):
                     receipt['refusal'] = str(packet.get('reason') or packet.get('status'))[:200]
+                    if isinstance(packet.get('status'), int):
+                        receipt['status'] = packet['status']
+                    if stop_on_transient and transient(receipt):
+                        del pending[city]   # not offered an older cycle; asked again later
                 receipts.append(receipt)
+    return selected, receipts
+
+
+def fetch_day_by_family(engine, stations, day, get, clock=None, deadline=None, monotonic=time.monotonic):
+    """fetch_day with each family's cycles asked in its own thread, stopping (not raising) at `deadline`.
+
+    The forward run (20 Dec, 12:38Z and 15:38Z): the families one after the
+    other, up to 8 requests of up to TIMEOUT_S each, ran past the step's 100 s
+    and saved nothing for the hour's freeze. Each family's cycle order and
+    acceptance are exactly fetch_day's; only the families overlap in time.
+    Receipts come back in the engine's family order.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    families = list(engine.CYCLES.items())
+    with ThreadPoolExecutor(max_workers=len(families)) as pool:
+        futures = [pool.submit(fetch_day, engine, stations, day, get, clock=clock, cycles={family: order},
+                               deadline=deadline, monotonic=monotonic, on_deadline='stop')
+                   for family, order in families]
+        parts = [f.result() for f in futures]
+    selected = {s[0]: {} for s in stations}
+    receipts = []
+    for part_selected, part_receipts in parts:
+        for city, packets in part_selected.items():
+            selected[city].update(packets)
+        receipts.extend(part_receipts)
     return selected, receipts

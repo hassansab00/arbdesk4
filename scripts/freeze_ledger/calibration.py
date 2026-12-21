@@ -144,3 +144,56 @@ def history(outcomes, city, target_date, decided_at):
     mine = [o for o in usable if o['city_key'] == city]
     return (sum(1 for o in mine if o['hit']), len(mine),
             sum(1 for o in usable if o['hit']), len(usable))
+
+
+# --------------------------------------------------------------------------
+# fl-cal-v2 (20 Dec): the same Beta quantile, measured only on calls the market priced alike.
+# --------------------------------------------------------------------------
+# v1 used the city's top-bucket hit rate at any price. Hassan, 20 Dec: "Some bets
+# in freezeledger are illogical.. they seem like profitable but are unlikely to win
+# or reach, like chicago dec20". Chicago 20 Dec: YES on 44-45 F at 19.2c, priced at
+# about 0.31 from the city's record. In the archive (3,433 first d1_eve calls,
+# 25 Sep - 18 Dec) a top bucket whose YES ask at the call was 15-20c won 12.9% of
+# the time (139 calls), and the 432 calls v1 would have qualified as YES won 9.7%
+# against about 0.31 claimed. The market's price on the call's bucket is evidence
+# v1 threw away. v2 keeps every rule of v1 (walk-forward, settled before the
+# decision, Beta posterior shrunk to a pooled prior, 10th / 90th percentile,
+# no cold start) but counts only calls whose top bucket's YES ask, recorded on
+# the call itself, fell in the same band as this call's.
+VERSION_V2 = 'fl-cal-v2'
+PRICE_BANDS = (0.0, 0.10, 0.20, 0.30, 0.40, 0.50, 0.70, 1.0000001)
+
+
+def price_band(ask):
+    """The index of the band holding a YES ask, or None for no usable ask."""
+    if ask is None:
+        return None
+    try:
+        a = float(ask)
+    except (TypeError, ValueError):
+        return None
+    if not 0 < a < 1:
+        return None
+    return next(i for i, (lo, hi) in enumerate(zip(PRICE_BANDS, PRICE_BANDS[1:])) if lo <= a < hi)
+
+
+def band_label(index):
+    return f'{PRICE_BANDS[index]:.2f}-{min(PRICE_BANDS[index + 1], 1.0):.2f}'
+
+
+def conservative_at_price(outcomes, city, target_date, decided_at, ask):
+    """fl-cal-v2 for one call. outcomes carry `ask`, the call's own YES ask on its top bucket.
+
+    Raises ColdStart when the call has no usable ask or the band's pool holds
+    fewer than MIN_POOL settled calls: no conservative probability, so blocked.
+    """
+    band = price_band(ask)
+    if band is None:
+        raise ColdStart('no YES ask recorded on the call\'s bucket: the price band is unknown')
+    alike = [o for o in outcomes if price_band(o.get('ask')) == band]
+    hits, n, pool_hits, pool_n = history(alike, city, target_date, decided_at)
+    try:
+        out = conservative(hits, n, pool_hits, pool_n)
+    except ColdStart as error:
+        raise ColdStart(f'{error} at YES ask {band_label(band)}') from None
+    return dict(out, version=VERSION_V2, price_band=band_label(band), ask=float(ask))

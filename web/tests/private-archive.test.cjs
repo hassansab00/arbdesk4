@@ -60,14 +60,23 @@ test('changed payloads, wrong row counts and public visibility refuse without fa
  f=fixture();f.receipt.files[f.asset].rows=2;await assert.rejects(lib.readPrivateArchive(query(),token,f.fetcher),/row count/);
  f=fixture();f.setPublic();await assert.rejects(lib.readPrivateArchive(query(),token,f.fetcher),/active private/);assert.equal(f.calls.length,1);
 });
-test('anonymous and revoked sessions never reach GitHub even in legacy single-user mode',async()=>{
+test('with sign-in required, anonymous and revoked sessions never reach GitHub',async()=>{
  const prior=auth.serviceClient,fetchBefore=global.fetch,calls=[];
  auth.serviceClient=()=>({rpc:async name=>{calls.push(name);return{data:null,error:null};}});
  global.fetch=async()=>{throw new Error('GitHub must not be called');};
- try{delete process.env.OPERATOR_SIGN_IN;
+ try{process.env.OPERATOR_SIGN_IN='required';
   let r=await route.GET(new Request('https://desk.example/api/private-archive'));assert.equal(r.status,401);assert.deepEqual(calls,[]);
   r=await route.GET(new Request('https://desk.example/api/private-archive',{headers:{cookie:'ad4-original-side-owner='+cookie}}));assert.equal(r.status,401);assert.deepEqual(calls,['verify_original_side_session']);
- }finally{auth.serviceClient=prior;global.fetch=fetchBefore;}
+ }finally{auth.serviceClient=prior;global.fetch=fetchBefore;delete process.env.OPERATOR_SIGN_IN;}
+});
+// Hassan, 20 Dec: "Im the only one using ... So no gating accross the platform".
+test('with sign-in off, archived evidence is read without a session, still digest-verified and no-store',async()=>{
+ const prior=auth.serviceClient,fetchBefore=global.fetch,tokenBefore=process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN,f=fixture();
+ auth.serviceClient=()=>null;global.fetch=f.fetcher;process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN=token;
+ try{delete process.env.OPERATOR_SIGN_IN;
+  const r=await route.GET(new Request('https://desk.example/api/private-archive?'+query()));assert.equal(r.status,200);
+  assert.match(r.headers.get('cache-control'),/private, no-store/);assert.equal((await r.json()).returned,1);
+ }finally{auth.serviceClient=prior;global.fetch=fetchBefore;if(tokenBefore===undefined)delete process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN;else process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN=tokenBefore;}
 });
 test('verified owner session reads private evidence with no-store headers',async()=>{
  const prior=auth.serviceClient,fetchBefore=global.fetch,tokenBefore=process.env.AD4_PRIVATE_ARCHIVE_READ_TOKEN,f=fixture();
@@ -165,11 +174,12 @@ test('preview size and paging limits refuse without fetching oversized file cont
  const q=mq('mirror.cities',f.mirrors.tables.cities.files[0].file);q.set('limit','5001');
  await assert.rejects(lib.readPrivateArchive(q,token,f.fetcher),/Invalid private archive page/);
 });
-test('mirror requests keep the strict owner gate before any repository access',async()=>{
+test('with sign-in required, mirror requests keep the owner gate before any repository access',async()=>{
  const prior=auth.serviceClient,fetchBefore=global.fetch;
  auth.serviceClient=()=>null;global.fetch=async()=>{throw new Error('GitHub must not be called');};
+ process.env.OPERATOR_SIGN_IN='required';
  try{const r=await route.GET(new Request('https://desk.example/api/private-archive?source=mirror'));assert.equal(r.status,401);assert.match(r.headers.get('cache-control'),/private, no-store/);}
- finally{auth.serviceClient=prior;global.fetch=fetchBefore;}
+ finally{auth.serviceClient=prior;global.fetch=fetchBefore;delete process.env.OPERATOR_SIGN_IN;}
 });
 
 async function archiveEnvironment(values,run){
@@ -186,10 +196,10 @@ async function archiveEnvironment(values,run){
  }
 }
 
-test('the default archive uses configured private storage and keeps the owner gate',async()=>{
+test('the default archive uses configured private storage and keeps the owner gate when sign-in is required',async()=>{
  const prior=auth.serviceClient,fetchBefore=global.fetch,f=fixture();
  auth.serviceClient=()=>null;global.fetch=f.fetcher;
- try{await archiveEnvironment({AD4_PRIVATE_ARCHIVE_READ_TOKEN:token,AD4_PRIVATE_ARCHIVE_WEB:undefined},async()=>{
+ try{await archiveEnvironment({AD4_PRIVATE_ARCHIVE_READ_TOKEN:token,AD4_PRIVATE_ARCHIVE_WEB:undefined,OPERATOR_SIGN_IN:'required'},async()=>{
   const r=await archiveRoute.GET(new Request('https://desk.example/api/archive'));
   assert.equal(r.status,401);assert.match(r.headers.get('cache-control'),/private, no-store/);
   assert.equal(f.calls.length,0);
