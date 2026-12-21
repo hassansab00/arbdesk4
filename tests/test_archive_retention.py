@@ -242,7 +242,13 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # banking and the checkpoint prune read calls the view never
               # offers; strategy_learn reads every ladder through the archive
               # (call_record_history). 7, the window of prediction_checkpoints
-              "call_record": 7}
+              "call_record": 7,
+              # the paper ledger's bulky payload keys (26 Dec): no reader reads
+              # them at any age; the desk page reads each desk's newest 100,
+              # which are never offered, and every row stays. 30, the window
+              # asked for
+              "paper_order_payloads": 30,
+              "paper_plan_payloads": 30}
     assert set(limits) == set(TABLES), (
         f"a dataset was added to the archive without a reasoned retention ceiling here: "
         f"{sorted(set(TABLES) ^ set(limits))}")

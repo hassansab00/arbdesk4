@@ -2892,6 +2892,106 @@ Left out of this part, and why:
   `v_verified_weather_outcomes` and its readers, the table's
   self-reference (`supersedes_evidence_id`), and `temperature_export`, which
   returns the evidence rows whole. Its size is not measured.
+### Paper desk ledger payloads to the archive (26 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
+The paper desk's orders, plans and activity were left out on 23 Dec (above):
+their rows cannot leave. This part moves what makes them wide and keeps every
+row. `sql/ad4_paper_ledger_history.sql` (migration `20261226110000`; the
+version `20261226100000` is taken on main by
+`the_tick_has_room_for_all_city_no`).
+
+**Sizes.** On the 19 Dec storage receipt `paper_orders` took 15.3 MiB (about
+1,367 rows), `paper_trade_plans` 12.0 MiB (about 2,236) and `paper_activity`
+10.7 MiB (about 3,867). What makes the rows wide was read from the newest
+mirror snapshots in this repository (`data/mirror`, orders and plans of
+16 Nov, activity of 19 Nov), as JSON text bytes, not Postgres storage:
+
+| column and key | text bytes | of the table's text |
+|---|---|---|
+| `paper_orders.result->'venue_metadata'` | 15,329,111 | 24,349,607 |
+| `paper_orders.context->'quotes'` | 4,961,788 | |
+| `paper_orders.context->'signal'` | 1,856,236 | |
+| `paper_trade_plans.evidence->'signal'` | 12,194,136 | 20,621,553 |
+| `paper_trade_plans.evidence->'quotes'` | 6,725,771 | |
+| `paper_activity.payload->'venue_metadata'` | 15,329,111 | 16,952,557 |
+
+What those keys take in Postgres today is not measured here;
+`paper_ledger_receipt()` reads it, and the migration logs it once
+(`ingest_log`, job `paper_ledger_receipt`).
+
+**What moves** (datasets `paper_order_payloads` and `paper_plan_payloads`):
+an order's `result` `venue_metadata` and `context` `quotes` and `signal`, and
+a plan's `evidence` `quotes` and `signal`, for a row that is final (orders:
+filled, partial, rejected, expired or canceled; plans: not pending approval or
+queued and no live order), expired and made before today's UTC midnight, a
+week old at least (30 days asked for), not a Day Max order, and with 100 or
+more rows of its desk made after it. Each moved part goes to the archive as
+Postgres's own text of the jsonb object of those keys, with its sha256 and the
+sha256 of the whole column. `paper_ledger_payloads_archived` (append-only,
+service role only) keeps per row and column the keys, both sha256s and the
+length. The column comes back exactly as `column || part::jsonb`; the prune
+checks that by sha256 for every row it changed and rolls back otherwise.
+Every row and every other key stays.
+
+**Who reads these columns**, one by one, and why each answer is unchanged
+(file and line in the SQL file's header):
+
+* The desk page (`/api/paper-desk` and the edge function) reads `select *` of
+  a desk's newest 100 orders, plans and activity; the plan panel shows legs
+  and evidence. A row is offered only when 100 or more of its desk's rows were
+  made after it before tonight, so no row in a desk's newest 100 is ever
+  stripped (rows are only added, and their clocks never change).
+* The Day Max panel reads its orders' `result` notional and fee, and the Day
+  Max guard refuses any change to a Day Max order but its status, lease or
+  result: Day Max orders are never offered.
+* The paper worker reads `result` `fills`, `snapshot_id` and `depth_hash` of
+  earlier orders on the same book: kept.
+* The position, trade, plan-status and ledger triggers read `result` shares,
+  notional and fee and `context` `decision_id` and `legs_p`, and fire only on
+  `update of status`, which the strip does not do.
+* `queue_plan` reads a plan's evidence only while it waits for approval.
+* The original-side readers read `result` shares, notional, fee,
+  `simulated_at`, `snapshot_id` and `reason`: kept.
+* The integrity view reads live orders' `cash_ceiling` and the activity log,
+  which is not touched. The strategy desk board, the plan, exit and shadow
+  scripts and the maintenance workflow read no payload.
+* The mirror's snapshots, the private recovery packets and
+  `tools/retire_desks.py` copy the current rows: the copies made before a
+  strip hold the moved keys, the later ones do not, and the archive's files
+  hold them.
+
+The prunes have what the other archive prunes have: the 7-day floor, an
+explicit dry run, the archive's exact count for a commit, no signed dataset,
+a refusal of a row that became final since yesterday's UTC midnight (the
+mirror snapshots the tables nightly and a snapshot has no `through`, so the
+dataset is not `mirror_first`), a two-second lock limit and a lock, and a
+count check that rolls back. They delete no row. `request_reclaim`,
+autovacuum and `job_sla` know both tables; its list is the one on main plus
+`archive_daily_city_presence` and `markets` (added by the open #597-#599, applied before this) plus these two.
+
+Space freed: not measured. Stripped keys free TOAST space for reuse;
+the files shrink only when the table is rewritten (the 27 Dec round of
+`20261219110000` rewrites every table of 1 MiB or more).
+
+Left out, and why:
+
+* **`paper_activity.payload->'venue_metadata'`** (the same text as the
+  orders'). The table is append-only and the guard's archive exemption allows
+  a whole-row delete only, never an update
+  (`sql/ad4_70_archive_exemption.sql`); and its rows cannot go whole: the
+  integrity view sums every row's `cash_delta` and payload
+  (`sql/ad4_81_paper_desk_integrity.sql:97-152`) and the desk page reads the
+  newest 100. Stripping the key needs the guard loosened for an update on
+  every append-only table; that is Hassan's decision.
+* **Ledger rows of any table.** The desk's record is never deleted
+  (`tests/test_nothing_can_delete_a_desks_record.py`), the integrity view sums
+  whole histories, and `paper_activity.order_id` and `paper_orders.plan_id`
+  point at orders and plans.
+* **`paper_positions`, `paper_position_settlements`, `paper_trades`,
+  `ledger`**: no wide column (under 0.7 MB of text each in the same
+  snapshots).
+
 ### PolyTherm fitted weather inside ArbDesk4, part 1 of the FreezeLedger work (19 Dec 2026)
 
 Outside the plan, at Hassan's request (19 Dec): PolyTherm's fitted weather

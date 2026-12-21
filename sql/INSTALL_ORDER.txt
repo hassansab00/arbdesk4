@@ -306,3 +306,14 @@ ad4_forecast_history_2.sql
 # exemption) and ad4_forecast_history_2.sql: it re-states request_reclaim with
 # checkpoint_call_record added to their list, and seeds its job_sla row (ad4_91).
 ad4_call_record_history.sql
+
+# The paper desk ledger's bulky payload keys (orders' result venue_metadata and
+# context quotes and signal, plans' evidence quotes and signal) leave through
+# the verified archive once a row is final, a week old and out of its desk's
+# newest 100; every ledger row and every other key stays, and
+# paper_ledger_payloads_archived keeps each part's sha256 (26 Dec). After the
+# paper desk tables (supabase/migrations), ad4_70 (the append-only guard it
+# uses) and ad4_call_record_history.sql: it re-states request_reclaim with
+# paper_orders and paper_trade_plans added to their list, and seeds its job_sla
+# rows (ad4_91).
+ad4_paper_ledger_history.sql
