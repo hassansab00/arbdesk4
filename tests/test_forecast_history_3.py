@@ -111,7 +111,7 @@ def test_no_other_reader_of_the_presence_table_exists():
         "scripts/archive_observations.py", "scripts/mirror_to_repo.py",
         "sql/INSTALL_ORDER.txt", "sql/ad4_65_prune_trades.sql", "sql/ad4_66_reclaim_archived_tables.sql",
         "sql/ad4_98_ui_health.sql", "sql/ad4_forecast_history_3.sql",
-        "supabase/migrations/20261224100000_forecast_history_3.sql",
+        "supabase/migrations/20261226120000_forecast_history_3.sql",
         "supabase/migrations/20260912213000_phase1_data_foundation.sql",
         "supabase/migrations/20260913091000_phase1d_databank_city_rollup.sql",
         "supabase/migrations/20260928190000_a_days_volume_never_goes_down.sql",
@@ -124,7 +124,7 @@ def test_no_other_reader_of_the_presence_table_exists():
 
 def test_the_migration_is_the_sql_file_and_installs_after_what_it_rebuilds():
     a = (ROOT / "sql" / "ad4_forecast_history_3.sql").read_bytes()
-    b = (ROOT / "supabase" / "migrations" / "20261224100000_forecast_history_3.sql").read_bytes()
+    b = (ROOT / "supabase" / "migrations" / "20261226120000_forecast_history_3.sql").read_bytes()
     assert a == b
     order = (ROOT / "sql" / "INSTALL_ORDER.txt").read_text().split()
     for before in ("ad4_35_databank_inventory.sql", "ad4_65_prune_trades.sql", "ad4_66_reclaim_archived_tables.sql",

@@ -204,7 +204,7 @@ MIGRATION_RECORD = {
         "Historical or diagnostic city lookup",
     "supabase/migrations/20261223100000_call_record_history.sql":
         "Historical or diagnostic city lookup",
-    "supabase/migrations/20261224100000_forecast_history_3.sql":
+    "supabase/migrations/20261226120000_forecast_history_3.sql":
         "Historical or diagnostic city lookup",
 
     "supabase/migrations/20261009090000_the_weather_tables_keep_three_days.sql":
