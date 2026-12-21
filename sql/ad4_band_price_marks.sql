@@ -45,15 +45,15 @@
 --       centre_c) -> mv_city_hit_history (refresh_page_cache,
 --       20261016174555:18) -> v_city_hit_history, v_prediction_hindsight.
 --   the newest by 18:00 local on the eve (eve mark)
---     v_hit_ladders (20260929220000:124-155 = sql/ad4_88:33-64:
+--     v_hit_ladders (20260929220000:124-155 = sql/ad4_88:39-70:
 --       coalesce(calibrated, raw)) -> scripts/hit_tournament.py:422, and
 --       v_hit_forecasts_live (which reads only its city-days and cutoffs).
 --   the row fact_band_outcome.priced_at names (priced mark)
---     v_probability_reliability (sql/ad4_75:54-138: raw_prob of EVERY row at
+--     v_probability_reliability (sql/ad4_75:60-144: raw_prob of EVERY row at
 --       priced_at - a join, so two rows of one band at one instant count
 --       twice) -> web/app/opportunities/page.tsx:125 (the anon key).
 --   the city-day's newest published instant (city-day mark)
---     v_trajectory_evidence (20260929160000:61-210 = sql/ad4_86:94-243:
+--     v_trajectory_evidence (20260929160000:61-210 = sql/ad4_86:100-249:
 --       forecast_max_c - coalesce(bias_applied_c, 0) and forecast_sigma_c of
 --       ANY row at that instant - distinct on with no tie-break)
 --       -> scripts/trajectory.py:308.
@@ -76,9 +76,18 @@
 --    (prob_id, computed_at, raw and calibrated prob), and every row at
 --    priced_at (their raw_prob, in prob_id order, as an array: the reliability
 --    view counts each one). Each cutoff is stored with it (day_starts_at,
---    eve_at), computed from the fact's own city and date as the readers do,
---    and a reader takes the mark only at its own cutoff, as it takes
---    derived_edge_marks (20260929220000:43-54, 144-155).
+--    eve_at), computed from the fact's own city and date as the readers do.
+--    ONCE A BAND HAS A MARK, EVERY READER TAKES IT BY band_id, at the cutoff
+--    that held when it was frozen, not only when today's cutoff equals the
+--    stored one. A cutoff comes from cities.timezone, which can be set or
+--    corrected later (sql/ad4_55_city_coordinates.sql once set Hong Kong's
+--    after it was NULL); a reader that matched on the cutoff would then fall
+--    back to rows the prune took, and the band would drop out of the history.
+--    While a city's timezone is unchanged the stored cutoff is the reader's,
+--    so the answer is the same. A band is due only where its city's timezone
+--    is set: v_hit_ladders reads a NULL timezone as a NULL cutoff (no price),
+--    the others as UTC, so a mark frozen at UTC would answer for a cutoff no
+--    reader took; such a band keeps its rows until the timezone is set.
 -- 2. derived_city_day_price: per (city, market date), the newest published
 --    instant, and the centre and forecast width the trajectory reads there.
 --    Frozen once the date is two days past, and only when every published
@@ -106,8 +115,9 @@
 --    verified count, the mirror, the lock, the rollback on a different
 --    delete); a committed prune freezes the marks first and refuses, rolling
 --    the freeze back, if any due band or city-day is left without its mark.
--- 6. The five readers read the mark first and band_probabilities for the rest
---    (a band or city-day not frozen yet), returning the same rows as before.
+-- 6. The five readers read the mark first (a band's by band_id, whatever its
+--    city's timezone is now) and band_probabilities for the rest (a band or
+--    city-day not frozen yet), returning the same rows as before.
 --    Each replaced view keeps its columns and its options (reloptions are read
 --    and set again: create or replace view drops them).
 --
@@ -119,7 +129,12 @@
 -- the old view's rows (EXCEPT ALL both ways) before the freeze, after it, and
 -- after the prune against the old view's rows taken before it. On the
 -- disagreeing city-day v_trajectory_evidence's answer was and is any one of
--- the rows at the instant; nothing of it is frozen or offered.
+-- the rows at the instant; nothing of it is frozen or offered. After the
+-- prune a city's timezone is changed: the readers still return the frozen
+-- history (only the cutoff columns they compute from today's timezone move).
+-- The city without a timezone is not frozen until one is set, and is then
+-- frozen at it, by the service role through the freeze alone: the service
+-- role may read the marks and not write them.
 -- tools/band_price_marks_proof.py writes the same proof for the live
 -- database (REPEATABLE READ, temp copies, nothing written); NOT run there.
 -- NOT measured: how many rows or bytes this frees on the live database.
@@ -156,7 +171,7 @@ create table if not exists public.derived_band_price_marks (
   frozen_at           timestamptz not null default now()
 );
 comment on table public.derived_band_price_marks is
-  'Per banked band (fact_band_outcome): the band_probabilities rows its whole-history readers take, frozen by freeze_band_price_marks once the local day began: the newest before the local day (pre_*, v_calibration_evidence and v_city_hit_history_live), the newest by 18:00 local on the eve (eve_*, v_hit_ladders) and the raw_prob of every row at fact_band_outcome.priced_at (v_probability_reliability), with the cutoffs they were taken at. A null pre_prob_id or eve_prob_id means no row existed. Append-only, never pruned (sql/ad4_band_price_marks.sql).';
+  'Per banked band (fact_band_outcome): the band_probabilities rows its whole-history readers take, frozen by freeze_band_price_marks once the local day began: the newest before the local day (pre_*, v_calibration_evidence and v_city_hit_history_live), the newest by 18:00 local on the eve (eve_*, v_hit_ladders) and the raw_prob of every row at fact_band_outcome.priced_at (v_probability_reliability), with the cutoffs they were taken at. The readers take a band''s mark by band_id, so a later change to its city''s timezone does not lose it. A null pre_prob_id or eve_prob_id means no row existed. Append-only, never pruned (sql/ad4_band_price_marks.sql).';
 
 create table if not exists public.derived_city_day_price (
   city_key         text        not null,
@@ -193,14 +208,19 @@ end $guard$;
 -- Read as band_probabilities is (sql/ad4_rls.sql:29-48: an anon read policy):
 -- v_probability_reliability is read by the browser with the anon key, and a
 -- reader that becomes security_invoker must not return nothing. Written only
--- by freeze_band_price_marks (SECURITY DEFINER).
+-- by freeze_band_price_marks (SECURITY DEFINER, owned by the migration's
+-- role): Supabase's default privileges give service_role (and anon and
+-- authenticated) every privilege on a new table, and the immutable triggers
+-- stop only an update, a delete or a truncate, so every write privilege is
+-- taken back here, service_role's included; an insert by any of them is
+-- refused, and only the freeze writes.
 alter table public.derived_band_price_marks enable row level security;
 alter table public.derived_city_day_price enable row level security;
 drop policy if exists anon_read on public.derived_band_price_marks;
 create policy anon_read on public.derived_band_price_marks for select to anon, authenticated using (true);
 drop policy if exists anon_read on public.derived_city_day_price;
 create policy anon_read on public.derived_city_day_price for select to anon, authenticated using (true);
-revoke all on public.derived_band_price_marks, public.derived_city_day_price from public, anon, authenticated;
+revoke all on public.derived_band_price_marks, public.derived_city_day_price from public, anon, authenticated, service_role;
 grant select on public.derived_band_price_marks, public.derived_city_day_price to anon, authenticated, service_role;
 
 do $migration$
@@ -223,14 +243,17 @@ begin
   execute $view$create or replace view public.v_band_price_marks_due
 with (security_invoker = true) as
 select f.band_id, f.city_key, f.for_date, f.priced_at,
-       (f.for_date::timestamp at time zone coalesce(c.timezone, 'UTC')) as day_starts_at,
-       (((f.for_date - 1)::timestamp + interval '18 hours') at time zone coalesce(c.timezone, 'UTC')) as eve_at
+       (f.for_date::timestamp at time zone c.timezone) as day_starts_at,
+       (((f.for_date - 1)::timestamp + interval '18 hours') at time zone c.timezone) as eve_at
   from public.fact_band_outcome f
-  left join public.cities c on c.city_key = f.city_key
+  join public.cities c on c.city_key = f.city_key
  where f.city_key is not null
-   and (f.for_date::timestamp at time zone coalesce(c.timezone, 'UTC')) < now() - interval '6 hours'$view$;
+   -- A city with no timezone yet: v_hit_ladders has no cutoff for it, the
+   -- others read UTC. Its bands keep their rows until it has one.
+   and c.timezone is not null
+   and (f.for_date::timestamp at time zone c.timezone) < now() - interval '6 hours'$view$;
   execute $c$comment on view public.v_band_price_marks_due is
-  'Banked bands (fact_band_outcome) whose local day began more than six hours ago, with the pre-day and eve cutoffs from the fact''s city and date: what freeze_band_price_marks freezes and what lets v_prunable_band_probabilities offer the band''s pre-day, eve and priced rows. Service role only.'$c$;
+  'Banked bands (fact_band_outcome) of a city with a timezone whose local day began more than six hours ago, with the pre-day and eve cutoffs from the fact''s city and date: what freeze_band_price_marks freezes and what lets v_prunable_band_probabilities offer the band''s pre-day, eve and priced rows. Service role only.'$c$;
   revoke all on public.v_band_price_marks_due from public, anon, authenticated;
   grant select on public.v_band_price_marks_due to service_role;
 
@@ -575,8 +598,9 @@ comment on function public.prune_band_probabilities(integer, boolean, date, bigi
   'Delete the band_probabilities rows v_prunable_band_probabilities offers for markets dated before the cutoff (at least 3 days back), only when the caller''s count read back from the committed archive file matches exactly and none was computed since yesterday''s UTC midnight (the repo mirror copies those after the prune). A committed prune first freezes the marks (freeze_band_price_marks) and rolls back if a due band or city-day has none. Every band keeps its newest row, so the bands priced cannot change (sql/ad4_band_price_marks.sql).';
 
 -- ---------------------------------------------------------------------------
--- 6. The readers: the mark first, band_probabilities for the rest. Each one
---    only where it exists, with its options (reloptions) put back.
+-- 6. The readers: the mark first (a band's by band_id), band_probabilities
+--    for the rest. Each one only where it exists, with its options
+--    (reloptions) put back.
 -- ---------------------------------------------------------------------------
 -- v_calibration_evidence: 20260926100000:30-52, the pre-day row's raw_prob.
 do $mig$
@@ -606,10 +630,11 @@ select l.band_id,
        l.day_starts_at,
        l.settled_yes
   from l
-  -- The pre-day mark, frozen at this cutoff (derived_band_price_marks), else
-  -- the table itself (sql/ad4_band_price_marks.sql).
+  -- The pre-day mark, by band: frozen at the cutoff that held then, whatever
+  -- the city's timezone is now (derived_band_price_marks), else the table
+  -- itself (sql/ad4_band_price_marks.sql).
   left join public.derived_band_price_marks k
-         on k.band_id = l.band_id and k.day_starts_at = l.day_starts_at
+         on k.band_id = l.band_id
   join lateral (
     select k.pre_raw_prob as raw_prob, k.pre_computed_at as computed_at
      where k.band_id is not null and k.pre_prob_id is not null
@@ -684,10 +709,11 @@ priced as (
     join settled d on d.city_key = l.city_key and d.for_date = l.for_date
     -- The desk's probability as it stood before the day began: the one it
     -- would have traded on (calibrated where calibration existed).
-    -- The pre-day mark, frozen at this cutoff (derived_band_price_marks), else
+    -- The pre-day mark, by band: frozen at the cutoff that held then,
+    -- whatever the city's timezone is now (derived_band_price_marks), else
     -- the table itself (sql/ad4_band_price_marks.sql).
     left join public.derived_band_price_marks bm
-           on bm.band_id = l.band_id and bm.day_starts_at = l.day_starts_at
+           on bm.band_id = l.band_id
     left join lateral (
       select coalesce(bm.pre_calibrated_prob, bm.pre_raw_prob) as prob,
              bm.pre_forecast_max_c as forecast_max_c, bm.pre_sigma_c as sigma_c,
@@ -832,7 +858,7 @@ order by m.for_date desc, m.city_key$v$;
   end if;
 end $mig$;
 
--- v_hit_ladders: sql/ad4_88:33-64 = 20260929220000:124-155, the eve row.
+-- v_hit_ladders: sql/ad4_88:39-70 = 20260929220000:124-155, the eve row.
 do $mig$
 declare opts text[];
 begin
@@ -862,7 +888,8 @@ with day as (
 select d.city_key, d.for_date, d.cutoff_at, o.band_id,
        cb.band_lo, cb.band_hi, cb.open_low, cb.open_high, cm.unit,
        o.settled_yes, v.observed_max_c,
-       -- The eve's price, frozen at this cutoff (derived_band_price_marks,
+       -- The eve's price, by band: frozen at the cutoff that held then,
+       -- whatever the city's timezone is now (derived_band_price_marks,
        -- sql/ad4_band_price_marks.sql), else the table itself.
        case when bm.band_id is not null then coalesce(bm.eve_calibrated_prob, bm.eve_raw_prob)
             else (select coalesce(bp.calibrated_prob, bp.raw_prob)
@@ -886,13 +913,13 @@ select d.city_key, d.for_date, d.cutoff_at, o.band_id,
   left join public.derived_edge_marks k
          on k.band_id = o.band_id and k.mark = 'eve' and k.cutoff_at = d.cutoff_at
   left join public.derived_band_price_marks bm
-         on bm.band_id = o.band_id and bm.eve_at = d.cutoff_at$v$;
+         on bm.band_id = o.band_id$v$;
   if opts is not null then
     execute format('alter view public.v_hit_ladders set (%s)', array_to_string(opts, ', '));
   end if;
 end $mig$;
 
--- v_probability_reliability: sql/ad4_75:54-138, every row at priced_at.
+-- v_probability_reliability: sql/ad4_75:60-144, every row at priced_at.
 do $mig$
 declare opts text[];
 begin
@@ -1007,7 +1034,7 @@ order by b.bucket$v$;
   end if;
 end $mig$;
 
--- v_trajectory_evidence: sql/ad4_86:94-243 = 20260929160000:61-210, the published instant.
+-- v_trajectory_evidence: sql/ad4_86:100-249 = 20260929160000:61-210, the published instant.
 do $mig$
 declare opts text[];
 begin

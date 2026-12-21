@@ -1,6 +1,6 @@
 // ===========================================================================
 // A BANKED BAND'S PRICES LEAVE; THE MARKS THE WHOLE-HISTORY READERS USE STAY,
-// FROZEN (26 Dec, 20261226200000_band_price_marks.sql = sql/ad4_band_price_marks.sql).
+// FROZEN (26 Dec, 20261227150000_band_price_marks.sql = sql/ad4_band_price_marks.sql).
 //
 // Three cities - London, Tokyo and one with no timezone (UTC) - with market
 // days ten and nine days back and one yesterday: banked and unbanked bands, a
@@ -29,9 +29,18 @@
 //     verified count, the mirror and the floor; a freeze that leaves a due
 //     band unmarked, or a delete that differs from the count, rolls back
 //     everything, marks included;
+//   * a city's timezone changed after its bands were frozen and pruned: each
+//     reader still returns the frozen history (a band's mark is taken by
+//     band_id, at the cutoff it was frozen at), only the cutoff columns it
+//     computes from today's timezone move, and a second freeze rewrites
+//     nothing; the old views, reading the table, lose it;
+//   * a city with no timezone is never frozen (v_hit_ladders has no cutoff
+//     for it); once one is set its bands freeze at it and read as before;
 //   * the replaced views keep their options (security_invoker read as anon
 //     returns the same rows); the view, the freeze and the prune are the
-//     service role's; the migration re-runs.
+//     service role's; under Supabase's default privileges no role but the
+//     freeze (SECURITY DEFINER) writes the marks, the service role included;
+//     the migration re-runs.
 // ===========================================================================
 const { PGlite } = require('@electric-sql/pglite');
 const fs = require('fs');
@@ -40,7 +49,7 @@ const assert = require('node:assert/strict');
 
 const ROOT = path.join(__dirname, '..', '..');
 const src = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf-8');
-const MIG = src('supabase/migrations/20261226200000_band_price_marks.sql');
+const MIG = src('supabase/migrations/20261227150000_band_price_marks.sql');
 assert.equal(MIG, src('sql/ad4_band_price_marks.sql'), 'the migration is sql/ad4_band_price_marks.sql byte for byte');
 const between = (text, opener, closer) => {
   const i = text.indexOf(opener);
@@ -172,8 +181,10 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
     const [, tz, d] = CITY[m];
     for (const [s, off, hhmm, pub] of SCHEDULE) {
       for (const id of [b * 100 + s].concat((TIES[b] || []).includes(s) ? [b * 100 + s + 50] : [])) {
-        // band 71 (the second London market of day -9) publishes another centre at the instant
-        const fmax = m === 7 ? 21.4 : 20.5;
+        // band 71 (the second London market of day -9) publishes another centre at the instant;
+        // the newest published instant (6) moves the centre 0.1, so a reader that falls back to
+        // an earlier published instant once the prune took it answers differently.
+        const fmax = (m === 7 ? 21.4 : 20.5) + (s === 6 ? 0.1 : 0);
         // A tie's second row carries the first row's raw_prob: the priced
         // mark must count both, not one value.
         const cal = id % 3 === 0 ? 'null' : `${(id % 97) / 200}`;
@@ -217,6 +228,8 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
   const OFFERED_BEFORE = await oldOffered();
 
   // ------------------------------------------------------- the migration
+  // Supabase's default privileges: every role gets everything on a new table.
+  await db.exec('alter default privileges in schema public grant all on tables to anon, authenticated, service_role;');
   await db.exec(MIG);
   await db.exec(MIG);                                            // re-runnable
   assert.deepEqual((await db.query(`select reloptions from pg_class where oid = 'public.v_probability_reliability'::regclass`)).rows[0].reloptions,
@@ -238,7 +251,7 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
     }
     for (const x of ['public.v_trajectory_evidence', `${against('v_trajectory_evidence')}`]) {
       const split = (await db.query(`select distinct forecast_c::text as c from ${x} where ${SPLIT}`)).rows.map((r) => r.c);
-      assert.ok(split.length === 1 && ['20.2', '21.1'].includes(split[0]), `${stage}: ${x} on the split city-day: ${split}`);
+      assert.ok(split.length === 1 && ['20.3', '21.2'].includes(split[0]), `${stage}: ${x} on the split city-day: ${split}`);
       assert.equal(await n(`select count(*) as n from ${x} where ${SPLIT}`), 24);
     }
   };
@@ -260,13 +273,16 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
   for (const id of OFFERED_BEFORE) assert.ok(now0.includes(id), `${id} was offered and is not now`);
   const extra = now0.filter((id) => !OFFERED_BEFORE.includes(id));
   const expectExtra = [];
-  // Due bands (banked, old): 11, 12, 13, 21, 22, 71, 31, 41 - pre-day (4, and 54
-  // for 11's tie), eve (3, 53), priced rows (6, 56 / the newest 7, never offered);
-  // the published instant (6) only where the city-day is due: london -10,
-  // tokyo -10, nowhere -10 - not london -9 (two centres), nor tokyo -9 (6x
-  // bands: due as a city-day, but their own rows stay for their bands).
+  // Due bands (banked, old, of a city with a timezone): 11, 12, 13, 21, 22,
+  // 71, 31 - pre-day (4, and 54 for 11's tie), eve (3, 53), priced rows (6, 56
+  // / the newest 7, never offered); the published instant (6) only where the
+  // city-day is due: london -10, tokyo -10, nowhere -10 - not london -9 (two
+  // centres), nor tokyo -9 (6x bands: due as a city-day, but their own rows
+  // stay for their bands). Band 41 (nowhere, no timezone) is banked but not
+  // due: its pre-day and eve rows stay; its published row goes with the
+  // city-day, which does not depend on a timezone.
   for (const b of [11, 12, 13, 21, 22, 71, 31, 41]) {
-    for (const s of [3, 4, 6]) {
+    for (const s of (b === 41 ? [6] : [3, 4, 6])) {
       const ids = [b * 100 + s].concat((TIES[b] || []).includes(s) ? [b * 100 + s + 50] : []);
       for (const id of ids) {
         if (OFFERED_BEFORE.includes(id)) continue;
@@ -292,10 +308,11 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
   const dry = await prune('3, true');
   assert.equal(dry.ok, true, JSON.stringify(dry));
   assert.equal(Number(dry.would_delete), now0.length);
-  // nine banked bands are due (51 too: its day began); city-days due: every one
-  // two days past whose published rows agree - london -10, tokyo -10, tokyo -9,
-  // nowhere -10 (london -1 is not two days past).
-  assert.deepEqual(dry.marks_to_freeze, { bands: 9, city_days: 4 });
+  // eight banked bands are due (51 too: its day began; not 41, whose city has
+  // no timezone); city-days due: every one two days past whose published rows
+  // agree - london -10, tokyo -10, tokyo -9, nowhere -10 (london -1 is not two
+  // days past).
+  assert.deepEqual(dry.marks_to_freeze, { bands: 8, city_days: 4 });
   assert.equal(await marks(), 0, 'a dry run froze something');
   assert.equal((await prune('2')).ok, false, 'the floor moved');
   assert.match((await prune('3, false')).error, /p_expected_rows is required/);
@@ -331,7 +348,7 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
   // written, nothing is deleted, the readers read the same rows from them, and
   // the view offers the same rows as before.
   const pre = (await db.query('select public.freeze_band_price_marks() as r')).rows[0].r;
-  assert.deepEqual([pre.bands_frozen, pre.city_days_frozen], [9, 4]);
+  assert.deepEqual([pre.bands_frozen, pre.city_days_frozen], [8, 4]);
   await sameAsOld('marks frozen, nothing deleted');
   assert.deepEqual(await offered(), now0, 'the freeze changed what is offered');
   assert.equal(Number((await prune('3, true')).would_delete), now0.length);
@@ -361,9 +378,11 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
   const m11 = (await db.query(`select * from public.derived_band_price_marks where band_id = '${uid(11)}'`)).rows[0];
   assert.deepEqual([Number(m11.pre_prob_id), Number(m11.eve_prob_id), m11.priced_rows], [1154, 1153, 2]);
   assert.deepEqual(m11.priced_raw_probs.map(Number), [1106 % 89 / 100, 1106 % 89 / 100]);
-  const m41 = (await db.query(`select * from public.derived_band_price_marks where band_id = '${uid(41)}'`)).rows[0];
-  assert.equal(m41.eve_at.toISOString(), (await db.query(`select ${at(-11, '18:00', U)} as t`)).rows[0].t.toISOString(),
-    'the eve in UTC for a city with no timezone');
+  // A city with no timezone: v_hit_ladders has no cutoff for it, so nothing
+  // is frozen at UTC and its band's pre-day and eve rows stay in the table.
+  assert.equal(await n(`select count(*) as n from public.derived_band_price_marks where band_id = '${uid(41)}'`), 0,
+    'a band of a city with no timezone was frozen');
+  assert.equal(await n(`select count(*) as n from public.band_probabilities where prob_id in (4103, 4104)`), 2);
   assert.equal(await n(`select count(*) as n from public.derived_city_day_price where city_key = 'london' and for_date = current_date - 9`), 0,
     'a city-day whose published rows disagree was frozen');
   // Once frozen, never rewritten.
@@ -382,9 +401,13 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
                      v_hit_ladders: `band_id in ('${uid(61)}', '${uid(62)}')`,
                      v_city_hit_history_live: `city_key = 'tokyo' and for_date = current_date - 9`,
                      v_trajectory_evidence: `city_key = 'tokyo' and local_date = current_date - 9` };
+  // tokyo -9's published day was frozen as a city-day at the first prune and
+  // its newest published rows taken: the old view now reads an earlier
+  // instant, so the trajectory is held to what the old view read before that.
+  const lateAgainst = (r) => (r === 'v_trajectory_evidence' ? `public.snap_${r}` : `public.${r}_old`);
   for (const [r, where] of Object.entries(lateRows)) {
     assert.ok(await n(`select count(*) as n from public.${r} where ${where}`) > 0, `${r} has no late-banked row`);
-    assert.equal(await diff(`(select * from public.${r} where ${where})`, `(select * from public.${r}_old where ${where})`), 0,
+    assert.equal(await diff(`(select * from public.${r} where ${where})`, `(select * from ${lateAgainst(r)} where ${where})`), 0,
       `late banking: ${r} differs before the freeze`);
   }
   for (const r of READERS) {
@@ -402,6 +425,46 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
     assert.ok(await diff(`(select * from public.${r}_old where ${where})`, `(select * from public.snap_${r} where ${where})`) > 0
       || r === 'v_trajectory_evidence', `the second prune took nothing ${r} reads for the late band`);
   }
+
+  // ------------------------------------------- a timezone corrected later
+  // London's timezone is corrected after its bands were frozen and their rows
+  // pruned (sql/ad4_55_city_coordinates.sql once set Hong Kong's after it was
+  // NULL). Every cutoff the readers compute from today's timezone moves; the
+  // frozen history does not. Each reader returns what it returned before, but
+  // for the cutoff columns it computes; the old views, reading the table,
+  // lose it. Five hours later, so the fixture's one edge still counts.
+  const NY = 'America/New_York';
+  const MOVES = { v_calibration_evidence: ['day_starts_at'], v_city_hit_history_live: ['hours_before_day'],
+                  v_hit_ladders: ['cutoff_at'], v_probability_reliability: [] };
+  const cols = async (r, drop) => (await db.query(
+    `select string_agg(column_name, ', ' order by ordinal_position) as c from information_schema.columns
+      where table_schema = 'public' and table_name = '${r}' and column_name <> all($1::text[])`, [drop])).rows[0].c;
+  const frozenBefore = (await db.query(`select band_id, day_starts_at, eve_at from public.derived_band_price_marks order by band_id`)).rows;
+  await db.exec(`update public.cities set timezone = '${NY}' where city_key = 'london'`);
+  for (const [r, drop] of Object.entries(MOVES)) {
+    const c = await cols(r, drop);
+    assert.ok(await n(`select count(*) as n from public.${r}`) > 0, `${r} is empty after the timezone change`);
+    assert.equal(await diff(`(select ${c} from public.${r})`, `(select ${c} from public.snap_${r})`), 0,
+      `timezone changed: ${r} lost or changed frozen history`);
+    if (drop.length) {
+      assert.ok(await diff(`(select ${c} from public.${r}_old)`, `(select ${c} from public.snap_${r})`) > 0,
+        `timezone changed: the old ${r} still reads it - the case tests nothing`);
+    }
+  }
+  assert.ok(await n(`select count(*) as n from public.v_hit_ladders where city_key = 'london' and live_prob is not null`) >= 6,
+    'the eve prices of London\'s frozen bands are gone');
+  // The published day is keyed by market date, not by a cutoff.
+  const TRAJ = `select distinct city_key, local_date, forecast_c, forecast_sigma_c from %s where not ${SPLIT}`;
+  assert.equal(await diff(`(${TRAJ.replace('%s', 'public.v_trajectory_evidence')})`,
+                          `(${TRAJ.replace('%s', 'public.snap_v_trajectory_evidence')})`), 0,
+    'timezone changed: v_trajectory_evidence lost a frozen published day');
+  // A mark is never rewritten at the new cutoff.
+  const tzFreeze = (await db.query('select public.freeze_band_price_marks() as r')).rows[0].r;
+  assert.deepEqual([tzFreeze.bands_frozen, tzFreeze.city_days_frozen], [0, 0]);
+  assert.deepEqual((await db.query(`select band_id, day_starts_at, eve_at from public.derived_band_price_marks order by band_id`)).rows,
+    frozenBefore);
+  await db.exec(`update public.cities set timezone = '${L}' where city_key = 'london'`);
+  await sameAsOld('London\'s timezone put back', (r) => `public.snap_${r}`);
 
   // ------------------------------------------- the mirror and the edge
   // A late price for an old band, computed since yesterday's UTC midnight and
@@ -426,14 +489,50 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
     for (const f of ['prune_band_probabilities(integer,boolean,date,bigint)', 'freeze_band_price_marks()']) {
       assert.equal((await db.query(`select has_function_privilege('${role}', 'public.${f}', 'execute') as ok`)).rows[0].ok, false, `${role} runs ${f}`);
     }
+  }
+  // Supabase's default privileges gave every role everything on the marks
+  // tables; the triggers stop an update, a delete and a truncate, not an
+  // insert. Only the freeze (SECURITY DEFINER) writes.
+  for (const role of ['anon', 'authenticated', 'service_role']) {
     for (const t of ['derived_band_price_marks', 'derived_city_day_price']) {
-      assert.equal((await db.query(`select has_table_privilege('${role}', 'public.${t}', 'insert') as ok`)).rows[0].ok, false, `${role} writes ${t}`);
+      for (const priv of ['insert', 'update', 'delete', 'truncate']) {
+        assert.equal((await db.query(`select has_table_privilege('${role}', 'public.${t}', '${priv}') as ok`)).rows[0].ok, false,
+          `${role} may ${priv} ${t}`);
+      }
+      assert.equal((await db.query(`select has_table_privilege('${role}', 'public.${t}', 'select') as ok`)).rows[0].ok, true,
+        `${role} cannot read ${t}`);
     }
   }
+  const asRole = async (role, sql) => { await db.exec(`set role ${role}`); try { return (await db.query(sql)).rows; } finally { await db.exec('reset role'); } };
+  await assert.rejects(asRole('service_role', `insert into public.derived_city_day_price (city_key, for_date, published_at, centre_c, forecast_sigma_c, n_rows)
+                                               values ('x', current_date, now(), 1, 1, 1)`), /permission denied/);
+  await assert.rejects(asRole('service_role', `insert into public.derived_band_price_marks (band_id, city_key, for_date, day_starts_at, eve_at, priced_rows, priced_raw_probs)
+                                               values ('${uid(99)}', 'x', current_date, now(), now(), 0, '{}')`), /permission denied/);
   for (const f of ['prune_band_probabilities(integer,boolean,date,bigint)', 'freeze_band_price_marks()']) {
     assert.equal((await db.query(`select has_function_privilege('service_role', 'public.${f}', 'execute') as ok`)).rows[0].ok, true);
   }
   assert.equal((await db.query(`select has_table_privilege('service_role', 'public.v_prunable_band_probabilities', 'select') as ok`)).rows[0].ok, true);
+
+  // ------------------------------------------- a timezone set where none was
+  // The city with no timezone gets one. Its band is due from then, frozen at
+  // that timezone's cutoffs by the service role through the freeze alone,
+  // and each reader returns what the old view returns there.
+  assert.equal(await n(`select count(*) as n from public.v_band_price_marks_due where band_id = '${uid(41)}'`), 0);
+  await db.exec(`update public.cities set timezone = '${NY}' where city_key = 'nowhere'`);
+  const set = (await asRole('service_role', 'select public.freeze_band_price_marks() as r'))[0].r;
+  assert.deepEqual([set.bands_frozen, set.city_days_frozen], [1, 0]);
+  const m41 = (await db.query(`select * from public.derived_band_price_marks where band_id = '${uid(41)}'`)).rows[0];
+  assert.equal(m41.eve_at.toISOString(), (await db.query(`select ${at(-11, '18:00', NY)} as t`)).rows[0].t.toISOString(),
+    'the eve at the timezone set, not at UTC');
+  for (const [r, where] of [['v_calibration_evidence', `band_id = '${uid(41)}'`], ['v_hit_ladders', `band_id = '${uid(41)}'`],
+                            ['v_city_hit_history_live', `city_key = 'nowhere'`]]) {
+    assert.ok(await n(`select count(*) as n from public.${r} where ${where}`) > 0, `${r} has no row for the city given a timezone`);
+    assert.equal(await diff(`(select * from public.${r} where ${where})`, `(select * from public.${r}_old where ${where})`), 0,
+      `timezone set: ${r} differs from the old view`);
+  }
+  assert.equal(await n(`select count(*) as n from public.v_hit_ladders where band_id = '${uid(41)}' and live_prob is not null`), 1);
+  // Its pre-day and eve rows are history the mark now holds, and go.
+  assert.deepEqual((await offered()).filter((id) => Math.floor(id / 100) === 41), [4103, 4104]);
 
   console.log('PASS: band-price-marks: the five whole-history readers return the old rows before any freeze, after the prune that froze the marks and deleted their rows, and for a band banked late; the view offers the old set plus the due bands\' pre-day, eve and priced rows and the due city-days\' published ladder, never a newest row, an edge\'s row, a disagreeing ladder or an unbanked band\'s own rows; ties by prob_id; the marks are written once and refuse an edit; the prune keeps its floor, its verified count and the mirror, and rolls back an unmarked freeze or a different delete; options kept, anon reads the same; service role only; re-runnable');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -21,7 +21,7 @@ import archive_observations as ao  # noqa: E402
 import mirror_to_repo as mirror  # noqa: E402
 
 SQL = (ROOT / "sql" / "ad4_band_price_marks.sql").read_text(encoding="utf-8")
-MIGRATION = ROOT / "supabase" / "migrations" / "20261226200000_band_price_marks.sql"
+MIGRATION = ROOT / "supabase" / "migrations" / "20261227150000_band_price_marks.sql"
 READERS = ("v_calibration_evidence", "v_city_hit_history_live", "v_hit_ladders",
            "v_probability_reliability", "v_trajectory_evidence")
 
@@ -49,7 +49,7 @@ def test_the_migration_is_the_reinstall_and_is_installed_once():
                    "ad4_96_prune_band_probabilities.sql"):
         assert order.index(before) < order.index("ad4_band_price_marks.sql"), before
     versions = [p.name[:14] for p in (ROOT / "supabase" / "migrations").glob("*.sql")]
-    assert versions.count("20261226200000") == 1
+    assert versions.count("20261227150000") == 1
 
 
 def test_the_harness_runs_in_the_database_suite():
@@ -89,6 +89,10 @@ def test_the_view_never_offers_a_newest_row_an_edges_row_or_an_unmarked_rule():
 def test_a_band_is_due_only_once_banked_and_a_city_day_only_when_its_ladder_agrees():
     band = _between(SQL, "create or replace view public.v_band_price_marks_due", "$view$;")
     assert "from public.fact_band_outcome f" in band
+    # Only where the city has a timezone: v_hit_ladders has no cutoff without
+    # one, so a mark frozen at UTC would answer for a cutoff no reader took.
+    assert "join public.cities c on c.city_key = f.city_key" in band and "left join" not in band
+    assert "and c.timezone is not null" in band and "coalesce(c.timezone" not in band
     assert "< now() - interval '6 hours'" in band
     day = _between(SQL, "create or replace view public.v_city_day_price_due", "$view$;")
     assert "l.for_date < current_date - 1" in day and "l.n_centres = 1" in day and "l.n_widths = 1" in day
@@ -118,15 +122,29 @@ def test_a_mark_is_written_once_and_never_edited():
     for t in ("derived_band_price_marks", "derived_city_day_price"):
         assert f"before update or delete on public.{t}" in SQL
         assert f"before truncate on public.{t}" in SQL
+    # Supabase's default privileges give service_role every privilege on a new
+    # table; the triggers do not stop an insert. Only the freeze writes.
+    assert ("revoke all on public.derived_band_price_marks, public.derived_city_day_price "
+            "from public, anon, authenticated, service_role;") in SQL
+    assert ("grant select on public.derived_band_price_marks, public.derived_city_day_price "
+            "to anon, authenticated, service_role;") in SQL
+    assert "language plpgsql\nsecurity definer\nset search_path = public, pg_temp\nas $body$" in fn
 
 
-def test_each_reader_takes_the_mark_at_its_own_cutoff_and_the_table_otherwise():
+def test_each_reader_takes_a_bands_mark_by_band_and_the_table_otherwise():
+    """A cutoff comes from today's cities.timezone; a mark matched on it would
+    be lost the day a timezone is set or corrected, its rows already pruned.
+    So a band's mark is taken by band_id alone, at the cutoff it was frozen
+    at (tests/database/band-price-marks.cjs changes a timezone after the
+    prune)."""
     calib, hist, lad, rel, traj = (_reader(r) for r in READERS)
-    assert "on k.band_id = l.band_id and k.day_starts_at = l.day_starts_at" in calib
+    assert re.search(r"left join public\.derived_band_price_marks k\s+on k\.band_id = l\.band_id\n", calib)
     assert "and k.band_id is null" in calib
-    assert "on bm.band_id = l.band_id and bm.day_starts_at = l.day_starts_at" in hist
+    assert re.search(r"left join public\.derived_band_price_marks bm\s+on bm\.band_id = l\.band_id\n", hist)
     assert "and bm.band_id is null" in hist
-    assert "on bm.band_id = o.band_id and bm.eve_at = d.cutoff_at" in lad
+    assert re.search(r"left join public\.derived_band_price_marks bm\s+on bm\.band_id = o\.band_id\$v\$;$", lad)
+    for body in (calib, hist, lad):
+        assert "day_starts_at = l.day_starts_at" not in body and "eve_at = d.cutoff_at" not in body
     assert "case when bm.band_id is not null then coalesce(bm.eve_calibrated_prob, bm.eve_raw_prob)" in lad
     assert "on k.band_id = o.band_id and k.priced_at = o.priced_at" in rel
     assert "from unnest(k.priced_raw_probs) as x(raw_prob)" in rel and "and k.band_id is null" in rel

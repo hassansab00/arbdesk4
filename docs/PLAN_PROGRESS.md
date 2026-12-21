@@ -3503,7 +3503,7 @@ its newest before the local day, its newest by 18:00 local on the eve, the
 row `fact_band_outcome.priced_at` names, the rows at its city-day's newest
 published instant, or a row an edge cites; those stayed for ever (the 21 Dec
 books/edges migration left the table alone for this reason).
-`sql/ad4_band_price_marks.sql` (migration `20261226200000`).
+`sql/ad4_band_price_marks.sql` (migration `20261227150000`).
 
 **The readers, one by one** (file and line in the SQL file's header):
 
@@ -3531,8 +3531,18 @@ the prune has little left to copy; a failure there only leaves it to the prune.
 The view offers what it offered, plus, for a due band, its pre-day, eve and
 priced rows, and for a due city-day, its published ladder. "Due" does not read
 the marks tables, so the export and the prune count the same rows. The five
-readers take the mark at their own cutoff and the table for anything not
-frozen; each keeps its columns and its options.
+readers take a band's mark by `band_id` (at the cutoff that held when it was
+frozen) and the table for anything not frozen; each keeps its columns and its
+options. A cutoff comes from today's `cities.timezone`, which can be set or
+corrected later (`sql/ad4_55_city_coordinates.sql` once set Hong Kong's after
+it was NULL): a reader matched on the cutoff would then fall back to rows the
+prune took. A band is due only where its city has a timezone (`v_hit_ladders`
+reads a NULL one as no cutoff). Supabase's default privileges give
+`service_role` every privilege on a new table and the immutable triggers do not
+stop an insert, so both marks tables are select-only for every role,
+`service_role` included; only the SECURITY DEFINER freeze writes them. Each
+superseded reader body in `sql/ad4_75`, `sql/ad4_86` and `sql/ad4_88` carries a
+note to re-run `sql/ad4_band_price_marks.sql` after it.
 
 **Proof.** `tests/database/band-price-marks.cjs`: on a fixture with banked and
 unbanked bands, three cities (one with no timezone), six city-days, a
@@ -3543,7 +3553,12 @@ old view's rows (EXCEPT ALL both ways) before any freeze, once the marks are
 frozen with nothing deleted, after the prune (against the old view's rows read
 just before it) and after the late band's prune, whose marks the prune froze in
 its own transaction; the old views, reading the table, differ after the prune, so the check
-has teeth. Mutating the migration (the eve's coalesce, the priced rows'
+has teeth. After the prune London's timezone is changed: every reader still
+returns the frozen history (all columns but the cutoff ones it computes), the
+old views do not, and a second freeze rewrites nothing; matching the mark on
+the cutoff again makes this fail. The city with no timezone is not frozen until
+one is set, then is frozen at it by `service_role` through the freeze, and
+reads as the old view does; `service_role` cannot insert into either table. Mutating the migration (the eve's coalesce, the priced rows'
 multiplicity, the tie order, the centre column, the agreement rule, the
 newest rule) makes it fail. `tools/band_price_marks_proof.py` writes the same
 proof as REPEATABLE READ SQL against the live database on temp copies; it has
@@ -3560,6 +3575,8 @@ on the live database.
   those rows stay and the reader behaves as before.
 * **A band not banked.** Its pre-day and eve rows stay until
   `fact_band_outcome` holds it.
+* **A band of a city with no timezone.** Its pre-day and eve rows stay until
+  the timezone is set.
 * `keep_days` stays 3.
 
 Space freed: not measured. Rows offered on the first night: not measured

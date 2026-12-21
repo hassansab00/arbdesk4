@@ -51,6 +51,12 @@
 -- wider than binomial ones. The Wilson interval here is therefore OPTIMISTIC,
 -- which is the safe direction for a rule that only ever narrows an adjustment.
 
+-- SUPERSEDED: v_probability_reliability is restated in sql/ad4_band_price_marks.sql (later in
+-- INSTALL_ORDER.txt), which reads a banked band's frozen marks
+-- (derived_band_price_marks / derived_city_day_price) before
+-- band_probabilities. Re-running this file alone puts the reader back
+-- on the table only, and history the prune has taken drops out: re-run
+-- sql/ad4_band_price_marks.sql after it.
 create or replace view public.v_probability_reliability as
 with priced as (
   -- The probability the model produced, beside what actually happened. Joined
