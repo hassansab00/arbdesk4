@@ -290,6 +290,36 @@ def test_settlement_pays_only_the_venues_winning_token():
     assert 'e3' not in rows
 
 
+def _book_view_columns():
+    """The columns of v_freeze_ledger_book as the newest migration that defines it leaves them."""
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parents[1] / 'supabase' / 'migrations'
+    body = None
+    for path in sorted(root.glob('*.sql')):
+        m = re.search(r'create or replace view public\.v_freeze_ledger_book\b.*?\bas\s+select(.*?)\bfrom\b',
+                      path.read_text(), re.S | re.I)
+        if m:
+            body = m.group(1)
+    assert body, 'no migration defines v_freeze_ledger_book'
+    cols = set()
+    for item in re.split(r',\s*(?![^()]*\))', body):
+        item = item.strip()
+        alias = re.search(r'\bas\s+(\w+)\s*$', item, re.I)
+        cols.add(alias.group(1) if alias else item.split('.')[-1])
+    return cols
+
+
+def test_the_book_view_carries_every_entry_key_settlement_reads():
+    """21 Dec: the first confirmed band stopped the settle step with KeyError 'token_id', because the
+    book view never selected it. Every e['key'] reports.settle reads must be a column of the view."""
+    import inspect
+    import re
+    read = set(re.findall(r"\be\['(\w+)'\]", inspect.getsource(reports.settle)))
+    assert {'entry_id', 'band_id', 'token_id', 'shares', 'cost'} <= read
+    assert read <= _book_view_columns()
+
+
 def test_reports_run_at_beirut_23_and_08_once_each():
     before = dt.datetime(2026, 12, 19, 20, 59, tzinfo=UTC)               # 22:59 Beirut
     assert [k for k, _, _ in reports.due_reports(before, set())] == ['recap_0800']

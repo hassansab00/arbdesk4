@@ -6,6 +6,7 @@
 const {PGlite}=require('@electric-sql/pglite');
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
 const migration=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261224120000_freeze_ledger.sql'),'utf8');
+const bookToken=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261227090000_the_freeze_ledger_book_carries_the_token.sql'),'utf8');
 
 // A fixed-offset zone in which the local hour is now `hour`, so a decision written now is inside (18) or after
 // (20) that city's 18:00 freeze window for tomorrow's trade date.
@@ -30,6 +31,10 @@ const TABLES=['freeze_ledger_decisions','freeze_ledger_entries','freeze_ledger_s
   where table_name like '%freeze_ledger%' order by 1,2`);
  const before=await shape();await db.exec(migration);
  assert.deepEqual(await shape(),before,'the migration is idempotent');
+ // 21 Dec: the book view gains token_id (appended last); that migration is idempotent too
+ await db.exec(bookToken);const withToken=await shape();await db.exec(bookToken);
+ assert.deepEqual(await shape(),withToken,'the book-token migration is idempotent');
+ assert.ok(withToken.some(r=>r.table_name==='v_freeze_ledger_book'&&r.column_name==='token_id'));
 
  const tomorrow=async(tz)=>(await q(`select ((clock_timestamp() at time zone $1)::date+1)::text d`,[tz]))[0].d;
  const day=await tomorrow(IN),lateDay=await tomorrow(LATE);
@@ -135,6 +140,10 @@ const TABLES=['freeze_ledger_decisions','freeze_ledger_entries','freeze_ledger_s
  const book=Object.fromEntries((await q(`select entry_id,state,pnl from v_freeze_ledger_book`)).map(r=>[r.entry_id,r]));
  assert.equal(book[eA].state,'won');assert.equal(Number(book[eA].pnl),5.60);
  assert.equal(book[eB].state,'lost');assert.equal(book[eC].state,'open');
+ // the settler (scripts/freeze_ledger/reports.py settle) reads these from the book; 21 Dec it found no token_id
+ const open=(await q(`select entry_id,band_id,token_id,shares,cost,state from v_freeze_ledger_book where entry_id=$1`,[eC]))[0];
+ assert.equal(open.state,'open');assert.equal(open.token_id,'tok-c','the book carries the entry token');
+ assert.equal(open.band_id,'band-c');assert.equal(Number(open.shares),7);assert.equal(Number(open.cost),2.50);
  const qualified=await balance('qualified','freeze-ledger-v1');
  assert.equal(Number(qualified.realized_pnl),5.60);assert.equal(Number(qualified.open_cost),2.50);
  assert.equal(Number(qualified.available),33.10);assert.equal(qualified.won,1);assert.equal(qualified.open,1);
