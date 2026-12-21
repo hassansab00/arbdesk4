@@ -3167,9 +3167,10 @@ the app only.
 - **Hourly step:** `acn_run` (`scripts/all_city_no_run.py`). The tick's timeout
   goes from 20 to 21 minutes.
 - **Panel:** All-City NO on the FreezeLedger page.
-- **Off:** settlement writes, behind `ACN_SETTLEMENT_WRITES`.
-- **Not verified:** the first live decision, and Tokyo 20 Dec parity. Both come
-  from the first hourly runs after merge. Details: `docs/ALL_CITY_NO.md`.
+- **Settlement writes:** on since 21 Dec (Hassan). The repository variable
+  `ACN_SETTLEMENT_WRITES` turns them off.
+- **First live runs:** 19 Dec Istanbul and 20 Dec Tokyo match the replay, and
+  21 Dec is Busan. Details: `docs/ALL_CITY_NO.md`.
 
 
 ### Forecast history part 3: the Data Bank's city presence to the archive (24 Dec 2026)
