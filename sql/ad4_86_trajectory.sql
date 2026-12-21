@@ -91,6 +91,12 @@ grant select, insert, update, delete on derived_city_day_hours to service_role;
 -- --------------------------------------------------------------------------
 -- The evidence: one row per city, settled day and local hour.
 -- --------------------------------------------------------------------------
+-- SUPERSEDED: v_trajectory_evidence is restated in sql/ad4_band_price_marks.sql (later in
+-- INSTALL_ORDER.txt), which reads a banked band's frozen marks
+-- (derived_band_price_marks / derived_city_day_price) before
+-- band_probabilities. Re-running this file alone puts the reader back
+-- on the table only, and history the prune has taken drops out: re-run
+-- sql/ad4_band_price_marks.sql after it.
 create or replace view v_trajectory_evidence as
 with
 -- THE FIRST WHOLE DAY OF EACH CITY (plan v2 P1.6 phase 2). The prune cuts

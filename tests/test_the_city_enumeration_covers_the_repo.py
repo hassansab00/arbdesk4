@@ -143,6 +143,7 @@ SQL_RECORD = {
     "sql/ad4_city_calibration_forward.sql",  
     "sql/ad4_checkpoint_call_record.sql",  # rebuilds v_city_calibration_forward on the call record; historical scores keep retired cities
     "sql/ad4_call_record_history.sql",  # rebuilds v_city_calibration_forward on the call summary (23 Dec); historical scores keep retired cities
+    "sql/ad4_band_price_marks.sql",  # the cutoffs of banked bands and the readers of every settled day (26 Dec): historical, retired cities included, as each reader was; v_probability_reliability keeps its own active filter
     "sql/ad4_forecast_history_3.sql",  # rebuilds v_archive_by_city with the archived presence days (24 Dec); the Data Bank inventory lists every city, retired ones included, as before
 
     "sql/ad4_88_hit_tournament.sql",
@@ -203,6 +204,8 @@ MIGRATION_RECORD = {
     "supabase/migrations/20261213160000_checkpoint_call_record.sql":
         "Historical or diagnostic city lookup",
     "supabase/migrations/20261223100000_call_record_history.sql":
+        "Historical or diagnostic city lookup",
+    "supabase/migrations/20261227150000_band_price_marks.sql":
         "Historical or diagnostic city lookup",
     "supabase/migrations/20261226120000_forecast_history_3.sql":
         "Historical or diagnostic city lookup",

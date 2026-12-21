@@ -3509,3 +3509,91 @@ one function (and `sql/ad4_45` carries the same setting): it changes the plan,
 not the answer, and no view or other reader. Checked in PGlite: the setting is
 off inside the function, on outside, and the migration re-runs. Not measured
 live yet: the run time with the setting, and the next `pipeline_daily` run.
+
+### Band prices: a banked band's marks frozen, its other rows to the archive (26 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
+`band_probabilities` was 46.7 MiB on the 21 Dec storage receipt.
+`v_prunable_band_probabilities` never offered, for any band, its newest row,
+its newest before the local day, its newest by 18:00 local on the eve, the
+row `fact_band_outcome.priced_at` names, the rows at its city-day's newest
+published instant, or a row an edge cites; those stayed for ever (the 21 Dec
+books/edges migration left the table alone for this reason).
+`sql/ad4_band_price_marks.sql` (migration `20261227150000`).
+
+**The readers, one by one** (file and line in the SQL file's header):
+
+| row | reader | what it takes |
+|---|---|---|
+| newest | `v_latest_prob` (every column), `v_prediction_ladder_bands`, the readiness views, `databank.py` (unbanked bands), `calc_recommendation`, `build_morning_brief` | **stays in the table**: a mark of every column is the row itself |
+| newest before the local day | `v_calibration_evidence` -> `calibration.py`; `v_city_hit_history_live` -> `mv_city_hit_history` -> `v_city_hit_history`, `v_prediction_hindsight` | raw and calibrated prob, forecast_max_c, sigma_c, confidence, regime_label, centre_c, computed_at |
+| newest by 18:00 local on the eve | `v_hit_ladders` -> `hit_tournament.py` | coalesce(calibrated, raw) |
+| every row at `priced_at` | `v_probability_reliability` -> the opportunities page (anon) | raw_prob of each row (a join: two rows at one instant count twice) |
+| the city-day's newest published instant | `v_trajectory_evidence` -> `trajectory.py` | forecast_max_c - coalesce(bias_applied_c, 0) and forecast_sigma_c of any row there |
+
+Every other reader takes the pricing being made now, the last 36 hours, or
+reads the archive below the prune's cut (`station_width_score.py`).
+
+**What changes.** `derived_band_price_marks` (one row per banked band, frozen
+once its local day began more than six hours ago) and `derived_city_day_price`
+(one row per city and market date two days past whose rows at the newest
+published instant all agree on centre and width) are append-only, never
+pruned, mirrored the night after they are frozen. `freeze_band_price_marks()`
+writes them; `prune_band_probabilities` calls it inside its own transaction
+after the lock and the count and before the delete, and rolls everything back
+if a due band or city-day is left without its mark. The archive also calls it
+once before the export (`freeze_rpc`, `scripts/archive_observations.py`), so
+the prune has little left to copy; a failure there only leaves it to the prune.
+The view offers what it offered, plus, for a due band, its pre-day, eve and
+priced rows, and for a due city-day, its published ladder. "Due" does not read
+the marks tables, so the export and the prune count the same rows. The five
+readers take a band's mark by `band_id` (at the cutoff that held when it was
+frozen) and the table for anything not frozen; each keeps its columns and its
+options. A cutoff comes from today's `cities.timezone`, which can be set or
+corrected later (`sql/ad4_55_city_coordinates.sql` once set Hong Kong's after
+it was NULL): a reader matched on the cutoff would then fall back to rows the
+prune took. A band is due only where its city has a timezone (`v_hit_ladders`
+reads a NULL one as no cutoff). Supabase's default privileges give
+`service_role` every privilege on a new table and the immutable triggers do not
+stop an insert, so both marks tables are select-only for every role,
+`service_role` included; only the SECURITY DEFINER freeze writes them. Each
+superseded reader body in `sql/ad4_75`, `sql/ad4_86` and `sql/ad4_88` carries a
+note to re-run `sql/ad4_band_price_marks.sql` after it.
+
+**Proof.** `tests/database/band-price-marks.cjs`: on a fixture with banked and
+unbanked bands, three cities (one with no timezone), six city-days, a
+city-day priced by two markets whose published rows disagree, ties in
+computed_at at the eve, the pre-day row, `priced_at` and the published instant,
+an edge-cited row and a band banked late, each new reader returns exactly the
+old view's rows (EXCEPT ALL both ways) before any freeze, once the marks are
+frozen with nothing deleted, after the prune (against the old view's rows read
+just before it) and after the late band's prune, whose marks the prune froze in
+its own transaction; the old views, reading the table, differ after the prune, so the check
+has teeth. After the prune London's timezone is changed: every reader still
+returns the frozen history (all columns but the cutoff ones it computes), the
+old views do not, and a second freeze rewrites nothing; matching the mark on
+the cutoff again makes this fail. The city with no timezone is not frozen until
+one is set, then is frozen at it by `service_role` through the freeze, and
+reads as the old view does; `service_role` cannot insert into either table. Mutating the migration (the eve's coalesce, the priced rows'
+multiplicity, the tie order, the centre column, the agreement rule, the
+newest rule) makes it fail. `tools/band_price_marks_proof.py` writes the same
+proof as REPEATABLE READ SQL against the live database on temp copies; it has
+been run only on the PGlite fixture (0 differences each way for all five), not
+on the live database.
+
+**Not changed, and why.**
+
+* **The newest row of every band.** `v_latest_prob` is `bp.*` and
+  `build_morning_brief` and `calc_recommendation` read it for any band, so a
+  mark would be a full copy of the row; it stays where it is.
+* **A city-day whose newest published rows disagree.** `v_trajectory_evidence`
+  takes any one of them (no tie-break), so there is no exact answer to freeze;
+  those rows stay and the reader behaves as before.
+* **A band not banked.** Its pre-day and eve rows stay until
+  `fact_band_outcome` holds it.
+* **A band of a city with no timezone.** Its pre-day and eve rows stay until
+  the timezone is set.
+* `keep_days` stays 3.
+
+Space freed: not measured. Rows offered on the first night: not measured
+(the dry run's `would_delete` and `marks_to_freeze` say).
