@@ -250,14 +250,15 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               "city_presence": 91,
               # old markets' rules text (25 Dec): weather_outcomes revisits 14
               # days, the mirror copies a market 9 days after its date; every
-              # database reader of an older text is done before it is offered
-              "market_rules": 30,
+              # database reader of an older text is done before it is offered.
+              # 16 from 27 Dec (30 before)
+              "market_rules": 16,
               # the paper ledger's bulky payload keys (26 Dec): no reader reads
               # them at any age; the desk page reads each desk's newest 100,
-              # which are never offered, and every row stays. 30, the window
-              # asked for
-              "paper_order_payloads": 30,
-              "paper_plan_payloads": 30,
+              # which are never offered, and every row stays. 7, the floor,
+              # from 27 Dec (30 asked for before)
+              "paper_order_payloads": 7,
+              "paper_plan_payloads": 7,
               # every forecast against its outcome (26 Dec): the convergence
               # views read 45 days; the whole-history views read
               # fact_forecast_outcome_compact beside the table, and
@@ -285,6 +286,14 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               "paper_activity_payloads": 30,
               "resolution_payloads": 1,
               "s10_inputs_payloads": 2,
+              # two more append-only tables' bulky jsonb (27 Dec): weather
+              # outcomes revisit 14 days of evidence (16 keeps 15 whole days,
+              # the floor); the three context keys of a call are read within
+              # 90 minutes of it, and predictive validation reads them back
+              # from the mirror (1: before yesterday's UTC midnight). Every
+              # row stays
+              "evidence_raw_payloads": 16,
+              "checkpoint_context_payloads": 1,
               # superseded capacity computations (26 Dec): every reader takes
               # a city's newest computation or the 500 newest rows, which never
               # leave; 2 keeps the prune behind the mirror

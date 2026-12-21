@@ -524,8 +524,12 @@ def _publish(root, token, destination, paths, message):
 #   signal_inputs takes decision_inputs, which puts the signal
 #   into signal_payloads' set (26 Dec)                         -> signal_payloads
 #                                                                 first
+#   checkpoint_rows deletes calls whose context keys
+#   checkpoint_context_payloads exported (27 Dec)              -> checkpoint_context_
+#                                                                 payloads first
 PRUNE_BEFORE = {"ladders": ("books",), "books": ("edges",), "probabilities": ("edges",),
-                "signal_payloads": ("signal_inputs",)}
+                "signal_payloads": ("signal_inputs",),
+                "checkpoint_context_payloads": ("checkpoint_rows",)}
 
 
 def prune_order(names):

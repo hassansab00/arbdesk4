@@ -357,10 +357,11 @@ TABLES = {
         "columns": ["order_id", "account_id", "strategy_id", "status", "requested_at", "expires_at",
                     "result_sha256", "result_moved", "result_moved_sha256",
                     "context_sha256", "context_moved", "context_moved_sha256"],
-        # 30 wanted, 7 the floor: no reader reads the moved keys at any age;
-        # orders expire within minutes, and the newest 100 per desk are never
-        # offered. prune_paper_order_payloads refuses under 7.
-        "keep_days": 30,
+        # 7, wanted and floor (27 Dec; 30 asked for before): no reader reads the
+        # moved keys at any age; orders expire within minutes, and the newest
+        # 100 per desk are never offered. prune_paper_order_payloads refuses
+        # under 7.
+        "keep_days": 7,
         "min_keep_days": 7,
         "needs_feature_cache": False,
         # NOT MEASURED in Postgres: 15.3 MiB on the 19 Dec storage receipt is
@@ -381,9 +382,10 @@ TABLES = {
         "tag": "paper-plan-payloads-archive",
         "columns": ["plan_id", "account_id", "strategy_id", "status", "created_at", "expires_at",
                     "evidence_sha256", "evidence_moved", "evidence_moved_sha256"],
-        # 30 wanted, 7 the floor: a plan's evidence is read only while it waits
-        # for approval (queue_plan); prune_paper_plan_payloads refuses under 7.
-        "keep_days": 30,
+        # 7, wanted and floor (27 Dec; 30 asked for before): a plan's evidence
+        # is read only while it waits for approval (queue_plan), and a waiting
+        # plan is never offered; prune_paper_plan_payloads refuses under 7.
+        "keep_days": 7,
         "min_keep_days": 7,
         "needs_feature_cache": False,
         # NOT MEASURED in Postgres: 12.0 MiB on the 19 Dec storage receipt.
@@ -667,6 +669,82 @@ TABLES = {
         "reclaim_note": "every row stays: hourly and models are emptied, nothing deleted; "
                         "the space returns at the table rewrites",
     },
+    # TWO MORE APPEND-ONLY TABLES' BULKY JSON OF OLD ROWS (27 Dec; Hassan,
+    # 15 Dec: "Supabase keeps recent data only, full history in the private
+    # archive"; 18 Dec: all history out of Supabase before 28 Dec). Every row
+    # stays; only jsonb no database reader reads at that age leaves: the
+    # station's saved reply of a finalized city-day's weather evidence (no
+    # temperature call on it; temperature_export returns those whole), and
+    # predictive_context's early_forecast_audit, ensemble_early and
+    # forecast_input of calls decided before yesterday's UTC midnight (never an
+    # unregistered first call, which original_side_source rebuilds from the
+    # live row). Predictive validation reads 30 days of the three keys through
+    # scripts/checkpoint_history.py, which puts them back from the mirror on
+    # every row this strips. The strip exemption of the append-only guard lets
+    # these UPDATEs through (sql/ad4_more_payload_strips.sql, where every
+    # reader is cited, and docs/PLAN_PROGRESS.md, 27 Dec). Nothing is deleted,
+    # so no reclaim request. A row can become offered later inside an archived
+    # range (a city-day verified later, a call registered later), so the file
+    # name carries its content.
+    "evidence_raw_payloads": {
+        "table": "weather_resolution_evidence",
+        "read_from": "v_prunable_evidence_raw_payloads",
+        "pk": "evidence_id",
+        "cutoff_col": "for_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_evidence_raw_payloads",
+        "tag": "evidence-raw-payloads-archive",
+        "columns": ["evidence_id", "city_key", "for_date", "record_status", "parser_version", "captured_at",
+                    "payload_sha256", "raw_sha256", "raw_moved"],
+        # 16 wanted, 15 the floor: weather_outcomes revisits 14 days of evidence
+        # (and reads no raw_payload); the review and recovery modules that do
+        # are run by hand, on a city-day still being collected, which the view
+        # never offers. prune_evidence_raw_payloads refuses under 15. The mirror
+        # appends the table by captured_at.
+        "keep_days": 16,
+        "min_keep_days": 15,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: more_payload_receipt() reads what the column takes.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the evidence row stays in Postgres, and evidence_id is how the archived "
+                                  "reply rejoins it (and archived_more_payload_parts' sha256 checks it)",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays: raw_payload is emptied, nothing deleted; "
+                        "the space returns at the table rewrites",
+    },
+    "checkpoint_context_payloads": {
+        "table": "prediction_checkpoints",
+        "read_from": "v_prunable_checkpoint_contexts",
+        "pk": "checkpoint_id",
+        "cutoff_col": "decided_at",
+        "cutoff_is_date": False,
+        # the cutoff is yesterday's UTC midnight, the newest the mirror has
+        "whole_utc_days": True,
+        "prune_rpc": "prune_checkpoint_context_payloads",
+        "tag": "checkpoint-context-payloads-archive",
+        "columns": ["checkpoint_id", "city_key", "target_date", "checkpoint", "decided_at",
+                    "context_sha256", "context_moved", "context_moved_sha256"],
+        # 1, wanted and floor: the tick, the Day Max desk and the forward
+        # trials read the three keys of calls made in the last 90 minutes;
+        # predictive validation reads them back from the mirror
+        # (checkpoint_history). prune_checkpoint_context_payloads refuses under
+        # 1 and any call decided since yesterday's UTC midnight.
+        "keep_days": 1,
+        "min_keep_days": 1,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        # NOT MEASURED: more_payload_receipt() reads what the keys take.
+        "bytes_per_row": None,
+        "pk_is_exported_because": "the call row stays in Postgres until checkpoint_rows takes it whole, and "
+                                  "checkpoint_id is how the archived keys rejoin it (and "
+                                  "archived_more_payload_parts' sha256 checks them)",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "every row stays: three predictive_context keys are stripped, nothing deleted; "
+                        "the space returns at the table rewrites",
+    },
     # OLD MARKETS' RULES TEXT (25 Dec; Hassan, 15 Dec: "Supabase keeps recent
     # data only, full history in the private archive"; 18 Dec: all history out
     # of Supabase before 28 Dec). The market row stays (foreign keys and every
@@ -691,11 +769,12 @@ TABLES = {
         "tag": "market-rules-archive",
         "columns": ["market_id", "city_key", "resolution_date", "event_slug", "rules_text",
                     "rules_fetched_at", "rules_changed_at", "rules_sha256"],
-        # 30, wanted and floor: weather_outcomes revisits 14 days, the mirror
-        # copies a market 9 days after its date; prune_market_rules refuses
-        # under 30.
-        "keep_days": 30,
-        "min_keep_days": 30,
+        # 16, wanted and floor (27 Dec; 30 before): weather_outcomes revisits
+        # 14 days and skips a verified city-day before it reads the rules, the
+        # mirror copies a market 9 days after its date; prune_market_rules
+        # refuses under 16 (sql/ad4_more_payload_strips.sql).
+        "keep_days": 16,
+        "min_keep_days": 16,
         "mirror_first": True,
         "mirrored_by_date": True,
         "needs_feature_cache": False,
