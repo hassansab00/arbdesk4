@@ -27,21 +27,29 @@
 --
 -- So the table keeps 91 days, one more than v_archive_daily reads, and:
 --
---   archive_city_presence_pruned   per dataset and city, how many presence
---                                  rows the archive removed (days) and the
---                                  day before which every row was counted
---                                  (before_day). Written only by the prune,
---                                  in the same transaction as the delete.
+--   archive_city_presence_pruned   per dataset and city, every day whose
+--                                  presence row the archive removed
+--                                  (pruned_days, sorted and distinct) and
+--                                  their number (days, always
+--                                  cardinality(pruned_days)). Written only by
+--                                  the prune, in the same transaction as the
+--                                  delete.
 --   v_archive_by_city              where its body reads the presence table:
 --                                  obs_days counts the rows the table holds
---                                  from before_day on, plus days. The install
---                                  refuses unless it returns exactly what the
---                                  old body returned (EXCEPT ALL both ways)
---                                  with the same options.
+--                                  for days not in pruned_days, plus the
+--                                  removed days. The install refuses unless
+--                                  it returns exactly what the old body
+--                                  returned (EXCEPT ALL both ways) with the
+--                                  same options.
 --
--- A row the trigger writes again for a day already counted (a late reading
--- for a day 91 days old) is below before_day: the view does not count it
--- twice, and the next prune removes it without counting it again.
+-- The trigger writes a row for whatever day the inserted reading carries, so
+-- a late or backfilled insert can add a row for a day older than the cutoff.
+-- The removed days are kept one by one, not as a count and a boundary,
+-- because only the day itself tells the two cases apart:
+--   * a day already in pruned_days (written again): the view does not count
+--     it twice, and the next prune removes it without adding a day;
+--   * a day not in pruned_days (never seen before): the view counts it at
+--     once, and the next prune adds it to pruned_days as it removes it.
 --
 -- prune_city_presence has the floor, an explicit dry run, the archive's exact
 -- count for a commit, no signed manifest, a two-second lock limit and a lock,
@@ -59,15 +67,33 @@
 -- 1. What the archive removed, counted per dataset and city
 -- ---------------------------------------------------------------------------
 create table if not exists public.archive_city_presence_pruned (
-  dataset     text        not null,
-  city_key    text        not null,
-  days        bigint      not null check (days >= 0),
-  before_day  date        not null,
-  updated_at  timestamptz not null default now(),
-  primary key (dataset, city_key)
+  dataset      text        not null,
+  city_key     text        not null,
+  pruned_days  date[]      not null,
+  days         integer     not null,
+  updated_at   timestamptz not null default now(),
+  primary key (dataset, city_key),
+  constraint archive_city_presence_pruned_days_counted
+    check (days = cardinality(pruned_days)),
+  constraint archive_city_presence_pruned_no_null_day
+    check (array_position(pruned_days, null) is null)
 );
+-- An earlier draft of this file kept a count and a boundary day (before_day)
+-- instead of the days themselves; it was never installed live. A table of
+-- that shape is refused rather than silently kept.
+do $migration$
+begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema='public' and table_name='archive_city_presence_pruned'
+                    and column_name='pruned_days')
+     or exists (select 1 from information_schema.columns
+                 where table_schema='public' and table_name='archive_city_presence_pruned'
+                   and column_name='before_day') then
+    raise exception 'archive_city_presence_pruned has the earlier count-and-boundary shape; it must hold pruned_days';
+  end if;
+end $migration$;
 comment on table public.archive_city_presence_pruned is
-  'For each dataset and city: how many archive_daily_city_presence rows the archive removed (days) and the day before which every row was counted (before_day). Written only by prune_city_presence, in the same transaction as the delete; v_archive_by_city adds it to the rows the table still holds from before_day on. The rows themselves are in the archive''s city_presence files (sql/ad4_forecast_history_3.sql).';
+  'For each dataset and city: every day whose archive_daily_city_presence row the archive removed (pruned_days, sorted and distinct) and their number (days = cardinality(pruned_days)). Written only by prune_city_presence, in the same transaction as the delete; v_archive_by_city counts the rows the table still holds for days not in pruned_days, plus these days. The rows themselves are in the archive''s city_presence files (sql/ad4_forecast_history_3.sql).';
 alter table public.archive_city_presence_pruned enable row level security;
 revoke all on public.archive_city_presence_pruned from public, anon, authenticated, service_role;
 -- The Data Bank page reads v_archive_by_city as anon, and that view checks
@@ -97,8 +123,8 @@ begin
   v_opts := coalesce(' with (' || array_to_string(previous_options, ', ') || ')', '');
   execute 'create or replace view public.v_archive_by_city' || v_opts || $view$ as
 with obs_days as (
-  -- Every day the table holds from the counted boundary on, plus the days the
-  -- archive removed (archive_city_presence_pruned).
+  -- Every day the table holds that the archive has not removed, plus the
+  -- days the archive removed (archive_city_presence_pruned).
   select x.city_key, sum(x.days)::integer as days
   from (
     select p.city_key, count(*) as days
@@ -106,10 +132,10 @@ with obs_days as (
     left join public.archive_city_presence_pruned z
       on z.dataset = p.dataset and z.city_key = p.city_key
     where p.dataset = 'Station observations'
-      and (z.before_day is null or p.day >= z.before_day)
+      and (z.pruned_days is null or not (p.day = any(z.pruned_days)))
     group by p.city_key
     union all
-    select z.city_key, z.days
+    select z.city_key, cardinality(z.pruned_days)
     from public.archive_city_presence_pruned z
     where z.dataset = 'Station observations'
   ) x
@@ -232,21 +258,24 @@ begin
   if p_dry_run then
     return jsonb_build_object('ok',true,'dry_run',true,'would_delete',v_doomed,'older_than',v_before);
   end if;
-  -- The counts first, from the same rows the delete takes. A row below a
-  -- city's counted boundary was counted by an earlier prune: it leaves
-  -- without being counted again.
-  insert into public.archive_city_presence_pruned as z (dataset,city_key,days,before_day,updated_at)
-  select p.dataset,p.city_key,
-         count(*) filter (where q.before_day is null or p.day>=q.before_day),
-         v_before,now()
-    from public.archive_daily_city_presence p
-    left join public.archive_city_presence_pruned q
-      on q.dataset=p.dataset and q.city_key=p.city_key
-   where p.day<v_before
-   group by p.dataset,p.city_key
+  -- The days first, from the same rows the delete takes. A day already in
+  -- pruned_days was removed by an earlier prune (a row written again for it):
+  -- it leaves without adding a day. Every other day joins pruned_days.
+  insert into public.archive_city_presence_pruned as z (dataset,city_key,pruned_days,days,updated_at)
+  select n.dataset,n.city_key,n.new_days,cardinality(n.new_days),now()
+    from (select p.dataset,p.city_key,array_agg(distinct p.day order by p.day) as new_days
+            from public.archive_daily_city_presence p
+            left join public.archive_city_presence_pruned q
+              on q.dataset=p.dataset and q.city_key=p.city_key
+           where p.day<v_before
+             and (q.pruned_days is null or not (p.day=any(q.pruned_days)))
+           group by p.dataset,p.city_key) n
   on conflict (dataset,city_key) do update
-     set days=z.days+excluded.days,
-         before_day=greatest(z.before_day,excluded.before_day),
+     set pruned_days=(select array_agg(u.d order by u.d)
+                        from (select unnest(z.pruned_days) union select unnest(excluded.pruned_days)) u(d)),
+         -- The new days are not in pruned_days, so the sum is the union's
+         -- size; the check constraint holds the two to each other.
+         days=z.days+excluded.days,
          updated_at=excluded.updated_at;
   select count(*) into v_counted from public.archive_daily_city_presence p where p.day<v_before;
   delete from public.archive_daily_city_presence p where p.day<v_before;
@@ -255,7 +284,7 @@ begin
     raise exception 'prune_city_presence: counted %, then %, deleted %; rollback',v_doomed,v_counted,v_gone;
   end if;
   return jsonb_build_object('ok',true,'deleted',v_gone,'older_than',v_before,
-                           'note','verified archive retains every removed presence row; archive_city_presence_pruned keeps the count of each dataset''s and city''s removed days');
+                           'note','verified archive retains every removed presence row; archive_city_presence_pruned keeps each dataset''s and city''s removed days');
 end $fn$;
 revoke all on function public.prune_city_presence(integer,boolean,date,bigint) from public,anon,authenticated;
 grant execute on function public.prune_city_presence(integer,boolean,date,bigint) to service_role;
