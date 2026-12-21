@@ -4,12 +4,12 @@ const path = require('path');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '../..');
 
-// The daily rewrite rounds (supabase/migrations/20261226160000, 21 Dec).
+// The daily rewrite rounds (supabase/migrations/20261227115000, 21 Dec).
 // Without pg_cron the migration and the round planner schedule nothing. With a
 // stand-in for pg_cron's cron.job and cron.schedule, the migration plans the
 // rounds still ahead, and a planner called by its own _plan job schedules one
 // VACUUM FULL per table of 1 MiB or more, biggest first, then the size receipt.
-const SQL = fs.readFileSync(path.join(root, 'supabase/migrations/20261226160000_daily_rewrite_rounds.sql'), 'utf8');
+const SQL = fs.readFileSync(path.join(root, 'supabase/migrations/20261227115000_daily_rewrite_rounds.sql'), 'utf8');
 const ROLES = 'create role anon; create role authenticated; create role service_role;';
 
 (async () => {

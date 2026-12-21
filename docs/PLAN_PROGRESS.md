@@ -3267,9 +3267,23 @@ the app only.
 - **Hourly step:** `acn_run` (`scripts/all_city_no_run.py`). The tick's timeout
   goes from 20 to 21 minutes.
 - **Panel:** All-City NO on the FreezeLedger page.
-- **Off:** settlement writes, behind `ACN_SETTLEMENT_WRITES`.
-- **Not verified:** the first live decision, and Tokyo 20 Dec parity. Both come
-  from the first hourly runs after merge. Details: `docs/ALL_CITY_NO.md`.
+- **Settlement writes:** on since 21 Dec (Hassan). The repository variable
+  `ACN_SETTLEMENT_WRITES` turns them off.
+- **First live runs:** 19 Dec Istanbul and 20 Dec Tokyo match the replay, and
+  21 Dec is Busan. Details: `docs/ALL_CITY_NO.md`.
+
+### All-City NO Price Filter port, batch 3 (21 Dec 2026)
+
+- **Asked:** Hassan, 21 Dec: "turn on all city no writes and proceed to build
+  what's left".
+- **The 08:00 Beirut card:** `scripts/all_city_no/card.py` and table
+  `all_city_no_cards` (migration `20261227100000_all_city_no_cards`). One card
+  a day for that day's target, from the stored decision. It is append-only and
+  kept in the app only; nothing is sent.
+- **Panel:** each day adds its city-time freeze, the saved NO ask, the reject
+  breakdown and the card.
+- **Still off:** native publishing. The Dot report remains the official sender.
+- **Not done:** parity against the Operations receipts, which were never found.
 
 
 ### Forecast history part 3: the Data Bank's city presence to the archive (24 Dec 2026)
@@ -3481,4 +3495,20 @@ Left out, and why:
   on the opportunities page, the city hit history on the predictive page).
 
 ### Daily rewrite rounds, 22 to 26 Dec (21 Dec 2026)
-Hassan, 21 Dec: "we only ve 7 days left". Round A of `20261219110000` took the database from 1,360.8 MiB (20 Dec 02:36 UTC) to 994.7 MiB (21 Dec 02:36 UTC), both storage receipts; its rounds B and C run only on 24 and 27 Dec, over the tables listed when it applied. `20261226160000_daily_rewrite_rounds.sql` adds rounds on 22, 23, 25 and 26 Dec. At 04:40 UTC a one-off job calls `arbdesk_private.schedule_rewrite_round`, which reads the tables of 1 MiB or more in `public` and `arbdesk_private` then (and `cron.job_run_details`, 22.8 MiB on 21 Dec and never rewritten, only when the job's role owns it) and schedules one `VACUUM (FULL, ANALYZE)` per table from 04:50, three minutes apart and never in minutes 30-49, then a `storage_pressure()` receipt in `ingest_log` (`rewrite_rounds`). Every job is named `ad4_rewrite_dec_...`, so the 27 Dec 23:50 UTC cleanup removes them. A day already past or within the hour is skipped. It deletes no row and changes no value. Space freed: not measured until each round's receipt and the next nightly receipt.
+Hassan, 21 Dec: "we only ve 7 days left". Round A of `20261219110000` took the database from 1,360.8 MiB (20 Dec 02:36 UTC) to 994.7 MiB (21 Dec 02:36 UTC), both storage receipts; its rounds B and C run only on 24 and 27 Dec, over the tables listed when it applied. `20261227115000_daily_rewrite_rounds.sql` adds rounds on 22, 23, 25 and 26 Dec. At 04:40 UTC a one-off job calls `arbdesk_private.schedule_rewrite_round`, which reads the tables of 1 MiB or more in `public` and `arbdesk_private` then (and `cron.job_run_details`, 22.8 MiB on 21 Dec and never rewritten, only when the job's role owns it) and schedules one `VACUUM (FULL, ANALYZE)` per table from 04:50, three minutes apart and never in minutes 30-49, then a `storage_pressure()` receipt in `ingest_log` (`rewrite_rounds`). Every job is named `ad4_rewrite_dec_...`, so the 27 Dec 23:50 UTC cleanup removes them. A day already past or within the hour is skipped. It deletes no row and changes no value. Space freed: not measured until each round's receipt and the next nightly receipt.
+
+### The calibration refresh no longer runs past 120 s (21 Dec 2026)
+
+`pipeline_daily` failed on 20 and 21 Dec (it passed 15-19 Dec): the capacity
+step's call to `refresh_calibration_adjustment()` passed the 120 s read
+timeout, so `derived_calibration_adjustment` stayed at its 19 Dec values. The
+first failure was the first run after `settlement_history` went live (19 Dec
+16:40 UTC). The live plan of the function's read (EXPLAIN, 21 Dec 10:45 UTC)
+estimates one confirmed band, from the 4,904-row ledger and 55,189 tallies, and
+so puts the whole `v_venue_market_resolution` aggregate (cost 539,490, a
+lateral over 66,230 bands) inside a nested loop with no Materialize, re-run for
+every fact row. Migration `20261227110000` sets `enable_nestloop = off` on that
+one function (and `sql/ad4_45` carries the same setting): it changes the plan,
+not the answer, and no view or other reader. Checked in PGlite: the setting is
+off inside the function, on outside, and the migration re-runs. Not measured
+live yet: the run time with the setting, and the next `pipeline_daily` run.

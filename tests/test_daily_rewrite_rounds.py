@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MIG = (ROOT / "supabase/migrations/20261226160000_daily_rewrite_rounds.sql").read_text()
+MIG = (ROOT / "supabase/migrations/20261227115000_daily_rewrite_rounds.sql").read_text()
 DATED = (ROOT / "supabase/migrations/20261219110000_rewrite_rounds_before_28_dec.sql").read_text()
 
 

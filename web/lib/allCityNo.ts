@@ -18,7 +18,14 @@ export interface AcnDay {
   edge: number | null; costPerShare: number | null; enteredAt: string | null; state: 'open' | 'won' | 'lost' | null;
   payout: number | null; pnl: number | null; profitIfWin: number | null; verifiedAt: string | null;
   calls: number | null; passing: number | null; missingCities: string[];
+  // from the stored decision's detail: the selected city's own freeze (local, with its zone), station and saved NO ask
+  localFreeze: string | null; cityZone: string | null; station: string | null; startAsk: number | null;
+  // why the other first calls did not qualify, most common first
+  rejects: Array<[string, number]>;
+  // the 08:00 Beirut card for this date, when written (in the app only)
+  card: { writtenAt: string; sha256: string } | null;
 }
+export interface AcnCard { report_date: string; written_at: string; payload_sha256: string }
 export interface AcnView {
   strategy: string; days: AcnDay[]; capturedAt: string; truncated?: boolean;
   balance: { start: number; available: number; openCost: number; realized: number; entries: number; won: number; lost: number; open: number };
@@ -31,23 +38,35 @@ const n = (v: Num): number | null => {
 };
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
 
-export function day(r: AcnRow): AcnDay {
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+
+export function day(r: AcnRow, cards?: Map<string, AcnCard>): AcnDay {
   const shares = n(r.shares), allIn = n(r.all_in), d = r.detail ?? {};
   const missing = Array.isArray(d.missing_cities) ? (d.missing_cities as unknown[]).map(String) : [];
+  const entry = (d.entry && typeof d.entry === 'object' ? d.entry : {}) as Record<string, unknown>;
+  const breakdown = (d.reject_breakdown && typeof d.reject_breakdown === 'object' ? d.reject_breakdown : {}) as Record<string, unknown>;
+  const rejects = Object.entries(breakdown).map(([k, v]) => [k, n(v as Num) ?? 0] as [string, number])
+    .filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const c = cards?.get(r.target_date);
   return {
     date: r.target_date, entered: r.status === 'entered', reason: r.reason, evidenceComplete: r.evidence_complete,
     decidedAt: r.decided_at, city: r.city_key, bucket: r.bucket, shares, allIn, pNo: n(r.p_no), edge: n(r.edge),
     costPerShare: shares && allIn !== null ? allIn / shares : null, enteredAt: r.entered_at, state: r.state,
     payout: n(r.payout), pnl: n(r.pnl), profitIfWin: shares !== null && allIn !== null ? round5(shares - allIn) : null,
     verifiedAt: r.verified_at, calls: n(d.calls as Num), passing: n(d.passing as Num), missingCities: missing,
+    localFreeze: str(entry.local_freeze), cityZone: str(entry.zone), station: str(entry.station),
+    startAsk: n(entry.start_ask as Num), rejects,
+    card: c ? { writtenAt: c.written_at, sha256: c.payload_sha256 } : null,
   };
 }
 
 // `ledger`: every decision ever made (narrow columns), for the balance; `rows`: the cards shown, which may be
 // capped. Without a ledger the shown rows are taken to be the whole ledger.
-export function projectAllCityNo(rows: AcnRow[], capturedAt: string, ledger?: AcnRow[]): AcnView {
-  const days = rows.map(day).sort((a, b) => b.date.localeCompare(a.date));
-  const entries = (ledger ?? rows).map(day).filter(x => x.entered);
+export function projectAllCityNo(rows: AcnRow[], capturedAt: string, ledger?: AcnRow[], cards?: AcnCard[]): AcnView {
+  const byDate = new Map((cards ?? []).filter(c => c && typeof c.report_date === 'string' && typeof c.written_at === 'string')
+    .map(c => [c.report_date, c] as [string, AcnCard]));
+  const days = rows.map(r => day(r, byDate)).sort((a, b) => b.date.localeCompare(a.date));
+  const entries = (ledger ?? rows).map(r => day(r)).filter(x => x.entered);
   const openCost = entries.filter(x => x.state === 'open').reduce((s, x) => s + (x.allIn ?? 0), 0);
   const settled = entries.filter(x => x.state === 'won' || x.state === 'lost');
   const realized = settled.reduce((s, x) => s + (x.pnl ?? 0), 0);

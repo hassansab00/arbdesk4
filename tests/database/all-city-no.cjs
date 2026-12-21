@@ -7,6 +7,7 @@
 const {PGlite}=require('@electric-sql/pglite');
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
 const migration=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261226090000_all_city_no.sql'),'utf8');
+const cards=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261227100000_all_city_no_cards.sql'),'utf8');
 
 (async()=>{
  const db=new PGlite();const q=async(s,p)=>(await db.query(s,p)).rows;
@@ -23,11 +24,11 @@ const migration=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/2
    side text not null,quote_kind text not null,status text not null,reason text,requested_at timestamptz not null,
    received_at timestamptz not null default clock_timestamp(),receipt jsonb not null default '{}',
    snapshot_id text references arbdesk_private.original_side_books);`);
- await db.exec(migration);
+ await db.exec(migration);await db.exec(cards);
  const shape=()=>q(`select table_name,column_name,data_type from information_schema.columns
   where table_name like '%all_city_no%' order by 1,2`);
- const before=await shape();await db.exec(migration);
- assert.deepEqual(await shape(),before,'the migration is idempotent');
+ const before=await shape();await db.exec(migration);await db.exec(cards);
+ assert.deepEqual(await shape(),before,'the migrations are idempotent');
 
  // the inputs read: one target's d1_eve calls, their receipts and captured books, nothing else
  await db.exec(`insert into arbdesk_private.original_side_calls values
@@ -87,13 +88,35 @@ const migration=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/2
 
  // cash: 20 Dec entered before 19 Dec's payout was verified, so the payout is not borrowed against
  await assert.rejects(decide('2026-12-20',{at:'2026-12-20T00:00:00Z',cash:'36.14337'}),/all_city_no_cash_mismatch/);
- await decide('2026-12-20',{at:'2026-12-20T00:00:00Z',cash:'25.00337'});
+ const d20=(await decide('2026-12-20',{at:'2026-12-20T00:00:00Z',cash:'25.00337'}))[0].decision_id;
  // 21 Dec entered after it: the payout counts, once
- await decide('2026-12-21',{at:'2026-12-21T00:00:00Z',cash:String(30-2*4.99663+11.14)});
+ const d21=(await decide('2026-12-21',{at:'2026-12-21T00:00:00Z',cash:String(30-2*4.99663+11.14)}))[0].decision_id;
  await assert.rejects(decide('2026-12-20',{none:true}),/all_city_no_out_of_order/,'no backfill behind a later decision');
 
  const none=(await decide('2026-12-22',{none:true}))[0].decision_id;
  await assert.rejects(settle(none),/all_city_no_settlement_needs_an_entry/);
+
+ // the 08:00 Beirut card: one per date, from 08:00 Beirut, for that date's own decision, append-only
+ const card=(date,decision,at,o={})=>q(`insert into all_city_no_cards(strategy_id,kind,report_date,target_date,decision_id,
+   payload,payload_sha256,written_at) values('ALL_CITY_NO_PRICE_FILTER_PAPER','card_0800',$1::date,$2::date,$3::uuid,
+   '{"kind":"card_0800"}',$4,$5::timestamptz) on conflict (strategy_id,report_date) do nothing returning card_id`,
+  [date,o.target||date,decision,o.sha||'a'.repeat(64),at]);
+ // 21 Dec, December: Beirut is UTC+2, so 08:00 Beirut is 06:00Z
+ await assert.rejects(card('2026-12-21',d21,'2026-12-21T05:59:59Z'),/before 08:00 Beirut/,'not before 08:00 Beirut');
+ await assert.rejects(card('2026-12-21',d19,'2026-12-21T06:00:00Z'),/another date/,'its own date\'s decision only');
+ await assert.rejects(card('2026-12-21',d21,'2026-12-21T06:00:00Z',{target:'2026-12-22'}),/check|another date/,'target is the card date');
+ await assert.rejects(card('2026-12-20',d20,'2026-12-20T06:00:00Z'),/check/,'no card before 21 Dec');
+ await assert.rejects(card('2026-12-21',d21,'2026-12-21T06:00:00Z',{sha:'xyz'}),/check/,'a sha-256 digest');
+ assert.equal((await card('2026-12-21',d21,'2026-12-21T06:00:00Z')).length,1);
+ assert.equal((await card('2026-12-21',d21,'2026-12-21T07:00:00Z',{sha:'b'.repeat(64)})).length,0,'a rerun leaves the first card');
+ assert.equal((await card('2026-12-22',none,'2026-12-22T06:36:00Z')).length,1,'a no-entry day gets its card');
+ await assert.rejects(q(`update all_city_no_cards set payload='{}'`),/permission denied/,'the service role may only insert');
+ await db.exec('reset role');
+ await assert.rejects(q(`update all_city_no_cards set payload='{}'`),/Append-only/,'even the owner cannot rewrite one');
+ await assert.rejects(q(`truncate all_city_no_cards`),/Append-only/);
+ await db.exec('set role anon');
+ await assert.rejects(q('select * from all_city_no_cards'),/permission denied/,'the browser roles read nothing');
+ await db.exec('reset role;set role service_role');
 
  // the ceiling: with 0.02 left after six unsettled entries, a seventh $4.99663 is refused
  await db.exec('reset role');

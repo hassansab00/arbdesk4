@@ -112,7 +112,7 @@ begin
 end
 $fn$;
 comment on function arbdesk_private.schedule_rewrite_round(text, timestamptz) is
-  'Schedules one dated round of VACUUM (FULL, ANALYZE) jobs from p_start, over the tables of 1 MiB or more in public and arbdesk_private when it runs (and cron.job_run_details when the caller owns it), three minutes apart and never in minutes 30-49, then a storage_pressure() receipt in ingest_log (job rewrite_rounds). Every job is named ad4_rewrite_dec_<round>_..., which the 27 Dec 23:50 UTC cleanup unschedules (supabase/migrations/20261226160000_daily_rewrite_rounds.sql).';
+  'Schedules one dated round of VACUUM (FULL, ANALYZE) jobs from p_start, over the tables of 1 MiB or more in public and arbdesk_private when it runs (and cron.job_run_details when the caller owns it), three minutes apart and never in minutes 30-49, then a storage_pressure() receipt in ingest_log (job rewrite_rounds). Every job is named ad4_rewrite_dec_<round>_..., which the 27 Dec 23:50 UTC cleanup unschedules (supabase/migrations/20261227115000_daily_rewrite_rounds.sql).';
 revoke all on function arbdesk_private.schedule_rewrite_round(text, timestamptz) from public;
 
 do $ad4$
@@ -179,7 +179,7 @@ left join pg_stat_all_indexes s on s.indexrelid = i.indexrelid
 where n.nspname in ('public', 'arbdesk_private')
 order by pg_relation_size(i.indexrelid) desc;
 comment on view public.v_storage_indexes is
-  'Every index in public and arbdesk_private with its size, how many scans used it since the statistics were last reset, and whether it is unique, backs a constraint or is valid: where the storage receipt''s index space is. Service role only (supabase/migrations/20261226160000_daily_rewrite_rounds.sql).';
+  'Every index in public and arbdesk_private with its size, how many scans used it since the statistics were last reset, and whether it is unique, backs a constraint or is valid: where the storage receipt''s index space is. Service role only (supabase/migrations/20261227115000_daily_rewrite_rounds.sql).';
 revoke all on public.v_storage_indexes from public, anon, authenticated;
 grant select on public.v_storage_indexes to service_role;
 notify pgrst, 'reload schema';

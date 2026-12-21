@@ -390,3 +390,30 @@ def test_one_city_timing_out_does_not_hide_the_rest(caps):
     assert [c[1] for c in calls] == ["austin", "london", "nyc"], \
         "a real error on one city must not fall back to the slow whole-table version"
     assert len(failures) == 1 and "london" in failures[0]
+
+
+# --------------------------------------------------------------------------
+# 20 and 21 Dec: the calibration refresh ran past the 120 s read timeout
+# --------------------------------------------------------------------------
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SIGNATURE = "refresh_calibration_adjustment(integer, integer, numeric, numeric)"
+
+
+def test_the_calibration_refresh_plans_without_a_nested_loop():
+    """Since settlement_history (19 Dec) the planner estimates one confirmed
+    band and nests the whole market-resolution aggregate in a loop; the live
+    call then passes 120 s. The function carries enable_nestloop = off, and
+    nothing redefines it afterwards without the setting."""
+    migrations = sorted((ROOT / "supabase" / "migrations").glob("*.sql"))
+    fix = ROOT / "supabase/migrations/20261227110000_the_calibration_refresh_plans_without_the_loop.sql"
+    assert fix in migrations
+    text = fix.read_text()
+    assert f"alter function public.{SIGNATURE}\n    set enable_nestloop = off;" in text
+    later = [m for m in migrations[migrations.index(fix) + 1:]
+             if re.search(r"function\s+(public\.)?refresh_calibration_adjustment\s*\(",
+                          m.read_text(), re.I)]
+    assert later == [], f"redefined after the fix, without its setting: {later}"
+    install = (ROOT / "sql/ad4_45_calibration_feedback.sql").read_text()
+    head = install[install.index("create or replace function refresh_calibration_adjustment"):]
+    head = head[:head.index("as $")]
+    assert "set enable_nestloop = off" in head

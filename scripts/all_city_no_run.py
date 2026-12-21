@@ -8,8 +8,9 @@ immutable decision per date; the database refuses a second one, an earlier date 
 one, and an entry its cash does not cover. A date with no calls in the database is not decided:
 the run stops there and says so, rather than write a decision it cannot evidence.
 
-Settlement rows are written only when ACN_SETTLEMENT_WRITES=on (off until Hassan approves);
-otherwise the run reports what it would settle. No order, signing key or exchange route.
+Settlement rows are written when ACN_SETTLEMENT_WRITES=on (on since 21 Dec); otherwise the run
+reports what it would settle. From 08:00 Beirut it writes the day's card once, in the app only
+(all_city_no/card.py). No order, signing key, notification or exchange route.
 """
 import argparse
 import datetime as dt
@@ -17,7 +18,7 @@ import json
 import os
 import sys
 
-from all_city_no import evaluate, ledger, policy
+from all_city_no import card, evaluate, ledger, policy
 
 JOB = 'all_city_no'
 
@@ -74,6 +75,22 @@ def run_settle(store, dry_run, writes_on):
             'written' if write else 'would_write': rows}
 
 
+def run_card(store, now, dry_run):
+    """Today's 08:00 Beirut card for today's target date, once; built from the stored decision only."""
+    cards = store.cards()
+    state, report_date = card.due(now, [c['report_date'] for c in cards])
+    if state != 'due':
+        return {'report_date': report_date, 'state': state}
+    row = card.build(report_date, store.book(), now, since=card.previous_cutoff(cards, report_date))
+    if row is None:
+        return {'report_date': report_date, 'state': 'waiting: no decision for this target date yet'}
+    if not dry_run:
+        store.save_card(row)
+    return {'report_date': report_date, 'state': 'written' if not dry_run else 'would_write',
+            'status': row['payload']['decision']['status'], 'city_key': row['payload']['decision']['city_key'],
+            'sha256': row['payload_sha256']}
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--at')
@@ -86,10 +103,12 @@ def main(argv=None):
     result = {'strategy_id': policy.STRATEGY_ID, 'version': policy.VERSION,
               'decisions': run_decide(store, _now(args.at), args.dry_run, writes_on),
               'settlement': run_settle(store, args.dry_run, writes_on)}
+    result['card'] = run_card(store, _now(args.at), args.dry_run)
     print(json.dumps(result, default=str, indent=1))
     if not args.dry_run:
         log_run(JOB, 'ok', sum(1 for d in result['decisions'] if d['written']),
-                {'decisions': result['decisions'], 'settlement': {k: v for k, v in result['settlement'].items()}})
+                {'decisions': result['decisions'], 'settlement': {k: v for k, v in result['settlement'].items()},
+                 'card': result['card']})
     return 0
 
 

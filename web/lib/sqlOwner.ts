@@ -6,6 +6,7 @@
 // view created by ad4_31 and told the reader to run preflight.
 export const SQL_OWNER: Record<string, string> = {
   "ad4_view_restore": "ad4_00_preflight.sql",
+  "all_city_no_cards": "supabase/migrations/20261227100000_all_city_no_cards.sql",
   "all_city_no_decisions": "supabase/migrations/20261226090000_all_city_no.sql",
   "all_city_no_settlements": "supabase/migrations/20261226090000_all_city_no.sql",
   "anomalies": "ad4_00_preflight.sql",
@@ -331,7 +332,7 @@ export const SQL_OWNER: Record<string, string> = {
   "v_signal_scorecard": "supabase/migrations/20260919190000_signals_learn_from_settlement.sql",
   "v_signal_scorecard_by_version": "supabase/migrations/20260919190000_signals_learn_from_settlement.sql",
   "v_station_day_max": "ad4_82_settlement_agreement.sql",
-  "v_storage_indexes": "supabase/migrations/20261226160000_daily_rewrite_rounds.sql",
+  "v_storage_indexes": "supabase/migrations/20261227115000_daily_rewrite_rounds.sql",
   "v_storage_outside_public": "supabase/migrations/20261215100000_storage_receipt_says_what_a_rewrite_frees.sql",
   "v_storage_report": "ad4_29_retention.sql",
   "v_strategy_board": "ad4_33_control.sql",

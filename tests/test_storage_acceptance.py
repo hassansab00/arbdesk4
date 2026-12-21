@@ -294,7 +294,7 @@ def test_an_unreadable_index_list_never_changes_the_verdict(monkeypatch, capsys)
 def test_the_index_view_is_read_only_and_service_role_only():
     from pathlib import Path
     sql = (Path(__file__).resolve().parents[1]
-           / 'supabase/migrations/20261226160000_daily_rewrite_rounds.sql').read_text().lower()
+           / 'supabase/migrations/20261227115000_daily_rewrite_rounds.sql').read_text().lower()
     view = sql.split('create or replace view public.v_storage_indexes', 1)[1]
     for word in ('delete from', 'truncate', 'drop ', 'update public'):
         assert word not in view

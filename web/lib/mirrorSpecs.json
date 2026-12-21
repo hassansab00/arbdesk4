@@ -462,5 +462,9 @@
   "all_city_no_settlements": {
     "kind": "append",
     "time_column": "recorded_at"
+  },
+  "all_city_no_cards": {
+    "kind": "append",
+    "time_column": "written_at"
   }
 }
