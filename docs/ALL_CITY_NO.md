@@ -159,8 +159,67 @@ and the entry is the same either way, since the first qualifier does not
 depend on cash above $5. From 22 Dec on, decisions credit the written
 payouts.
 
+## Batch 3: the 08:00 Beirut card, in the app (21 Dec)
+
+Hassan, 21 Dec: "turn on all city no writes and proceed to build what's left".
+
+**The card** (`scripts/all_city_no/card.py`, table `all_city_no_cards`, migration
+`20261227100000_all_city_no_cards.sql`):
+
+- **When:** from 08:00 Beirut on date X, the hourly step writes one card for
+  target date X. The handoff says "Target is the daily card's intended Beirut
+  calendar date". In December 08:00 Beirut is 06:00Z, so the first tick
+  after it is 06:36Z. In summer it is 05:00Z, and the test covers both.
+- **What it holds:** the stored decision for X, nothing re-quoted:
+  - the city, NO and the bucket, shares and all-in;
+  - cost a share, p(NO), edge, and the payout, profit and loss if it wins
+    or loses;
+  - the saved NO ask, the city-time freeze with its zone, and the station;
+  - the quote-pair time, the calls and passing counts, the reject
+    breakdown, and the missing cities.
+  - On a no-entry day it holds the reason.
+  - It also lists settlements verified since the previous card, and the
+    cash: available, open at cost, and settled.
+- **Rules:**
+  - The card is written once. The database refuses a second card for a date,
+    any edit or delete, and a card before 08:00 Beirut or before 21 Dec. It
+    also refuses a card that names another date's decision.
+  - A rerun, or two jobs at once, leaves the first card.
+  - A late run writes today's card, never an earlier day's.
+  - With no decision for X yet, the run waits and says so.
+- **Delivery:** in the app only. The panel shows, per date, when the card was
+  written and its digest. Nothing is sent: no email, message or notification.
+  The handoff keeps native publishing off "until parity and authorized
+  cutover", and the Dot report remains the official sender.
+
+**The panel** now also shows, per date:
+
+- the selected city's freeze in its own time and zone;
+- the saved NO ask, marked historical, not live;
+- why the other first calls were not taken (the stored reject breakdown,
+  most common first);
+- whether the 08:00 card was written.
+
+**Tests:**
+
+- `tests/test_all_city_no.py`: the card's clock (December and summer, past
+  midnight, before 21 Dec), its contents, a no-entry card, settlements in the
+  window, the balance, a rerun writing nothing, waiting, and a dry run.
+- `tests/database/all-city-no.cjs`: every refusal above, against the
+  migration.
+- `web/tests/all-city-no.test.cjs`: the new fields and the cards read.
+
 ## Still off, pending approval
 
-- The daily card at 08:00 Beirut, and any native publishing. The Dot report
+- Native publishing of the card (any channel outside the app). The Dot report
   remains the official sender.
 - No order route, signing key, notification or live price exists.
+
+## Not done, and why
+
+- **Parity against the Operations receipts** (acceptance 1 and 5): the
+  receipts were never found in this repository or the archive. The parity
+  check is against the handoff's figures, and the first live runs match them
+  (above).
+- **Importing old Dot receipts as labelled history:** the same reason. Nothing
+  was fabricated in their place.

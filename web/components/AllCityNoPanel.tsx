@@ -9,6 +9,8 @@ import type {AcnView,AcnDay} from '../lib/allCityNo';
 const beirut=(v:string|null)=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Asia/Beirut',dateStyle:'medium',timeStyle:'short'})+' Beirut':'—';
 const STATE_TONE:Record<string,string>={open:'text-accent',won:'text-good',lost:'text-bad'};
 const city=(c:string|null)=>c?c.replace(/_/g,' '):'—';
+// the city's own clock, from the stored freeze's offset, with its zone named
+const local=(v:string|null,zone:string|null)=>v?`${v.replace('T',' ').slice(0,16)} ${zone??''}`.trim():'—';
 
 function Day({d}:{d:AcnDay}){
  return <article className="rounded-lg border border-border bg-panel2 p-3 text-xs" aria-label={`All-City NO ${d.date}`}>
@@ -17,6 +19,8 @@ function Day({d}:{d:AcnDay}){
    {d.entered&&<span className={`font-medium uppercase ${STATE_TONE[d.state??'open']}`}>{d.state}</span>}
   </header>
   {d.entered&&<dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+   <dt className="text-muted">Freeze, city time</dt><dd>{local(d.localFreeze,d.cityZone)}</dd>
+   <dt className="text-muted">Saved NO ask</dt><dd>{d.startAsk===null?'—':(d.startAsk*100).toFixed(1)+'¢'} <span className="text-muted">(historical, not live)</span></dd>
    <dt className="text-muted">Shares</dt><dd>{d.shares}</dd>
    <dt className="text-muted">All-in, fees included</dt><dd>{fmtUsd(d.allIn)} <span className="text-muted">({d.allIn?.toFixed(5)})</span></dd>
    <dt className="text-muted">Cost a share</dt><dd>{d.costPerShare===null?'—':(d.costPerShare*100).toFixed(2)+'¢'}</dd>
@@ -27,7 +31,9 @@ function Day({d}:{d:AcnDay}){
    <dt className="text-muted">Settled P&amp;L</dt><dd className={pnlColor(d.pnl)}>{d.pnl===null?'awaiting verified payout':fmtUsd(d.pnl,{signed:true})}</dd>
   </dl>}
   <p className="mt-2 text-muted">{d.reason}</p>
+  {d.rejects.length>0&&<p className="mt-1 text-muted">Not taken: {d.rejects.map(([r,c])=>`${c} ${r}`).join(' · ')}</p>}
   <p className="mt-1 text-muted">{d.calls??'—'} first calls · {d.passing??'—'} passing{d.evidenceComplete?'':` · evidence incomplete: no call for ${d.missingCities.length} cit${d.missingCities.length===1?'y':'ies'}${d.missingCities.length?` (${d.missingCities.map(city).join(', ')})`:''}`} · decided {beirut(d.decidedAt)}{d.enteredAt?` · quote pair complete ${beirut(d.enteredAt)}`:''}{d.verifiedAt?` · payout verified ${beirut(d.verifiedAt)}`:''}</p>
+  <p className="mt-1 text-muted">{d.card?`08:00 Beirut card written ${beirut(d.card.writtenAt)} · sha256 ${d.card.sha256.slice(0,12)}… · in the app only, sent nowhere`:'No 08:00 Beirut card for this date.'}</p>
  </article>;
 }
 

@@ -3272,6 +3272,19 @@ the app only.
 - **First live runs:** 19 Dec Istanbul and 20 Dec Tokyo match the replay, and
   21 Dec is Busan. Details: `docs/ALL_CITY_NO.md`.
 
+### All-City NO Price Filter port, batch 3 (21 Dec 2026)
+
+- **Asked:** Hassan, 21 Dec: "turn on all city no writes and proceed to build
+  what's left".
+- **The 08:00 Beirut card:** `scripts/all_city_no/card.py` and table
+  `all_city_no_cards` (migration `20261227100000_all_city_no_cards`). One card
+  a day for that day's target, from the stored decision. It is append-only and
+  kept in the app only; nothing is sent.
+- **Panel:** each day adds its city-time freeze, the saved NO ask, the reject
+  breakdown and the card.
+- **Still off:** native publishing. The Dot report remains the official sender.
+- **Not done:** parity against the Operations receipts, which were never found.
+
 
 ### Forecast history part 3: the Data Bank's city presence to the archive (24 Dec 2026)
 

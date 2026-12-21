@@ -38,15 +38,18 @@ export async function GET(request:Request){
  const client=auth.serviceClient();
  if(!client)return NextResponse.json({error:'All-City NO reader is not configured.'},{status:503,headers});
  try{
-  const [book,whole]=await Promise.all([
+  const [book,whole,cards]=await Promise.all([
    client.from('v_all_city_no_book').select('decision_id,target_date,status,reason,evidence_complete,city_key,bucket,shares,all_in,p_no,edge,entered_at,cash_before,decided_at,state,payout,pnl,verified_at,detail')
     .eq('strategy_id',ACN_STRATEGY).order('target_date',{ascending:false}).limit(ROWS),
    everyRow((from,to)=>client.from('v_all_city_no_book').select('decision_id,target_date,status,all_in,state,pnl')
     .eq('strategy_id',ACN_STRATEGY).order('target_date',{ascending:false}).range(from,to)),
+   // the 08:00 Beirut cards (docs/ALL_CITY_NO.md): which dates have one, when, and its digest
+   client.from('all_city_no_cards').select('report_date,written_at,payload_sha256')
+    .eq('strategy_id',ACN_STRATEGY).order('report_date',{ascending:false}).limit(ROWS),
   ]);
-  if(book.error||whole.error)return NextResponse.json({error:'All-City NO could not be read. Nothing was substituted.'},{status:503,headers});
+  if(book.error||whole.error||cards.error)return NextResponse.json({error:'All-City NO could not be read. Nothing was substituted.'},{status:503,headers});
   if(!whole.complete)return NextResponse.json({error:'All-City NO ledger is longer than this reader pages through; its balance would be incomplete, so none is shown.'},{status:503,headers});
-  return NextResponse.json({...projectAllCityNo((book.data??[]) as never[],new Date().toISOString(),whole.rows as never[]),truncated:(book.data??[]).length>=ROWS},{headers});
+  return NextResponse.json({...projectAllCityNo((book.data??[]) as never[],new Date().toISOString(),whole.rows as never[],(cards.data??[]) as never[]),truncated:(book.data??[]).length>=ROWS},{headers});
  }catch{
   return NextResponse.json({error:'All-City NO could not be read. Nothing was substituted.'},{status:503,headers});
  }
