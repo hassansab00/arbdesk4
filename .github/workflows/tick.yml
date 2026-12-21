@@ -70,7 +70,11 @@ jobs:
     # the longer bounded checkpoint allowance. No dispatch cadence change.
     # P6.1: preserve the existing collector/shadow backstops with the larger
     # bounded checkpoint finalization allowance. Dispatch cadence is unchanged.
-    timeout-minutes: 10
+    # 20 from 19 Dec: the six FreezeLedger and PolyTherm fitted-weather
+    # steps below carry 10 minutes of step timeouts between them (Hassan
+    # approved the wiring, 19 Dec). Their run time is NOT MEASURED yet; the
+    # timeouts are upper bounds. Dispatch cadence is unchanged.
+    timeout-minutes: 21
     steps:
       # THE DEADLINE. Every step after the fixed ones may use only the time
       # left before it: 220 s after this step. Until 9 Oct it was 48 s, to
@@ -122,7 +126,7 @@ jobs:
         timeout-minutes: 2
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-        run: PYTHONPATH=scripts:tools .venv/bin/python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models --with-history forecasts,forecast_models
+        run: PYTHONPATH=scripts:tools .venv/bin/python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models --with-history forecasts,forecast_models,call_record --with-ptw-engine
 
       - name: Trade prints, started beside the other steps (replaces n8n P0.4)
         # IN THE BACKGROUND, NOT LAST (28 Sep). Run last, the trade prints got
@@ -197,6 +201,116 @@ jobs:
           TICK_AT: ${{ github.event.inputs.at }}
           LIVE_CAPTURE_IEM: ${{ runner.temp }}/iem_answer.txt
         run: .venv/bin/python scripts/private_model_runner.py scripts/tick.py
+      # FREEZELEDGER AND POLYTHERM FITTED WEATHER (19 Dec, approved by Hassan).
+      # Paper only: nothing here places an order. Straight after the
+      # checkpoints, so a city whose 18:00-local d1_eve freeze fell in the last
+      # 75 minutes is decided inside its window. PolyTherm first: a bounded
+      # catch-up of missing training days and the fit (once per target date),
+      # then infer this hour's due cities, so FreezeLedger's
+      # decide can choose between its forecast and ArbDesk4's call. Then
+      # score, settle from the venue's winning token, and the 23:00 / 08:00
+      # Asia/Beirut reports (read in the app at /freeze-ledger; no other
+      # delivery channel). Without the private engine (AD4_PTW_ENGINE_ROOT)
+      # every ptw_run.py command refuses and logs `skipped`. A rehearsal
+      # (dry_run) passes --dry-run and writes nothing; `score` writes, so it is
+      # skipped then. Each step is bounded and never fails the job alone; a
+      # failure is reported with the research stages below.
+      - name: PolyTherm fitted weather, fit
+        id: ptw_fit
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          TICK_AT: ${{ github.event.inputs.at }}
+        run: |
+          args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
+          # First the bounded catch-up (19 Dec): at most 3 of the newest days
+          # of tomorrow's training window that still lack inputs, one station
+          # a request and a saved station-day, 4 asked at once, no request
+          # after 35 s, each request 15 s at most, so the last answers land by
+          # about 50 s. (20 Dec: one at a time saved about one day in 8 runs,
+          # most requests running the full 15 s; refusals for a slow answer or a rate
+          # limit are now asked again instead of saved as final. 10:36Z, 20 Dec:
+          # 6 at once saved 87 station-days, but 81 of 365 requests were
+          # refused "Too many concurrent requests", so 4.)
+          # (22:36Z, 19 Dec: a whole day per call, budget checked only between
+          # days, ran past the 70 s backstop and saved nothing.) A failed
+          # catch-up still lets the fit run, then fails the step so it is
+          # reported.
+          rc=0
+          timeout 70 .venv/bin/python scripts/ptw_run.py catchup --days 3 --budget 35 --workers 4 "${args[@]}" || rc=$?
+          timeout 100 .venv/bin/python scripts/ptw_run.py fit "${args[@]}"
+          exit $rc
+      - name: PolyTherm fitted weather, d1_eve forecasts
+        id: ptw_infer
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          TICK_AT: ${{ github.event.inputs.at }}
+        run: |
+          # The three model families are asked side by side and no request
+          # starts after 45 s (INFER_BUDGET_S, each request 25 s at most); a family cut short is saved
+          # as a recorded refusal. 20 Dec, 12:38Z and 15:38Z: asked one
+          # family after another, the step was killed at 100 s and saved
+          # nothing for the hour's freeze, which cannot be asked again later.
+          args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
+          timeout 115 .venv/bin/python scripts/ptw_run.py infer "${args[@]}"
+      - name: FreezeLedger, d1_eve decisions
+        id: fl_decide
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          TICK_AT: ${{ github.event.inputs.at }}
+        run: |
+          args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
+          timeout 100 .venv/bin/python scripts/freeze_ledger_run.py decide "${args[@]}"
+      - name: PolyTherm fitted weather, scored against settlement
+        id: ptw_score
+        if: ${{ !cancelled() && github.event.inputs.dry_run != 'true' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        run: timeout 50 .venv/bin/python scripts/ptw_run.py score
+      - name: FreezeLedger, settlement from the venue
+        id: fl_settle
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run)
+          timeout 50 .venv/bin/python scripts/freeze_ledger_run.py settle "${args[@]}"
+      - name: FreezeLedger, Asia/Beirut reports
+        id: fl_report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          TICK_AT: ${{ github.event.inputs.at }}
+        run: |
+          args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
+          timeout 50 .venv/bin/python scripts/freeze_ledger_run.py report "${args[@]}"
+      - name: All-City NO price filter, paper decision and settlement
+        # Paper only (docs/ALL_CITY_NO.md). Decides each target date once, after every registry city's
+        # d1_eve freeze and quote window has passed, from the original-side receipts; settles from the
+        # venue's confirmed winning token only when ACN_SETTLEMENT_WRITES is on (off until Hassan says).
+        id: acn_run
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          TICK_AT: ${{ github.event.inputs.at }}
+          ACN_SETTLEMENT_WRITES: ${{ vars.ACN_SETTLEMENT_WRITES }}
+        run: |
+          args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
+          timeout 50 .venv/bin/python scripts/all_city_no_run.py "${args[@]}"
       - name: Shared weather forward test
         id: shared_weather
         if: ${{ !cancelled() && github.event.inputs.dry_run != 'true' }}
@@ -316,9 +430,9 @@ jobs:
       # Complete independent capture and settlement work before reporting a
       # research failure. continue-on-error above must not hide a failed run.
       - name: Report research stage failures
-        if: ${{ !cancelled() && (steps.shared_weather.outcome == 'failure' || steps.temperature_research.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.shared_weather.outcome == 'failure' || steps.temperature_research.outcome == 'failure' || steps.ptw_fit.outcome == 'failure' || steps.ptw_infer.outcome == 'failure' || steps.fl_decide.outcome == 'failure' || steps.ptw_score.outcome == 'failure' || steps.fl_settle.outcome == 'failure' || steps.fl_report.outcome == 'failure' || steps.acn_run.outcome == 'failure') }}
         run: |
-          echo "::error::A research stage failed; inspect Shared weather forward test and Temperature research forward capture."
+          echo "::error::A research stage failed; inspect Shared weather forward test, Temperature research forward capture and the FreezeLedger / PolyTherm fitted weather steps."
           exit 1
       - name: Trade prints, collected
         # Waits for the run started above: it stops starting batches at its

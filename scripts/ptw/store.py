@@ -13,10 +13,10 @@ FORECAST_COLUMNS = ('city_key', 'target_date', 'checkpoint', 'policy_version', '
                     'pick_band_id', 'pick_prob', 'raw08_band_id', 'raw08_prob', 'mu_c', 'sigma_c', 'observed_max_c',
                     'observation_note', 'ladder', 'engine_manifest_sha256', 'block_reason')
 INPUT_COLUMNS = ('city_key', 'target_date', 'policy_version', 'purpose', 'cycle_policy', 'complete', 'families',
-                 'attempts', 'maxima_c', 'features', 'peak_at', 'source_hashes', 'input_sha256', 'captured_at')
+                 'attempts', 'maxima_c', 'features', 'peak_at', 'source_hashes', 'input_sha256', 'captured_at', 'attempt')
 FIT_COLUMNS = ('policy_version', 'model_version', 'fit_for_target', 'fit_cutoff', 'status', 'refusal', 'roster', 'row_count',
                'date_count', 'cycle_mix', 'training_keys', 'exclusions', 'state', 'state_sha256', 'latest_label_at',
-               'engine_manifest_sha256')
+               'engine_manifest_sha256', 'attempt')
 
 
 def _in(values):
@@ -65,13 +65,21 @@ class Store:
                                        ('target_date', f'lte.{last}')], order='input_id')
 
     def input_for(self, city, target, purpose='forecast'):
+        """The latest attempt for the key (20261225090000: a refused training input may be retried)."""
         rows = rest('ptw_inputs', {'select': '*', 'city_key': f'eq.{city}', 'target_date': f'eq.{target}',
-                                   'purpose': f'eq.{purpose}'})
+                                   'purpose': f'eq.{purpose}', 'order': 'attempt.desc', 'limit': '1'})
         return rows[0] if rows else None
 
+    def fits_for(self, policy, target):
+        """Every attempt for the target, oldest first: refused ones, then at most one fitted."""
+        return rest('ptw_fits', {'select': '*', 'policy_version': f'eq.{policy}', 'fit_for_target': f'eq.{target}',
+                                 'order': 'attempt.asc'})
+
     def fit_for(self, policy, target):
-        rows = rest('ptw_fits', {'select': '*', 'policy_version': f'eq.{policy}', 'fit_for_target': f'eq.{target}'})
-        return rows[0] if rows else None
+        """The target's fitted state if there is one, else its latest refusal."""
+        rows = self.fits_for(policy, target)
+        fitted = [r for r in rows if r.get('status') == 'fitted']
+        return fitted[0] if fitted else (rows[-1] if rows else None)
 
     def written(self, policy, dates):
         rows = rest('ptw_forecasts', {'select': 'city_key,target_date', 'policy_version': f'eq.{policy}',

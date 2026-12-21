@@ -136,11 +136,98 @@ PYTHONPATH=scripts python scripts/ptw_run.py infer --dry-run
 PYTHONPATH=scripts python scripts/ptw_run.py backfill --first 2026-11-17 --last 2026-12-17 --dry-run
 ```
 
-- `fit` trains once for tomorrow's target. Pass `--target` to name another
-  target date.
+- `fit` trains for tomorrow's target. Pass `--target` to name another
+  target date. A fitted state is final for its target. A refusal is tried
+  again on a later run, as the next `attempt`, only when more usable training
+  rows exist than it had, at most 24 attempts
+  (`20261225090000_ptw_retry_after_refusal.sql`).
 - `infer` freezes every city whose 18:00-local freeze fell in the last 75
   minutes.
+  - Its three model families are asked side by side
+    (`cycles.fetch_day_by_family`), each in the engine's own cycle order.
+  - No request starts after 45 s (`INFER_BUDGET_S`; each request takes 25 s at most). A family still pending
+    then gets one refused receipt, "out of time", and the city's row is saved
+    incomplete with a blocked forecast. The miss is recorded, not lost.
+  - The tick's backstop for this step goes from 100 s to 115 s, inside its 2-minute step timeout. The job's 20 minutes are unchanged.
+  - On 20 Dec, at 12:38Z and 15:38Z, the families were asked one after
+    another (up to 8 requests of up to 25 s). The step was killed at its 100 s
+    backstop and saved nothing for that hour's freeze, which cannot be asked
+    again later.
 - `backfill` fetches past days' cycles for training only.
+- `catchup` is the bounded backfill the hourly tick runs before `fit`.
+  - It takes at most `--days` (the tick passes 3) of the newest days in
+    tomorrow's training window (D-32..D-2, cut to settled days) that still
+    lack a row.
+  - It fetches one station-day per call, `--workers` (the tick passes 6) at
+    once.
+  - It starts no request after `--budget` (35 s), and each request times out
+    after 15 s.
+  - A station-day is saved when it is fetched. One the budget cut is not
+    saved, and the next run asks for it again.
+  - A station-day the API answered but could not serve is saved incomplete and
+    never asked for again.
+  - One refused only for a transient reason (`cycles.transient`: a timeout, a
+    connection error, HTTP 429 or 5xx, a request limit) is asked again as a new
+    row with the next `attempt`, at most 4 attempts. Training takes a complete
+    attempt over an incomplete one.
+  - It prints its request count, its longest request and any refusals.
+
+  The first version checked its budget only between whole days. On the 22:36Z
+  tick of 19 Dec it ran past the step's 70 s backstop and saved nothing.
+
+  The 23:36Z tick (run 50554564401) stopped cleanly at its budget, but saved
+  nothing either:
+  - It made 3 requests for one 10-station chunk of the 17 Dec run. Each took
+    the full 15 s (45.52 s in all).
+  - The run reported `refusals: {}`, because a failed request for more than
+    one station was dropped. It is now a recorded refusal for each station in
+    it, for forward fetches too.
+  - The tick now asks for one station per request (`--chunk 1`), to measure
+    whether a smaller request is answered in time.
+
+  The 00:36Z tick of 20 Dec (run 50560182970) answered that:
+  - It made 98 one-station requests. The longest took 4.95 s, and they took
+    24.2 s in all.
+  - It saved 31 station-days for 18 Dec, 30 of them complete. The budget
+    stopped it at station 32 of 47, and the rest is left for the next run.
+  - The fit for 21 Dec refused with 30 rows over 1 date. It needs 60 rows over
+    7 dates.
+  - At this pace, 7 full dates (329 rows) take about 11 hours, so the first
+    fit should be the one for 22 Dec, at 00:36Z on 21 Dec. That assumes the API
+    keeps serving older runs, which is not measured yet.
+
+  The ticks from 01:36Z to 09:36Z on 20 Dec (from their logs) showed why it
+  did not:
+  - Finishing 17 Dec took 8 runs. Most runs made 3 to 9 requests, most of
+    them taking the full 15 s (`ReadTimeout`).
+  - The 07:36Z run was refused 144 times by Open-Meteo, "Daily API request
+    limit exceeded", on the runner. Its 18 station-days were saved incomplete
+    and, until this change, counted as done.
+  - The fit for 21 Dec, refused at 00:36Z, was not tried again all day.
+
+  So, since 20 Dec: station-days are asked in parallel, transient refusals are
+  asked again, and a refused fit is retried when it has more rows.
+
+  The 10:36Z tick of 20 Dec (run 50614177974, the first on #606, 6 workers):
+  - 365 requests in 36.3 s, the longest 3.02 s. 87 station-days saved over
+    17, 16 and 15 Dec, 74 of them complete; 18 earlier refusals asked again.
+  - 81 requests were refused "Too many concurrent requests".
+  - The fit for 21 Dec was retried as attempt 2: 156 rows over 4 dates,
+    refused (it needs 7 dates).
+
+  Two consequences, fixed the same day:
+  - In the catch-up, a station whose cycle was refused for a transient reason
+    is no longer offered the next, older cycle of that family. Falling back is
+    for a run the API does not have; after a rate limit it trains on an older
+    run than the collector would have used. That station-day stays incomplete
+    and is asked again. A forward fetch (`infer`) is unchanged.
+  - The tick asks 4 at a time instead of 6, and "too many" in a refusal is
+    transient whatever its status.
+
+  In the 10:36Z run, some of the complete station-days may have taken an
+  older cycle after such a refusal. How many is not measured: this session
+  cannot read the database. Each receipt records `fallback`, so they can be
+  counted, and the rows are kept as they are.
 - `score` runs `ptw_score()`. `accuracy` prints the three views. Neither needs
   the engine.
 - Without `--dry-run` each command writes and logs to `ingest_log` as
@@ -158,6 +245,10 @@ node tests/database/ptw-fitted-weather.cjs
 
 ```bash
 node tests/database/ptw-accuracy.cjs
+```
+
+```bash
+node tests/database/ptw-retry.cjs
 ```
 
 In CI, `tests/test_ptw.py` runs the runner against a public stand-in engine
@@ -190,14 +281,16 @@ In CI, `tests/test_ptw.py` runs the runner against a public stand-in engine
   proven.
 - **Historical cycles.** Whether Open-Meteo's single-runs API serves old D−1
   cycles for a backfill is not established. This container hit its daily
-  request limit. One request for the 17 Dec 12Z run worked. Until a backfill
-  works, the model needs at least 7 forward days (60 rows over 7 dates) before
-  its first fit.
-- **Live database.** It was not queried in this session. The migration is not
-  applied, and nothing has run against production.
-- **Automation.** The runner is not wired into the tick. That is a separate
-  PR, with the private engine mount, the 04:36Z fit, measured minutes and a
-  mirror entry. Until a scheduled run has a verified save and receipt, this
-  model is not running.
+  request limit. One request for the 17 Dec 12Z run worked. The tick's
+  `catchup` (19 Dec) asks for the newest missing days every hour, so whatever
+  the API serves fills the window within hours. Whatever it does not serve is
+  saved incomplete. Without a backfill, the model needs at least 7 forward
+  days (60 rows over 7 dates) before its first fit.
+- **Live database.** The migrations were applied on 19 Dec. No scheduled run
+  has been checked against production yet.
+- **Automation.** The runner is wired into the hourly tick (#600, 19 Dec):
+  catch-up and fit, infer, and score. The engine is mounted from the archive's
+  main branch. Until a scheduled run has a verified save and receipt, this
+  model is not called running.
 - **Accuracy numbers.** The definition and the scorer are built and tested.
   There are no numbers yet, because no forecast has been made in production.

@@ -1,8 +1,11 @@
 # Private regression audit screen
 
 Predictive → Private audit reads the existing service-only original-call audit
-through the existing owner-session gate. Legacy single-user mode cannot bypass
-that check. No service credential or private report is embedded in the client.
+through `/api/original-sides`. With sign-in off (Hassan, 20 Dec: "Im the only one using ... So no gating accross the platform") the server
+resolves the platform's sole owner itself, through
+`issue_original_side_session(null)` (the oldest owner), and installs that
+session as the HttpOnly cookie. With `OPERATOR_SIGN_IN=required` an owner
+session or the private operator is needed. No service credential or private report is embedded in the client.
 
 The panel opens without a background read until expanded. City, checkpoint,
 flagged/all and page-size filters reset pagination. Each explicit page uses a

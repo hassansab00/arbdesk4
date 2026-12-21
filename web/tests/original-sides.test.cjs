@@ -6,13 +6,38 @@ const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
 const view=require('../.route-test/components/OriginalSideResults.js');
 const site='https://desk.example',owner='f0000000-0000-0000-0000-000000000001',token='a'.repeat(64);
 function request(url='/api/original-sides?op=desk',body,authorized=false){return new Request(site+url,{method:body?'POST':'GET',headers:{origin:site,...(authorized?{cookie:'ad4-original-side-owner='+token}:{}),'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});}
-test('anonymous callers never reach private evidence, regardless of legacy sign-in mode',async()=>{
+test('with sign-in required, anonymous callers never reach private evidence',async()=>{
  const prior=auth.serviceClient;let calls=[];auth.serviceClient=()=>({rpc:async(n)=>{calls.push(n);return{data:null,error:null};}});
- try{for(const mode of [undefined,'required']){if(mode)process.env.OPERATOR_SIGN_IN=mode;else delete process.env.OPERATOR_SIGN_IN;
+ try{process.env.OPERATOR_SIGN_IN='required';
   assert.equal((await route.GET(request())).status,401);
   assert.equal((await route.GET(request('/api/original-sides?op=regression-audit'))).status,401);
   assert.equal((await route.POST(request('/api/original-sides',{op:'resolve',rows:[]}))).status,401);
- }assert.deepEqual(calls,[]);}finally{auth.serviceClient=prior;delete process.env.OPERATOR_SIGN_IN;}
+  assert.deepEqual(calls,[]);}finally{auth.serviceClient=prior;delete process.env.OPERATOR_SIGN_IN;}
+});
+// Hassan, 20 Dec: "Im the only one using ... So no gating accross the platform".
+test('with sign-in off, the sole owner is resolved by the server and its session installed as the cookie',async()=>{
+ const prior=auth.serviceClient,calls=[],issued='c'.repeat(64);
+ auth.serviceClient=()=>({rpc:async(n,p)=>{calls.push([n,p]);
+  if(n==='issue_original_side_session')return{data:{token:issued,owner_id:owner,expires_at:'2026-12-27T00:00:00Z'},error:null};
+  if(n==='read_original_side_desk')return{data:{policies:[],accounts:[]},error:null};
+  return{data:null,error:{message:'unexpected'}};}});
+ try{delete process.env.OPERATOR_SIGN_IN;
+  const response=await route.GET(request());assert.equal(response.status,200);
+  assert.deepEqual(calls.map(([n])=>n),['issue_original_side_session','read_original_side_desk']);
+  assert.deepEqual(calls[0][1],{p_owner:null},'the server never names an owner; the function picks the oldest');
+  assert.equal(calls[1][1].p_owner,owner);
+  const cookie=response.headers.get('set-cookie');assert.match(cookie,new RegExp('ad4-original-side-owner='+issued));
+  assert.match(cookie,/HttpOnly/i);assert.match(cookie,/Secure/i);assert.match(cookie,/SameSite=strict/i);
+  assert.match(response.headers.get('cache-control'),/private.*no-store/);
+ }finally{auth.serviceClient=prior;}
+});
+test('with sign-in off, a failed owner resolution is a 401, not a guessed owner',async()=>{
+ const prior=auth.serviceClient,calls=[];
+ auth.serviceClient=()=>({rpc:async(n)=>{calls.push(n);return{data:null,error:{message:'down'}};}});
+ try{delete process.env.OPERATOR_SIGN_IN;
+  const response=await route.GET(request());assert.equal(response.status,401);assert.equal(response.headers.get('set-cookie'),null);
+  assert.deepEqual(calls,['issue_original_side_session']);
+ }finally{auth.serviceClient=prior;}
 });
 test('audit reads require an owner, preserve evidence and pass bounded keyset parameters only',async()=>{
  const prior=auth.serviceClient,calls=[],payload={rows:[{source_as_of:'synthetic',recent:{hit_rate:null,claimed:.725},daily_details_complete:false}],has_more:true,next_cursor:{city_key:'synthetic',checkpoint:'noon'}};
@@ -42,8 +67,10 @@ test('audit size errors, missing data and revoked sessions do not masquerade as 
  try{let response=await route.GET(request('/api/original-sides?op=regression-audit',null,true));
   assert.equal(response.status,503);assert.match((await response.json()).error.message,/smaller page/);
   state='missing';response=await route.GET(request('/api/original-sides?op=regression-audit',null,true));assert.equal(response.status,503);
+  // A revoked session only refuses when sign-in is required; with it off the server resolves the sole owner.
+  process.env.OPERATOR_SIGN_IN='required';
   state='revoked';response=await route.GET(request('/api/original-sides?op=regression-audit',null,true));assert.equal(response.status,401);assert.equal(auditCalls,2);
- }finally{auth.serviceClient=prior;}
+ }finally{auth.serviceClient=prior;delete process.env.OPERATOR_SIGN_IN;}
 });
 test('private audit cards preserve nulls, uncertainty, probability confidence and cohort identities',()=>{
  const audit=require('../.route-test/components/RegressionAudit.js');
