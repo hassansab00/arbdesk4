@@ -2992,6 +2992,103 @@ Left out, and why:
   `ledger`**: no wide column (under 0.7 MB of text each in the same
   snapshots).
 
+### Forecast outcomes to the archive, whole-history readers on a compact copy (26 Dec 2026)
+
+Part of moving all history out of Supabase before 28 Dec (Hassan, 15 Dec:
+"Supabase keeps recent data only, full history in the private archive, the
+platform reads history from the archive"; 18 Dec). `sql/ad4_forecast_outcome_totals.sql`
+(migration `20261226210000`).
+
+**Part 1: `fact_forecast_outcome`** (17.8 MiB with its indexes on the 21 Dec
+receipt; row count not read here) keeps 46 days by `for_date`. Older rows
+leave through the verified archive (dataset `forecast_outcomes`, every column,
+the numbers as Postgres's own text). In the same transaction the prune copies
+what the whole-history readers read of each removed row (city, date, model,
+lead, forecast, observed, `captured_at`) into the append-only
+`fact_forecast_outcome_compact`. A key the copy holds is never written again:
+an insert of it is skipped, as databank's ignore-duplicates upsert skipped a
+key the table held.
+
+A per-row copy, not monthly or daily totals: `v_prediction_scorecard_all` and
+`v_prediction_scorecard` cut at `current_date - 365` and `v_synthesis_findings`
+at 180, so the grain must be the day; at the day the table's key is
+(city, date, model, lead), one row each. The verification (`verified`,
+`n_verified`, `fully_verified`, `v_verified_fact_forecast_outcome`) is the
+live join to `v_verified_weather_outcomes` on each row's own observed maximum,
+which a later weather record can change; a frozen count would not follow it.
+So the copy keeps `observed_max_c` per row and the readers join it as before.
+
+**Every reader**, read one by one (grep of `sql/`, `supabase/migrations/`,
+`scripts/`, `tools/`, `web/`, `n8n/`), and how each stays the same:
+
+| reader | reads | after |
+|---|---|---|
+| `v_prediction_scorecard_all` (ad4_62) -> /predictive | 365 days, per city/model/lead | rebuilt over `v_fact_forecast_outcome_whole` |
+| `v_prediction_scorecard` (20260913100000; ad4_31 body over the table) | 365 days of the verified view | rebuilt over `v_verified_fact_forecast_outcome_whole` (or the whole view) |
+| `v_synthesis_findings` (ad4_40) -> /synthesis | 180 days, lead <= 1 | rebuilt over the whole view |
+| `v_learning_state` (ad4_40) | count, newest `captured_at`, first and last date | rebuilt over the whole view |
+| `v_databank_coverage` (ad4_18) -> Data Bank | count, dates, cities | rebuilt over the whole view |
+| `v_outcome_evidence_health` (20261113103335) -> Data Bank and its page sample | every row and every verified row counted | rebuilt over both whole views |
+| `v_market_settlement_gaps` (ad4_87) | each city's first observed day, any ended market's banked maximum | rebuilt over the whole view |
+| `v_synthesis_inventory` (ad4_35) -> Data Bank | count and newest `captured_at` | rebuilt over the whole view |
+| `v_verified_fact_forecast_outcome` -> `scripts/forecast_postprocess.py` | 365 days, row by row, with `run_at` and `obs_source` | the view holds the kept days; the script reads the older ones through `scripts/forecast_outcome_history.py` (the database's rows plus the archive's files, kept on the view's own join, compared as exact decimals); `pipeline_daily` mounts the dataset |
+| `v_forecast_convergence`, `v_forecast_convergence_all(_live)` | 45 days | inside the keep, unchanged |
+| `scripts/databank.py` `_already_banked` | 7 days | inside the keep, unchanged |
+| `v_data_freshness` | the table's own row count and newest `captured_at` | the table's own rows, as for every table the archive prunes |
+| `web/lib/proprietaryExport.ts` | a manual export of the table by `captured_at` range | exports the rows the table holds; older rows are in the archive's files |
+
+Each rebuilt reader is its own live definition (`pg_get_viewdef`) with the
+table read as `v_fact_forecast_outcome_whole` and the verified view as
+`v_verified_fact_forecast_outcome_whole`. `run_at`, `obs_source` and `n_obs`
+are not in the whole views; where a stored `f.*` names them as a select-list
+item they are dropped, anywhere else the install fails on the missing column.
+The install refuses unless each view returns exactly what its old body
+returned (EXCEPT ALL both ways) with the same options.
+`tests/database/forecast-outcome-totals.cjs` builds all eight from their
+bodies in the repository and checks them against those bodies over a copy of
+every row ever banked that nothing prunes, EXCEPT ALL both ways: before and
+after the install, after the prune, after an archived day's verified weather
+outcome appears or is superseded, after a removed key is written again
+(skipped), after a never-banked key is banked for an old day and pruned, and
+as anon. Removing the compact rows from the whole view, or tightening the
+verified join to `< 0.01`, fails it.
+
+`prune_forecast_outcomes`: the 46-day floor (the convergence views read 45),
+an explicit dry run, the archive's exact count for a commit, no signed
+dataset, no row captured since yesterday's UTC midnight (the mirror closes a
+day by `for_date` and would not have it), no removed key back in the table, a
+two-second lock limit and locks on both tables, the DELETE-only archive
+exemption, and count checks that roll back. `request_reclaim` is not
+re-stated (`"reclaim": False`); the file sets the table's routine autovacuum
+and seeds `job_sla` (`archive_forecast_outcomes`).
+
+**Part 2: `mv_venue_band_resolution`** (9.3 MiB on the 21 Dec receipt).
+Its one reader is `v_prediction_ladder_bands` (45 days, anon-readable), whose
+one reader is `v_prediction_ladder_live` (service role), whose one reader is
+`mv_prediction_ladder`, which stores `for_date >= current_date - 1`
+(20261007150000); the pages read `v_prediction_ladder` over that.
+`mv_city_ladder_edges` reads the canonical markets and bands, not these. No
+script, tool, web page or n8n workflow reads any of the three views. So the
+copy is rebuilt to hold bands whose market resolves from `current_date - 3`
+(two days of margin for the hourly refresh and a session time zone), only when
+the live dependents are exactly that chain and the stored ladder's bound is
+`current_date - 1`; the install refuses (and leaves the copy as it is, with a
+warning) unless every band the stored ladder can show has the same verdict row
+in the new copy as in `v_venue_band_resolution`. The harness proves the stored
+ladder unchanged row for row, and that another reader of the copy or of the
+bands view leaves it whole. A direct read of `v_prediction_ladder_bands` for a
+market older than three days no longer carries the venue's verdict from the
+copy (it falls back to `fact_band_outcome`, as for an unresolved band); nothing
+in the repository reads it so. Whether the live copy was already bounded at 50
+days cannot be read from the repository.
+
+Space freed: not measured. The 27 Dec rewrite round of `20261219110000`
+rewrites every table of 1 MiB or more.
+
+Not verified: whether any signed manifest names `fact_forecast_outcome` live
+(the prune refuses every night if one does); the live bodies of the eight
+readers (the install checks whichever body is live).
+
 ### PolyTherm fitted weather inside ArbDesk4, part 1 of the FreezeLedger work (19 Dec 2026)
 
 Outside the plan, at Hassan's request (19 Dec): PolyTherm's fitted weather

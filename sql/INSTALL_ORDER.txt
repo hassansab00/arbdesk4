@@ -346,3 +346,15 @@ ad4_bands_markets_history.sql
 # paper_orders and paper_trade_plans added to their list, and seeds its job_sla
 # rows (ad4_91).
 ad4_paper_ledger_history.sql
+
+# fact_forecast_outcome keeps 46 days; older rows leave through the verified
+# archive, fact_forecast_outcome_compact keeps the columns the whole-history
+# readers read of each, and those readers (ad4_18, ad4_31/20260913100000,
+# ad4_35, ad4_40, ad4_62, ad4_87, ad4_outcome_health_shared_resolution) are
+# rebuilt over the whole history, each checked to return what it returned.
+# mv_venue_band_resolution keeps bands resolving from current_date-3, the days
+# its one consumer (mv_prediction_ladder, through v_prediction_ladder_bands and
+# _live) stores (26 Dec). After every file above that defines those readers,
+# ad4_70 (the append-only guard it uses), ad4_89 and ad4_settlement_history.sql
+# (the stored copies it re-bounds); it seeds its job_sla row (ad4_91).
+ad4_forecast_outcome_totals.sql

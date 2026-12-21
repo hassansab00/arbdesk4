@@ -1556,6 +1556,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
   "v_fact_band_outcome_clean": [
     "fact_band_outcome"
   ],
+  "v_fact_forecast_outcome_whole": [
+    "fact_forecast_outcome"
+  ],
   "v_forecast_audit": [
     "cities",
     "derived_city_climate",
@@ -1963,6 +1966,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "weather_forecasts",
     "weather_observations"
   ],
+  "v_prunable_forecast_outcomes": [
+    "fact_forecast_outcome"
+  ],
   "v_prunable_forecast_skill": [
     "derived_forecast_skill"
   ],
@@ -2173,6 +2179,10 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "markets"
   ],
   "v_verified_fact_forecast_outcome": [
+    "fact_forecast_outcome",
+    "weather_resolution_evidence"
+  ],
+  "v_verified_fact_forecast_outcome_whole": [
     "fact_forecast_outcome",
     "weather_resolution_evidence"
   ],

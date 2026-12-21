@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 361 of them - and for each MISSING one names the
+-- and function the app reads - 365 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -93,6 +93,7 @@ with expected(rel, owner, used_by) as (values
     ('fact_checkpoint_outcome', 'supabase/migrations/20260924020000_checkpoint_outcomes.sql', ''),
     ('fact_checkpoint_outcome_market_fix', 'supabase/migrations/20260930003000_the_market_scores_banked_before_the_fix.sql', ''),
     ('fact_forecast_outcome', 'ad4_18_databank.sql', ''),
+    ('fact_forecast_outcome_compact', 'ad4_forecast_outcome_totals.sql', ''),
     ('fact_signal_outcome', 'ad4_18_databank.sql', ''),
     ('fact_station_width_score', 'supabase/migrations/20260927200000_the_width_scored_forward.sql', ''),
     ('focus_obs_polls', 'supabase/migrations/20261011180000_reports_the_minute_they_arrive.sql', ''),
@@ -237,6 +238,7 @@ with expected(rel, owner, used_by) as (values
     ('v_execution_health', 'supabase/migrations/20260913093000_phase1d_execution_readiness.sql', '(CityReadiness)'),
     ('v_execution_limits', 'ad4_36_execution_limits.sql', ''),
     ('v_fact_band_outcome_clean', 'supabase/migrations/20260924010000_quarantine_the_early_record.sql', ''),
+    ('v_fact_forecast_outcome_whole', 'ad4_forecast_outcome_totals.sql', ''),
     ('v_forecast_audit', 'ad4_43_forecast_audit.sql', ''),
     ('v_forecast_candidates', 'ad4_43_forecast_audit.sql', ''),
     ('v_forecast_convergence', 'ad4_31_predictive.sql', ''),
@@ -313,6 +315,7 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_edge_history', 'ad4_80_prune_edge_history.sql', ''),
     ('v_prunable_edges', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_forecast_latest', 'ad4_forecast_history_easy.sql', ''),
+    ('v_prunable_forecast_outcomes', 'ad4_forecast_outcome_totals.sql', ''),
     ('v_prunable_forecast_skill', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_hit_forecasts', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_ingest_log', 'ad4_ingest_log_archive.sql', ''),
@@ -362,6 +365,7 @@ with expected(rel, owner, used_by) as (values
     ('v_venue_truth', 'supabase/migrations/20260928120000_the_venue_is_the_truth.sql', ''),
     ('v_verified_fact_band_outcome', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', '(ModelAnalytics)'),
     ('v_verified_fact_forecast_outcome', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', ''),
+    ('v_verified_fact_forecast_outcome_whole', 'ad4_forecast_outcome_totals.sql', ''),
     ('v_verified_weather_outcomes', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', ''),
     ('v_weather_effects', 'ad4_21_weather_features.sql', '(ModelAnalytics)'),
     ('v_weather_resolution_collection_health', 'supabase/migrations/20260913230000_phase2b_weather_resolution_collection.sql', ''),
@@ -476,6 +480,7 @@ begin
     ('fact_checkpoint_outcome', 'supabase/migrations/20260924020000_checkpoint_outcomes.sql', ''),
     ('fact_checkpoint_outcome_market_fix', 'supabase/migrations/20260930003000_the_market_scores_banked_before_the_fix.sql', ''),
     ('fact_forecast_outcome', 'ad4_18_databank.sql', ''),
+    ('fact_forecast_outcome_compact', 'ad4_forecast_outcome_totals.sql', ''),
     ('fact_signal_outcome', 'ad4_18_databank.sql', ''),
     ('fact_station_width_score', 'supabase/migrations/20260927200000_the_width_scored_forward.sql', ''),
     ('focus_obs_polls', 'supabase/migrations/20261011180000_reports_the_minute_they_arrive.sql', ''),
@@ -620,6 +625,7 @@ begin
     ('v_execution_health', 'supabase/migrations/20260913093000_phase1d_execution_readiness.sql', '(CityReadiness)'),
     ('v_execution_limits', 'ad4_36_execution_limits.sql', ''),
     ('v_fact_band_outcome_clean', 'supabase/migrations/20260924010000_quarantine_the_early_record.sql', ''),
+    ('v_fact_forecast_outcome_whole', 'ad4_forecast_outcome_totals.sql', ''),
     ('v_forecast_audit', 'ad4_43_forecast_audit.sql', ''),
     ('v_forecast_candidates', 'ad4_43_forecast_audit.sql', ''),
     ('v_forecast_convergence', 'ad4_31_predictive.sql', ''),
@@ -696,6 +702,7 @@ begin
     ('v_prunable_edge_history', 'ad4_80_prune_edge_history.sql', ''),
     ('v_prunable_edges', 'ad4_books_prices_edges_history.sql', ''),
     ('v_prunable_forecast_latest', 'ad4_forecast_history_easy.sql', ''),
+    ('v_prunable_forecast_outcomes', 'ad4_forecast_outcome_totals.sql', ''),
     ('v_prunable_forecast_skill', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_hit_forecasts', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_ingest_log', 'ad4_ingest_log_archive.sql', ''),
@@ -745,6 +752,7 @@ begin
     ('v_venue_truth', 'supabase/migrations/20260928120000_the_venue_is_the_truth.sql', ''),
     ('v_verified_fact_band_outcome', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', '(ModelAnalytics)'),
     ('v_verified_fact_forecast_outcome', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', ''),
+    ('v_verified_fact_forecast_outcome_whole', 'ad4_forecast_outcome_totals.sql', ''),
     ('v_verified_weather_outcomes', 'supabase/migrations/20260913100000_phase2a_verified_outcome_truth.sql', ''),
     ('v_weather_effects', 'ad4_21_weather_features.sql', '(ModelAnalytics)'),
     ('v_weather_resolution_collection_health', 'supabase/migrations/20260913230000_phase2b_weather_resolution_collection.sql', ''),

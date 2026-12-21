@@ -49,6 +49,10 @@ class _Recorder:
 
     # -- the reader ------------------------------------------------------
     def rest_all(self, table, params, order=None, page_size=None):
+        # The archive's prune log (scripts/forecast_outcome_history.py, 26
+        # Dec): nothing pruned, so the evidence read is the database's alone.
+        if table == "ingest_log":
+            return []
         if table == "v_venue_truth":
             return [{"city_key": r["city_key"], "for_date": r["for_date"],
                      "label_c": r["observed_max_c"], "source": "venue_reading"}
