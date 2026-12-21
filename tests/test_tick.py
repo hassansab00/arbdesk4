@@ -930,3 +930,11 @@ def test_tick_recovers_day_ahead_rules_and_freezes_the_real_pre_day_call(world,m
     rows=[r for table,batch,*_ in world['written'] if table=='prediction_checkpoints' for r in batch]
     assert len(rows)==1 and rows[0]['checkpoint']=='day_ahead'
     assert rows[0]['local_decision_time']=='2026-09-24T09:00'
+
+
+def test_all_city_no_settlement_writes_are_on_unless_the_variable_turns_them_off():
+    """Hassan, 21 Dec: "turn on all city no writes". The step defaults to `on`; the repository
+    variable ACN_SETTLEMENT_WRITES set to anything else turns them off."""
+    job = yaml.safe_load((ROOT / ".github" / "workflows" / "tick.yml").read_text())["jobs"]["tick"]
+    step = next(s for s in job["steps"] if s.get("id") == "acn_run")
+    assert step["env"]["ACN_SETTLEMENT_WRITES"] == "${{ vars.ACN_SETTLEMENT_WRITES || 'on' }}"

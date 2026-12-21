@@ -127,25 +127,40 @@ timeout 1 minute):
 
 **Settlement** uses the venue's confirmed winning token
 (`v_venue_band_resolution`), as FreezeLedger does. It is **computed every run
-and written only when the repository variable `ACN_SETTLEMENT_WRITES` is `on`**.
-It is off until Hassan says, as the handoff requires. While it is off, open
-entries stay open, and cash counts them at cost.
+and written when `ACN_SETTLEMENT_WRITES` is `on`**. Hassan turned writes on
+on 21 Dec ("turn on all city no writes"). The tick sets
+`${{ vars.ACN_SETTLEMENT_WRITES || 'on' }}`, so writes are on unless the
+repository variable is set to something else, which turns them off.
 
 **The panel** sits on the FreezeLedger page, below FreezeLedger's own ledgers
 (`/api/all-city-no`, read-only). It shows each target's entry or zero-entry
 reason, the cash, and whether the evidence was complete. Prices are labelled as
 historical checkpoint quotes, not live. There is no order button.
 
-**Not verified yet:**
+**First live runs (Actions logs of the tick):**
 
-- Whether the live database still holds the 19 Dec and 20 Dec receipts. The
-  first hourly run after merge will log it: it decides 19 Dec first, or stops
-  there if those receipts are gone.
-- Tokyo 20 Dec parity: the run's own decision for 20 Dec is the check.
+- 22:36Z, 20 Dec: decided 19 Dec, Istanbul NO 14°C, 11.14 shares, $4.99663,
+  edge 0.19797, cash before $30.00. It also decided 20 Dec, Tokyo NO 10°C,
+  10.15 shares, $4.99886, edge 0.19076, cash before $25.00337. Both had 47
+  first calls, 16 passing, and complete evidence. Both match the handoff's
+  replay numbers.
+- Settlement, computed with writes off: both are confirmed NO wins. Istanbul
+  pays $11.14 (P&L +$6.14337) and Tokyo $10.15 (P&L +$5.15114).
+- 03:36Z, 21 Dec: decided 21 Dec, Busan, 8.03 shares, $4.99752, edge 0.07479,
+  cash before $20.00451.
+
+**21 Dec's cash understates what was available.** Writes were off when 21 Dec
+was decided, so the 19 and 20 Dec payouts, verified at 22:36Z on 19 Dec and
+15:36Z on 20 Dec, were not yet credited. Busan's recorded cash before is $30
+minus the two open entries. With the payouts written, the rule ("credit
+earlier verified payouts known before each entry") gives $31.29902. The
+decision is immutable and stays as written. It is still within the $5 cap,
+and the entry is the same either way, since the first qualifier does not
+depend on cash above $5. From 22 Dec on, decisions credit the written
+payouts.
 
 ## Still off, pending approval
 
-- Settlement writes in production (`ACN_SETTLEMENT_WRITES`).
 - The daily card at 08:00 Beirut, and any native publishing. The Dot report
   remains the official sender.
 - No order route, signing key, notification or live price exists.
