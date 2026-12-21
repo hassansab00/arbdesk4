@@ -60,7 +60,7 @@ const REF_DAILY = asQuery(DAILY, 'v_archive_daily');
 
 (async () => {
   const sql = read('sql/ad4_forecast_history_3.sql');
-  assert.equal(read('supabase/migrations/20261224100000_forecast_history_3.sql'), sql);
+  assert.equal(read('supabase/migrations/20261226120000_forecast_history_3.sql'), sql);
 
   // Without the table (a fresh install from sql/ alone) the file installs and
   // the prune refuses rather than fails.

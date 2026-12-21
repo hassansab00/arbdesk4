@@ -3177,7 +3177,7 @@ the app only.
 Part of moving all history out of Supabase before 28 Dec (Hassan, 18 Dec).
 Three tables were looked at for this part; one moves, two are left out for
 the reasons below. `sql/ad4_forecast_history_3.sql` (migration
-`20261224100000`).
+`20261226120000`).
 
 **The Data Bank's per-day city presence** (`archive_daily_city_presence`,
 archive dataset `city_presence`) keeps 91 days by `day`. It holds one row per
