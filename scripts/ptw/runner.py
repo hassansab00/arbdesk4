@@ -102,10 +102,10 @@ def due(now, stations, target_dates, written):
 # --------------------------------------------------------------------------
 # inputs
 # --------------------------------------------------------------------------
-def input_row(engine, station, day, packets, receipts, purpose, cycle_policy, captured_at):
+def input_row(engine, station, day, packets, receipts, purpose, cycle_policy, captured_at, attempt=1):
     city, lat, lon, zone, _ = station
     row = {'city_key': city, 'target_date': str(day), 'policy_version': POLICY, 'purpose': purpose,
-           'cycle_policy': cycle_policy, 'captured_at': captured_at.isoformat(),
+           'cycle_policy': cycle_policy, 'captured_at': captured_at.isoformat(), 'attempt': attempt,
            'families': {r['family']: {k: r[k] for k in ('initialization_at', 'fallback', 'packet_sha256',
                                                        'returned_grid', 'received_at')}
                         for r in receipts if r['city_key'] == city and r['accepted']},
@@ -192,7 +192,8 @@ def training_rows(engine, inputs, label_map, target, cutoff, cities):
     """Rows for target D: D-32..D-2, complete inputs, labels available before the cutoff.
 
     A forward input (fetched at the freeze) is preferred to a backfilled one
-    for the same city-day; the mix is returned with the exclusions.
+    for the same city-day, then a complete attempt to an incomplete one, then
+    the latest attempt (20261225090000); the mix is returned with the exclusions.
     """
     first, last = training_window(target)
     best = {}
@@ -201,7 +202,8 @@ def training_rows(engine, inputs, label_map, target, cutoff, cities):
         if not first <= d <= last or row['city_key'] not in cities or row.get('policy_version') != POLICY:
             continue
         key = (row['city_key'], str(d))
-        rank = 0 if row.get('cycle_policy') == FORWARD else 1
+        rank = (0 if row.get('cycle_policy') == FORWARD else 1, 0 if row.get('complete') else 1,
+                -int(row.get('attempt') or 1))
         if key not in best or rank < best[key][0]:
             best[key] = (rank, row)
     rows, excluded, mix = [], [], {}

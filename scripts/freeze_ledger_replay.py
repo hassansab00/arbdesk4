@@ -107,6 +107,86 @@ def summary(scored):
                                    'no_side': block([(s['p_no'], not s['hit']) for s in mature])}}
 
 
+def call_asks(archive):
+    """{checkpoint_id: YES ask on the call's top bucket}, as each d1_eve call recorded it (fl-cal-v2's price)."""
+    from freeze_ledger.build import call_ask
+    out = {}
+    for r in _rows(archive, 'prediction_checkpoints', ['checkpoint_id', 'checkpoint', 'top_band_id', 'market']):
+        if r['checkpoint'] != 'd1_eve':
+            continue
+        try:
+            market = json.loads(r['market'] or '{}')
+        except ValueError:
+            market = {}
+        out[r['checkpoint_id']] = call_ask({'top_band_id': r['top_band_id'], 'market': market})
+    return out
+
+
+def price_replay(rows, asks):
+    """v1 against fl-cal-v2 on the same calls, walk-forward, and the YES picks each would make.
+
+    A pick here is research only: it is judged at the YES ask the call itself
+    recorded, less 1c slippage, with no fee (the fee needs the venue's schedule
+    at that time, which the archive does not hold). The NO side is scored for
+    calibration only: the call recorded no NO ask, and 1 minus YES is never a
+    price.
+    """
+    rows = [dict(r, ask=asks.get(r['checkpoint_id'])) for r in rows]
+    priced = [r for r in rows if calibration.price_band(r['ask']) is not None]
+    both, v2_cold = [], 0
+    for r in priced:
+        hist = calibration.history(rows, r['city_key'], r['target_date'], r['decided_at'])
+        try:
+            v1 = calibration.conservative(*hist)
+        except calibration.ColdStart:
+            continue
+        try:
+            v2 = calibration.conservative_at_price(rows, r['city_key'], r['target_date'], r['decided_at'], r['ask'])
+        except calibration.ColdStart:
+            v2_cold += 1
+            v2 = None
+        both.append((r, v1, v2))
+
+    def picks(version):
+        chosen = []
+        for r, v1, v2 in both:
+            c = v1 if version == 'v1' else v2
+            if c is None:
+                continue
+            edge = c['p_yes'] - r['ask'] - float(policy.SLIPPAGE)
+            if edge >= float(policy.EDGE_MIN):
+                chosen.append((r, c['p_yes']))
+        n = len(chosen)
+        if not n:
+            return {'n': 0}
+        won = sum(1 for r, _ in chosen if r['hit'])
+        cost = sum(r['ask'] + float(policy.SLIPPAGE) for r, _ in chosen)
+        return {'n': n, 'claimed_p_yes': round(sum(p for _, p in chosen) / n, 4), 'won': round(won / n, 4),
+                'mean_ask': round(sum(r['ask'] for r, _ in chosen) / n, 4),
+                'research_pnl_per_share': round((won - cost) / n, 4)}
+
+    scored = [(r, v2) for r, _, v2 in both if v2 is not None]
+    return {'calls_with_a_recorded_ask': len(priced), 'scored_by_both': len(both), 'v2_cold_start': v2_cold,
+            'v2_calibration': {
+                'yes_side': _block([(v2['p_yes'], r['hit']) for r, v2 in scored]),
+                'no_side': _block([(v2['p_no'], not r['hit']) for r, v2 in scored])},
+            'yes_picks_at_the_recorded_ask': {'v1': picks('v1'), 'v2': picks('v2')},
+            'note': 'research prices: the YES ask each call recorded, less 1c, no fee; not fills'}
+
+
+def _block(pairs):
+    n = len(pairs)
+    if not n:
+        return {'n': 0}
+    return {'n': n, 'mean_conservative': round(sum(p for p, _ in pairs) / n, 4),
+            'observed_rate': round(sum(1 for _, y in pairs if y) / n, 4),
+            'reliability': [{'bin': f'{lo:.1f}-{min(hi, 1):.1f}', 'n': len(b),
+                             'mean_conservative': round(sum(p for p, _ in b) / len(b), 4),
+                             'observed_rate': round(sum(1 for _, y in b if y) / len(b), 4)}
+                            for lo, hi in zip(BINS, BINS[1:])
+                            for b in [[(p, y) for p, y in pairs if lo <= p < hi]] if b]}
+
+
 def coverage(archive, scored, cities):
     """Direct books inside each call's window, not before the call. Nothing is priced from them here."""
     tops = {r['checkpoint_id']: r['top_band_id']
@@ -230,10 +310,12 @@ def main(argv=None):
     cities, cities_file = latest_cities(args.archive)
     rows = calls(args.archive)
     scored, cold = score(rows)
-    result = {'policy': policy.VERSION, 'calibration': calibration.VERSION, 'promoted': calibration.PROMOTED,
+    result = {'policy': policy.VERSION, 'calibration': calibration.VERSION_V2, 'promoted': calibration.PROMOTED,
               'archive': os.path.basename(os.path.abspath(args.archive)), 'cities_file': cities_file,
               'calibration_replay': dict(summary(scored), cold_start_blocked=len(cold),
-                                         cold_start_dates=sorted({r['target_date'] for r in cold})),
+                                         cold_start_dates=sorted({r['target_date'] for r in cold}),
+                                         version=calibration.VERSION),
+              'price_replay': price_replay(rows, call_asks(args.archive)),
               'quote_coverage': None if args.no_coverage else coverage(args.archive, rows, cities),
               'blocked': {'model_selection': 'no archived PolyTherm fitted-weather forecasts to match against',
                           'all_city_no_comparison': 'no All-City NO paper record exists in the archive',

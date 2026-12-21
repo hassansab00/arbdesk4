@@ -1,9 +1,18 @@
-// FreezeLedger (freeze-ledger-v1): the page's projection of the private paper ledger. Pure, so the route test
+// FreezeLedger (freeze-ledger-v2 from 20 Dec; v1's record stays readable): the page's projection of the private paper ledger. Pure, so the route test
 // can check it. Every figure on a card is a stored figure: cost with fees, shares, payout if it wins, loss if
 // it does not. The one derived figure, the conservative expectation, is shares x p_conservative - cost, using
 // the probability frozen on the decision (fl-cal-v1, a candidate whose promotion is blocked). Nothing here
 // substitutes a midpoint, a later quote or 1 minus YES.
-export const FREEZE_LEDGER_POLICY = 'freeze-ledger-v1';
+export const FREEZE_LEDGER_POLICY = 'freeze-ledger-v2';
+// Newest first. v1 (fl-cal-v1, the city's hit rate at any price) made its last decision on 20 Dec; its
+// open entries still settle. v2 (fl-cal-v2) counts only earlier calls the market priced alike.
+export const FREEZE_LEDGER_POLICIES = ['freeze-ledger-v2', 'freeze-ledger-v1'] as const;
+export type FlPolicy = typeof FREEZE_LEDGER_POLICIES[number];
+export function policyParam(params: URLSearchParams): FlPolicy | { error: string } {
+  const asked = params.get('policy') ?? FREEZE_LEDGER_POLICY;
+  return (FREEZE_LEDGER_POLICIES as readonly string[]).includes(asked) ? asked as FlPolicy
+    : { error: `policy must be one of ${FREEZE_LEDGER_POLICIES.join(', ')}.` };
+}
 export const FREEZE_LEDGER_STATUSES = ['Qualified', 'Fallback', 'Unpriced', 'Blocked'] as const;
 export type FlStatus = typeof FREEZE_LEDGER_STATUSES[number];
 type Num = number | string | null | undefined;
@@ -76,7 +85,7 @@ export function dateRange(from: string, to: string): string[] {
 
 export function projectFreezeLedger(input: {
   from: string; to: string; decisions: FlDecision[]; book: FlBookRow[]; balances: FlBalance[];
-  reports: FlReport[]; accuracy: FlAccuracy[]; capturedAt: string;
+  reports: FlReport[]; accuracy: FlAccuracy[]; capturedAt: string; policy?: FlPolicy;
 }): FlView {
   const days = dateRange(input.from, input.to).map((date): FlDay => {
     const decisions = input.decisions.filter(d => d.target_date === date)
@@ -95,7 +104,7 @@ export function projectFreezeLedger(input: {
     };
   });
   return {
-    policy: FREEZE_LEDGER_POLICY, from: input.from, to: input.to, days,
+    policy: input.policy ?? FREEZE_LEDGER_POLICY, from: input.from, to: input.to, days,
     balances: input.balances, reports: input.reports, accuracy: input.accuracy,
     promoted: input.book.some(e => e.calibration_promoted === true) || input.decisions.some(d => d.calibration_promoted === true),
     capturedAt: input.capturedAt,

@@ -196,6 +196,10 @@ MEASURED_MINUTES = {
     # (numpy, pandas, scipy, lightgbm) adds about a minute, once per change
     # of requirements.wxpredict.txt. Re-measure on the first full day (jobs
     # API, each job rounded up).
+    # 19 Dec: six FreezeLedger / PolyTherm fitted-weather steps join the tick
+    # (Hassan approved). Their run time is NOT MEASURED; 4.0 is kept until the
+    # first full day is measured (Actions jobs API, each job rounded up). The
+    # job's timeout is now 20 minutes, the worst case for one run.
     "tick.yml": 4.0,
     # 29.0 measured 19 Sep. Measured 28 Sep with everything since in it (the
     # hit tournament 2 min 2 s, the width score 3 s, the engine replay 6 s):

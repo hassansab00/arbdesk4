@@ -5,6 +5,7 @@ import {useQuery} from '../lib/useQuery';
 import {fmtUsd,fmtPct,pnlColor} from '../lib/format';
 import {PrivateSideAccess} from './OriginalSideResults';
 import type {FlView,FlDay,FlCard,FlDecision,FlAccuracy} from '../lib/freezeLedger';
+import {FREEZE_LEDGER_POLICIES} from '../lib/freezeLedger';
 
 const beirut=(v:string|null)=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Asia/Beirut',dateStyle:'medium',timeStyle:'short'})+' Beirut':'—';
 const num=(v:unknown)=>v===null||v===undefined||v===''?null:Number(v);
@@ -73,18 +74,21 @@ function Accuracy({rows}:{rows:FlAccuracy[]}){
 }
 
 export default function FreezeLedgerView(){
- const [days,setDays]=useState(14),[session,setSession]=useState(0);
+ const [days,setDays]=useState(14),[session,setSession]=useState(0),[policy,setPolicy]=useState<string>(FREEZE_LEDGER_POLICIES[0]);
  useEffect(()=>{const refresh=()=>setSession(n=>n+1);window.addEventListener('ad4-private-evidence',refresh);return()=>window.removeEventListener('ad4-private-evidence',refresh);},[]);
  const q=useQuery<FlView>(async()=>{
-  const response=await operatorFetch('/api/freeze-ledger?days='+days);const data=await response.json();
+  const response=await operatorFetch('/api/freeze-ledger?days='+days+'&policy='+encodeURIComponent(policy));const data=await response.json();
   return response.ok?{data,error:null}:{data:null,error:{message:data.error||'FreezeLedger read failed.'}};
- },[days,session],300000);
+ },[days,session,policy],300000);
  const data=q.data;
  return <div className="space-y-4">
   <section className="space-y-2 rounded-lg border border-border bg-panel p-4 text-xs">
    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">FreezeLedger · daily paper YES/NO picks at each city's d1_eve</h2><button className="text-accent" onClick={q.refresh}>Refresh</button></div>
    <p className="text-muted">Paper only: no order is placed and no signing credential exists. Each city is frozen at 18:00 city-local the evening before its trade date. The model (ArbDesk4 d1_eve or PolyTherm fitted weather) is the one with more hits on at least 12 earlier matched settled calls for that city; otherwise ArbDesk4. Both direct books are captured within 120 s and an entry needs at least 6¢ a share over cost with fees and 1¢ slippage. $2.50 a slot, up to $5 for a single entry at the venue minimum, $5 a day, $30 bankroll per ledger counting open entries. The fallback ledger keeps a daily pick when nothing qualifies; it is recorded separately and does not count as the strategy's result.</p>
    <label className="inline-flex items-center gap-2">Trade dates shown <select className="input" aria-label="FreezeLedger days shown" value={days} onChange={e=>setDays(Number(e.target.value))}>{[7,14,30,60].map(d=><option key={d} value={d}>{d}</option>)}</select></label>
+   <label className="ml-4 inline-flex items-center gap-2">Rules <select className="input" aria-label="FreezeLedger policy version" value={policy} onChange={e=>setPolicy(e.target.value)}>
+    <option value="freeze-ledger-v2">v2 · priced against calls the market priced alike (from 20 Dec)</option>
+    <option value="freeze-ledger-v1">v1 · the city's record at any price (retired 20 Dec)</option></select></label>
   </section>
   {q.error?<PrivateSideAccess error={q.error} purpose="archive"/>:q.loading&&!data?<p className="text-xs text-muted">Loading FreezeLedger…</p>:data&&<>
    <section className="grid gap-2 sm:grid-cols-2">{data.balances.map(b=><div key={b.ledger} className="rounded-lg border border-border bg-panel p-3 text-xs">
@@ -92,7 +96,8 @@ export default function FreezeLedgerView(){
     <p className="mt-1">Available <strong>{fmtUsd(num(b.available))}</strong> of {fmtUsd(num(b.bankroll_start))} · settled <span className={pnlColor(num(b.realized_pnl))}>{fmtUsd(num(b.realized_pnl),{signed:true})}</span> · open at cost {fmtUsd(num(b.open_cost))}</p>
     <p className="text-muted">{b.entries} entries · {b.won} won · {b.lost} lost · {b.open} open</p></div>)}</section>
    {data.truncated&&<p role="alert" className="text-xs text-warn">More rows exist than this read returned, so some days below are incomplete. Choose fewer trade dates.</p>}
-   {!data.promoted&&<p role="status" className="text-xs text-warn">The conservative calibration on these cards is fl-cal-v1, a candidate. Its promotion is blocked until replay and live settled results support it.</p>}
+   {data.policy==='freeze-ledger-v1'&&<p role="status" className="text-xs text-warn">v1 is retired: it priced a bucket from the city's top-bucket record at any price, which overstated cheap buckets (Chicago 20 Dec: YES at 19¢). It makes no new decisions; its open entries still settle here.</p>}
+   {!data.promoted&&<p role="status" className="text-xs text-warn">The conservative calibration on these cards is {data.policy==='freeze-ledger-v1'?'fl-cal-v1':'fl-cal-v2 (only earlier settled calls whose bucket the market priced in the same band)'}, a candidate. Its promotion is blocked until replay and live settled results support it.</p>}
    <p className="text-xs text-muted">Trade dates {data.from} to {data.to} · read {beirut(data.capturedAt)} · reports: {data.reports.length?data.reports.slice(0,4).map(r=>`${r.kind} ${r.report_date}`).join(' · '):'none saved yet'}</p>
    {data.days.map(day=><Day key={day.date} day={day}/>)}
    <section className="space-y-2 rounded-lg border border-border bg-panel p-4"><h2 className="text-sm font-semibold">PolyTherm fitted weather · predictions against settlement</h2>

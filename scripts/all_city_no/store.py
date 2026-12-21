@@ -1,0 +1,39 @@
+"""All-City NO: Supabase reads and append-only writes (service role). Paper only; no order route."""
+from common import insert, rest, rest_all, rpc, upsert
+
+from . import policy
+
+
+class Store:
+    def zones(self):
+        rows = rest_all('cities', {'select': 'city_key,timezone'}, order='city_key')
+        return {r['city_key']: r['timezone'] for r in rows if r['city_key'] in policy.PRIORS and r.get('timezone')}
+
+    def inputs(self, target):
+        """The target's d1_eve original-side calls, their quote receipts and the books they captured."""
+        got = rpc('all_city_no_inputs', {'p_target': str(target)})
+        return got['calls'], got['quotes'], got['books'], got['read_at']
+
+    def decisions(self):
+        return rest_all('all_city_no_decisions', {
+            'select': 'decision_id,target_date,status,city_key,band_id,token_yes,token_no,shares,all_in,entered_at',
+            'strategy_id': f'eq.{policy.STRATEGY_ID}'}, order='target_date')
+
+    def settlements(self):
+        return rest_all('all_city_no_settlements', {'select': 'decision_id,payout,verified_at'}, order='decision_id')
+
+    def band_resolution(self, band_ids):
+        out, ids = {}, sorted(band_ids)
+        for i in range(0, len(ids), 100):
+            for r in rest_all('v_venue_band_resolution', {
+                    'select': 'band_id,resolution_state,winning_token,confirmed_at',
+                    'band_id': 'in.(' + ','.join(ids[i:i + 100]) + ')'}, order='band_id'):
+                out[str(r['band_id'])] = r
+        return out
+
+    def save_decision(self, row):
+        insert('all_city_no_decisions', [row])
+
+    def save_settlements(self, rows):
+        # unique (decision_id): a replayed settlement is ignored, never counted twice
+        return upsert('all_city_no_settlements', rows, 'decision_id')

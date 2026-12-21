@@ -39,6 +39,8 @@ RESTORED = [(ROOT / "supabase" / "migrations" / name).read_text() for name in (
 # windows changed in place (`on conflict ... do update`), applied last: the newest wins
 UPDATED = [(ROOT / "supabase" / "migrations" / name).read_text() for name in (
     "20261013010000_the_tick_has_room_for_wxpredict.sql",       # WXPredict's shadow: tick 5 -> 8 min
+    "20261224130000_the_tick_has_room_for_freeze_ledger.sql",   # FreezeLedger and PTW: tick 10 -> 20 min
+    "20261226100000_the_tick_has_room_for_all_city_no.sql",     # All-City NO: tick 20 -> 21 min
 )]
 AD4_91 = (ROOT / "sql" / "ad4_91_database_jobs.sql").read_text()
 WORKFLOWS = ROOT / ".github" / "workflows"
