@@ -150,3 +150,32 @@ begin
   raise notice 'daily_rewrite_rounds: % rounds planned', v_rounds;
 end
 $ad4$;
+
+-- Where the index space is. The storage receipt names the largest tables with
+-- their indexes included; it cannot say how much of a table is index, or
+-- which indexes no query has used since the statistics were last reset. This
+-- view lists every index in public and arbdesk_private with its size, its
+-- scan count, and whether it is unique, backs a constraint or is valid, for
+-- the service role only. Nothing is dropped or changed.
+create or replace view public.v_storage_indexes as
+select
+  n.nspname                                            as schema_name,
+  t.relname                                            as table_name,
+  c.relname                                            as index_name,
+  pg_relation_size(i.indexrelid)                       as index_bytes,
+  coalesce(s.idx_scan, 0)                              as scans,
+  i.indisunique                                        as is_unique,
+  exists (select 1 from pg_constraint k where k.conindid = i.indexrelid) as backs_constraint,
+  i.indisvalid                                         as is_valid
+from pg_index i
+join pg_class c on c.oid = i.indexrelid
+join pg_class t on t.oid = i.indrelid
+join pg_namespace n on n.oid = t.relnamespace
+left join pg_stat_all_indexes s on s.indexrelid = i.indexrelid
+where n.nspname in ('public', 'arbdesk_private')
+order by pg_relation_size(i.indexrelid) desc;
+comment on view public.v_storage_indexes is
+  'Every index in public and arbdesk_private with its size, how many scans used it since the statistics were last reset, and whether it is unique, backs a constraint or is valid: where the storage receipt''s index space is. Service role only (supabase/migrations/20261226160000_daily_rewrite_rounds.sql).';
+revoke all on public.v_storage_indexes from public, anon, authenticated;
+grant select on public.v_storage_indexes to service_role;
+notify pgrst, 'reload schema';

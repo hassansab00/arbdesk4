@@ -11,7 +11,7 @@ const SQL = fs.readFileSync(path.join(root, 'supabase/migrations/20261226160000_
 
 (async () => {
   const db = new PGlite();
-  await db.exec('create schema if not exists arbdesk_private;');
+  await db.exec("create schema if not exists arbdesk_private; create role anon; create role authenticated; create role service_role;");
   await db.exec(SQL);
   await db.exec(SQL); // re-runnable
   const planned = await db.query(

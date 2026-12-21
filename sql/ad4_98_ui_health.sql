@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 360 of them - and for each MISSING one names the
+-- and function the app reads - 361 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -342,6 +342,7 @@ with expected(rel, owner, used_by) as (values
     ('v_signal_scorecard', 'supabase/migrations/20260919190000_signals_learn_from_settlement.sql', ''),
     ('v_signal_scorecard_by_version', 'supabase/migrations/20260919190000_signals_learn_from_settlement.sql', ''),
     ('v_station_day_max', 'ad4_82_settlement_agreement.sql', ''),
+    ('v_storage_indexes', 'supabase/migrations/20261226160000_daily_rewrite_rounds.sql', ''),
     ('v_storage_outside_public', 'supabase/migrations/20261215100000_storage_receipt_says_what_a_rewrite_frees.sql', ''),
     ('v_storage_report', 'ad4_29_retention.sql', ''),
     ('v_strategy_board', 'ad4_33_control.sql', '/analytics, /strategies'),
@@ -724,6 +725,7 @@ begin
     ('v_signal_scorecard', 'supabase/migrations/20260919190000_signals_learn_from_settlement.sql', ''),
     ('v_signal_scorecard_by_version', 'supabase/migrations/20260919190000_signals_learn_from_settlement.sql', ''),
     ('v_station_day_max', 'ad4_82_settlement_agreement.sql', ''),
+    ('v_storage_indexes', 'supabase/migrations/20261226160000_daily_rewrite_rounds.sql', ''),
     ('v_storage_outside_public', 'supabase/migrations/20261215100000_storage_receipt_says_what_a_rewrite_frees.sql', ''),
     ('v_storage_report', 'ad4_29_retention.sql', ''),
     ('v_strategy_board', 'ad4_33_control.sql', '/analytics, /strategies'),
