@@ -52,7 +52,11 @@ begin
     raise notice 'schedule_rewrite_round: pg_cron is not installed; nothing scheduled';
     return 0;
   end if;
-  if exists (select 1 from cron.job where jobname like 'ad4\_rewrite\_dec\_' || p_round || '\_%') then
+  -- The round's own planner job (ad4_rewrite_dec_<round>_plan) is what calls
+  -- this, so only a rewrite slot or the size receipt means already scheduled.
+  if exists (select 1 from cron.job
+              where jobname = format('ad4_rewrite_dec_%s_size', p_round)
+                 or jobname ~ ('^ad4_rewrite_dec_' || p_round || '_[0-9]+$')) then
     raise notice 'schedule_rewrite_round: round % already scheduled; nothing changed', p_round;
     return 0;
   end if;
