@@ -590,7 +590,8 @@ def _awc_complete_day(session, station, for_date, zone, now, known):
             raise failure("parse_error", "AWC supplementary response exceeds the evidence bound")
         skipped = []
         try:
-            rows = metar_contract.raw_reports(response.content, station, right, strict=False, skipped=skipped)
+            rows = metar_contract.raw_reports(response.content, station, right, strict=False, skipped=skipped,
+                                             target_day=(zone, for_date))
         except ValueError as error:
             raise failure("parse_error", str(error)) from error
         # An unknown timestamp or duplicate version could hide the maximum.
@@ -649,14 +650,16 @@ def collect_awc(session, spec, for_date, timezone, now):
         # Check publication first, then read the contract's target-date surface.
         check = _get(session, check_url)
         following_raw = check.content
-        next_rows = metar_contract.raw_reports(following_raw, station, check_at,strict=False)
+        next_rows = metar_contract.raw_reports(following_raw, station, check_at, strict=False,
+                                               target_day=(zone, for_date))
         following = [r["when"] for r in next_rows
                      if r["routine"] and r["when"].astimezone(zone).date() == for_date + dt.timedelta(days=1)]
         if not following and now < cutoff:
             raise OutcomeError("not_final", "AWC has not published a routine observation for the following local date")
         response = _get(session, spec.source_url)
         skipped=[]
-        rows = metar_contract.raw_reports(response.content, station, anchor,strict=False,skipped=skipped)
+        rows = metar_contract.raw_reports(response.content, station, anchor, strict=False, skipped=skipped,
+                                          target_day=(zone, for_date))
         if len(rows) >= 400:
             raise ValueError("AWC response reached its documented result limit")
         selected = [r for r in rows if r["routine"] and r["temp_c"] is not None
