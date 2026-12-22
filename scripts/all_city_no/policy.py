@@ -25,6 +25,12 @@ EDGE_MIN = Decimal('0.06')  # on unrounded values
 BANKROLL = Decimal('30.00')
 ENTRIES_PER_TARGET = 1
 
+# Secondary and tertiary picks (Hassan, 22 Dec: "2-3 total picks IF they match the requirements ... mark
+# as secondary or tertiary picks while keeping the main marked"). Not part of the handoff: the handoff's
+# rule, ledger and $30 above are unchanged. Picks are recorded as cities qualify, under the same checks.
+MAX_PICKS = 3
+FIRST_PICK_TARGET = dt.date(2026, 12, 23)   # no pick is recorded for a date decided before this existed
+
 # p(NO) = (eligible - hits + PRIOR_STRENGTH * POOLED) / (eligible + PRIOR_STRENGTH)
 PRIOR_STRENGTH = 20
 POOLED_NO_RATE = Decimal('0.6097359735973598')

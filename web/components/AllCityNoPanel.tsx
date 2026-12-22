@@ -4,13 +4,24 @@ import {operatorFetch} from '../lib/operator';
 import {useQuery} from '../lib/useQuery';
 import {fmtUsd,fmtPct,pnlColor} from '../lib/format';
 import {PrivateSideAccess} from './OriginalSideResults';
-import type {AcnView,AcnDay} from '../lib/allCityNo';
+import type {AcnView,AcnDay,AcnPickDay} from '../lib/allCityNo';
 
 const beirut=(v:string|null)=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Asia/Beirut',dateStyle:'medium',timeStyle:'short'})+' Beirut':'—';
 const STATE_TONE:Record<string,string>={open:'text-accent',won:'text-good',lost:'text-bad'};
 const city=(c:string|null)=>c?c.replace(/_/g,' '):'—';
 // the city's own clock, from the stored freeze's offset, with its zone named
 const local=(v:string|null,zone:string|null)=>v?`${v.replace('T',' ').slice(0,16)} ${zone??''}`.trim():'—';
+
+function Picks({d}:{d:AcnPickDay}){
+ return <article className="rounded-lg border border-border bg-panel2 p-3 text-xs" aria-label={`All-City NO picks ${d.date}`}>
+  <h4 className="text-sm font-semibold">Picks for {d.date}{d.decided?'':' · day not closed yet'}</h4>
+  {!d.picks.length&&<p className="mt-2 text-muted">No city has qualified yet.</p>}
+  <ul className="mt-2 space-y-2">{d.picks.map(p=><li key={p.rank} className={p.rank===1?'rounded border border-accent p-2':'rounded border border-border p-2'}>
+   <div className="flex flex-wrap items-baseline justify-between gap-2"><span><strong className={p.rank===1?'text-accent':'text-muted'}>{p.label}</strong> · {city(p.city)} · <span className="text-bad">NO</span> {p.bucket??'—'}</span><span className={`font-medium uppercase ${STATE_TONE[p.state]}`}>{p.state}</span></div>
+   <p className="mt-1 text-muted">Saved NO ask {p.startAsk===null?'—':(p.startAsk*100).toFixed(1)+'¢'} (historical, not live) · {p.shares} shares · {fmtUsd(p.allIn)} all-in · edge {p.edge===null?'—':(p.edge*100).toFixed(2)+'¢'} · qualified {beirut(p.qualifiedAt)}{p.pnl===null?'':<> · <span className={pnlColor(p.pnl)}>{fmtUsd(p.pnl,{signed:true})}</span></>}</p>
+  </li>)}</ul>
+ </article>;
+}
 
 function Day({d}:{d:AcnDay}){
  return <article className="rounded-lg border border-border bg-panel2 p-3 text-xs" aria-label={`All-City NO ${d.date}`}>
@@ -47,9 +58,12 @@ export default function AllCityNoPanel(){
  const data=q.data;
  return <section className="space-y-3 rounded-lg border border-border bg-panel p-4 text-xs" aria-label="All-City NO price filter">
   <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">All-City NO price filter · paper</h2><button className="text-accent" onClick={q.refresh}>Refresh</button></div>
-  <p className="text-muted">A separate paper strategy, not part of FreezeLedger&apos;s ledgers. For each target date: every city&apos;s first d1_eve call, both direct quotes within 120 s of its freeze, NO bought across at most the three cheapest asks at $4.97-$5.00 all-in, and an entry only at 6¢ or more over a fixed 47-city prior. The first city to qualify by quote time is taken, not the biggest edge. $30 bankroll, one entry a day. Prices are <strong>historical checkpoint quotes, not live</strong>. No order is placed.</p>
+  <p className="text-muted">A separate paper strategy, not part of FreezeLedger&apos;s ledgers. For each target date: every city&apos;s first d1_eve call, both direct quotes within 120 s of its freeze, NO bought across at most the three cheapest asks at $4.97-$5.00 all-in, and an entry only at 6¢ or more over a fixed 47-city prior. The first city to qualify by quote time is taken, not the biggest edge. $30 bankroll, one main entry a day. Up to two more cities that pass the same checks are marked secondary and tertiary; they are tracked apart and draw on no cash. Picks appear on the hourly run after a city qualifies. Prices are <strong>historical checkpoint quotes, not live</strong>. No order is placed.</p>
   {q.error?<PrivateSideAccess error={q.error} purpose="archive"/>:q.loading&&!data?<p className="text-muted">Loading All-City NO…</p>:data&&<>
    <p>Available <strong>{fmtUsd(data.balance.available)}</strong> of {fmtUsd(data.balance.start)} · settled <span className={pnlColor(data.balance.realized)}>{fmtUsd(data.balance.realized,{signed:true})}</span> · open at cost {fmtUsd(data.balance.openCost)} · {data.balance.entries} entries · {data.balance.won} won · {data.balance.lost} lost · {data.balance.open} open</p>
+   <p>Secondary and tertiary: {data.extras.picks} picks · {data.extras.won} won · {data.extras.lost} lost · {data.extras.open} open · settled <span className={pnlColor(data.extras.realized)}>{fmtUsd(data.extras.realized,{signed:true})}</span></p>
+   <div className="grid gap-2 md:grid-cols-2">{data.pickDays.slice(0,6).map(d=><Picks key={d.date} d={d}/>)}</div>
+   <h3 className="text-sm font-semibold">Main ledger, by target date</h3>
    {data.truncated&&<p role="status" className="text-warn">Only the newest {data.days.length} target dates are shown; the balance above counts every one.</p>}
    {data.days.length?<div className="grid gap-2 md:grid-cols-2">{data.days.map(d=><Day key={d.date} d={d}/>)}</div>
     :<p className="text-muted">No All-City NO decision recorded yet. The first is written by the hourly run once every city&apos;s d1_eve freeze for a target date has passed.</p>}

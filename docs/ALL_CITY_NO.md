@@ -75,6 +75,23 @@ own ledger is separate.
 | 4. Cash and settlement | No borrowing against an open or later payout. One credit per entry under replayed settlement events. Pending and blocked payouts. No entry when cash is short. The package imports no order, signing or execution module (an AST check). |
 | 4. Reruns and concurrent writes | **Not built yet.** These need the stored decision, unique on (strategy_id, target_date), which is batch 2. |
 
+## Main, secondary and tertiary picks (22 Dec)
+
+Hassan, 22 Dec: up to three picks a date if they meet the requirements, the main one marked, known by
+23:00 Beirut the evening before. This is an addition to the handoff, whose rule, $30 ledger and 08:00 card
+are unchanged.
+
+- The hourly run records a pick as soon as a city qualifies, in quote-pair clock order (the main pick's own
+  order, not the biggest edge). Rank 1 is the main pick. A recorded pick never changes.
+- Ranks 2 and 3 draw on no cash. They are settled like the main pick and totalled separately.
+- A city qualifying after 23:00 Beirut can still take a free place.
+- Picks start at target 23 Dec. Earlier dates have none; they are not reconstructed.
+- In the 4 decided dates (19-22 Dec, `all_city_no_decisions.detail`), 10 to 16 cities qualified each day, and
+  the third qualified by 18:38 Beirut the day before.
+
+Stored in `all_city_no_picks` and `all_city_no_pick_settlements` (`20261228100000_all_city_no_picks.sql`),
+append-only, service role only.
+
 ## Station evidence
 
 At a `d1_eve` freeze the target's local day has not started, so no reading of

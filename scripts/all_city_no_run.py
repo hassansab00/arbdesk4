@@ -9,7 +9,8 @@ one, and an entry its cash does not cover. A date with no calls in the database 
 the run stops there and says so, rather than write a decision it cannot evidence.
 
 Settlement rows are written when ACN_SETTLEMENT_WRITES=on (on since 21 Dec); otherwise the run
-reports what it would settle. From 08:00 Beirut it writes the day's card once, in the app only
+reports what it would settle. Up to three picks a date are recorded as cities qualify (all_city_no/picks.py): the main one and
+two more, tracked apart from the $30 ledger. From 08:00 Beirut it writes the day's card once, in the app only
 (all_city_no/card.py). No order, signing key, notification or exchange route.
 """
 import argparse
@@ -18,7 +19,7 @@ import json
 import os
 import sys
 
-from all_city_no import card, evaluate, ledger, policy
+from all_city_no import card, evaluate, ledger, picks, policy
 
 JOB = 'all_city_no'
 
@@ -62,6 +63,37 @@ def run_decide(store, now, dry_run, writes_on=False):
     return out
 
 
+def run_picks(store, now, dry_run):
+    """Record each undecided date's picks as its cities qualify (picks.py). A date gets calls from the day
+    before, so the window runs from the day after the last decision to tomorrow (UTC)."""
+    decided = store.decisions()
+    last = max((dt.date.fromisoformat(str(d['target_date'])) for d in decided), default=None)
+    target = max(policy.FIRST_PICK_TARGET, last + dt.timedelta(days=1) if last else policy.FIRST_PICK_TARGET)
+    stored, out = store.picks(), []
+    while target <= now.astimezone(dt.timezone.utc).date() + dt.timedelta(days=1):
+        existing = [p for p in stored if str(p['target_date']) == str(target)]
+        if len(existing) < policy.MAX_PICKS:
+            calls, quotes, books, _ = store.inputs(target)
+            rows = picks.new_picks(target, calls, quotes, books, existing)
+            if rows and not dry_run:
+                store.save_picks(rows)
+            out.extend({'target_date': str(target), 'rank': r['rank'], 'city_key': r['city_key'],
+                        'quote_pair_at': r['quote_pair_at'], 'written': not dry_run} for r in rows)
+        target += dt.timedelta(days=1)
+    return out
+
+
+def run_pick_settle(store, dry_run, writes_on):
+    """Settle recorded picks from the venue's confirmed winning token, as the main entries are."""
+    settled = {s['pick_id'] for s in store.pick_settlements()}
+    open_picks = [dict(p, decision_id=p['pick_id']) for p in store.picks() if p['pick_id'] not in settled]
+    rows, blocked = ledger.settlement_rows(open_picks, store.band_resolution({str(p['band_id']) for p in open_picks}))
+    rows = [{('pick_id' if k == 'decision_id' else k): v for k, v in row.items()} for row in rows]
+    if writes_on and not dry_run and rows:
+        store.save_pick_settlements(rows)
+    return {'open': len(open_picks), 'confirmed': len(rows), 'blocked': blocked}
+
+
 def run_settle(store, dry_run, writes_on):
     decided = store.decisions()
     settled = {s['decision_id'] for s in store.settlements()}
@@ -100,14 +132,18 @@ def main(argv=None):
     from all_city_no.store import Store
     store = Store()
     writes_on = os.environ.get('ACN_SETTLEMENT_WRITES') == 'on'
+    # picks first: they are recorded as cities qualify, hours before the date is decided
     result = {'strategy_id': policy.STRATEGY_ID, 'version': policy.VERSION,
+              'picks': run_picks(store, _now(args.at), args.dry_run),
               'decisions': run_decide(store, _now(args.at), args.dry_run, writes_on),
               'settlement': run_settle(store, args.dry_run, writes_on)}
+    result['pick_settlement'] = run_pick_settle(store, args.dry_run, writes_on)
     result['card'] = run_card(store, _now(args.at), args.dry_run)
     print(json.dumps(result, default=str, indent=1))
     if not args.dry_run:
         log_run(JOB, 'ok', sum(1 for d in result['decisions'] if d['written']),
-                {'decisions': result['decisions'], 'settlement': {k: v for k, v in result['settlement'].items()},
+                {'picks': result['picks'], 'pick_settlement': result['pick_settlement'],
+                 'decisions': result['decisions'], 'settlement': {k: v for k, v in result['settlement'].items()},
                  'card': result['card']})
     return 0
 
