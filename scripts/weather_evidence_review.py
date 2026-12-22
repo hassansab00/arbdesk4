@@ -45,10 +45,12 @@ def review(evidence):
     station = payload['station_id']
     _, target_at = metar_contract.source_parameters(payload['source_url'])
     _, check_at = metar_contract.source_parameters(payload['publication_check_url'])
-    target = metar_contract.raw_reports(payload['target_response'].encode(), station, target_at)
-    check = metar_contract.raw_reports(payload['publication_check_response'].encode(), station, check_at)
     zone = ZoneInfo(payload['timezone'])
     day = dt.date.fromisoformat(payload['for_date'])
+    target = metar_contract.raw_reports(payload['target_response'].encode(), station, target_at,
+                                        target_day=(zone, day))
+    check = metar_contract.raw_reports(payload['publication_check_response'].encode(), station, check_at,
+                                       target_day=(zone, day))
     seen = {r['raw'] for r in target}
     missing = [r for r in check if r['routine'] and r['when'].astimezone(zone).date() == day
                and r['raw'] not in seen]
@@ -56,7 +58,8 @@ def review(evidence):
     # the named target reply. Review their union, not just the original reply.
     for receipt in payload.get('supplementary_windows', []):
         at = dt.datetime.fromisoformat(receipt['window_end'])
-        seen.update(r['raw'] for r in metar_contract.raw_reports(receipt['response'].encode(), station, at))
+        seen.update(r['raw'] for r in metar_contract.raw_reports(
+            receipt['response'].encode(), station, at, target_day=(zone, day)))
     missing = [r for r in missing if r['raw'] not in seen]
     return {'version': VERSION, 'evidence_id': evidence['evidence_id'],
             'original_payload_sha256': evidence['payload_sha256'],

@@ -189,6 +189,18 @@ def test_padded_contract_window_covers_day_without_counting_next_day_temperature
     assert calls[1]==padded
 
 
+def test_a_garbled_temperature_on_the_next_day_does_not_lose_the_settled_day(monkeypatch):
+    # KSEA 211153Z, 21 Dec: two T groups on a report read only to see that the
+    # next day had started publishing. 20 Dec failed to settle on it.
+    garbled = b'METAR KLGA 250451Z 01/00 RMK AO2 T00111006 T00060000'
+    result, _ = collect(monkeypatch, b'METAR KLGA 231551Z 20/10 RMK T02000100',
+                        following=FOLLOWING + b'\n' + garbled)
+    assert result.detail['qualifying_max_c'] == '20'
+    on_the_day = b'METAR KLGA 231651Z 01/00 RMK AO2 T00111006 T00060000'
+    with pytest.raises(outcomes.OutcomeError, match='Ambiguous hourly temperature'):
+        collect(monkeypatch, b'METAR KLGA 231551Z 20/10\n' + on_the_day)
+
+
 def test_window_validation_handles_a_daylight_saving_long_day_and_refuses_partial_coverage():
     day=dt.date(2026,10,25)
     padded=URL.replace('2026-10-24T04:00:00Z&hours=27','2026-10-26T03:00:00Z&hours=30')

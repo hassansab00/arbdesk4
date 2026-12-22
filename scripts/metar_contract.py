@@ -82,11 +82,16 @@ def rounded_unit(celsius: Decimal, unit: str) -> int:
     return int((value + Decimal("0.5")).to_integral_value(rounding=ROUND_FLOOR))
 
 
-def raw_reports(raw: bytes, station: str, reference: dt.datetime, *, strict=True, skipped=None):
+def raw_reports(raw: bytes, station: str, reference: dt.datetime, *, strict=True, skipped=None,
+                target_day: tuple[ZoneInfo, dt.date] | None = None):
     """Parse AWC's current raw response, refusing conflicting duplicate times.
 
     METAR times omit month/year. The source query's dated UTC anchor selects
     the nearest month, including year transitions. No station substitution.
+
+    With target_day (zone, local date), a report from another local date whose
+    temperature is ambiguous keeps its time and routine status with no
+    temperature. On the target date it is still refused.
     """
     text = raw.decode("utf-8-sig").strip()
     if sum(bool(line.strip()) for line in text.splitlines()) >= 400:
@@ -123,6 +128,12 @@ def raw_reports(raw: bytes, station: str, reference: dt.datetime, *, strict=True
                 continue
             raise ValueError("AWC shows conflicting reports for one observation time")
         if when in conflicted: continue
+        try:
+            temp, weather_temp = temperature_c(line), temperature_c(line, routine_only=False)
+        except ValueError:
+            if target_day is None or when.astimezone(target_day[0]).date() == target_day[1]:
+                raise
+            temp = weather_temp = None
         rows[when] = {"when": when, "routine": m[1] != "SPECI",
-                      "temp_c": temperature_c(line), "weather_temp_c":temperature_c(line,routine_only=False), "raw": line}
+                      "temp_c": temp, "weather_temp_c": weather_temp, "raw": line}
     return [rows[k] for k in sorted(rows)]
