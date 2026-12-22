@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 388 of them - and for each MISSING one names the
+-- and function the app reads - 389 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -83,6 +83,7 @@ with expected(rel, owner, used_by) as (values
     ('derived_model_forecast', 'ad4_25_model_forecast.sql', ''),
     ('derived_model_forecast_scored', 'ad4_forecast_history_2.sql', ''),
     ('derived_model_promotion', 'ad4_00_preflight.sql', ''),
+    ('derived_model_skill_totals', 'supabase/migrations/20261229000000_model_skill_totals.sql', ''),
     ('derived_mos_coefficients', 'supabase/migrations/20260926150000_the_honest_station_model.sql', ''),
     ('derived_mos_forecast', 'supabase/migrations/20260926150000_the_honest_station_model.sql', ''),
     ('derived_station_correction', 'supabase/migrations/20260926120000_station_correction.sql', ''),
@@ -493,6 +494,7 @@ begin
     ('derived_model_forecast', 'ad4_25_model_forecast.sql', ''),
     ('derived_model_forecast_scored', 'ad4_forecast_history_2.sql', ''),
     ('derived_model_promotion', 'ad4_00_preflight.sql', ''),
+    ('derived_model_skill_totals', 'supabase/migrations/20261229000000_model_skill_totals.sql', ''),
     ('derived_mos_coefficients', 'supabase/migrations/20260926150000_the_honest_station_model.sql', ''),
     ('derived_mos_forecast', 'supabase/migrations/20260926150000_the_honest_station_model.sql', ''),
     ('derived_station_correction', 'supabase/migrations/20260926120000_station_correction.sql', ''),
