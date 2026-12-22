@@ -5,6 +5,7 @@ import {useQuery} from '../lib/useQuery';
 import {fmtUsd,fmtPct,pnlColor} from '../lib/format';
 import {PrivateSideAccess} from './OriginalSideResults';
 import type {AcnView,AcnDay,AcnPickDay} from '../lib/allCityNo';
+import Explain from './Explain';
 
 const beirut=(v:string|null)=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Asia/Beirut',dateStyle:'medium',timeStyle:'short'})+' Beirut':'—';
 const STATE_TONE:Record<string,string>={open:'text-accent',won:'text-good',lost:'text-bad'};
@@ -58,7 +59,7 @@ export default function AllCityNoPanel(){
  const data=q.data;
  return <section className="space-y-3 rounded-lg border border-border bg-panel p-4 text-xs" aria-label="All-City NO price filter">
   <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">All-City NO price filter · paper</h2><button className="text-accent" onClick={q.refresh}>Refresh</button></div>
-  <p className="text-muted">A separate paper strategy, not part of FreezeLedger&apos;s ledgers. For each target date: every city&apos;s first d1_eve call, both direct quotes within 120 s of its freeze, NO bought across at most the three cheapest asks at $4.97-$5.00 all-in, and an entry only at 6¢ or more over a fixed 47-city prior. The first city to qualify by quote time is taken, not the biggest edge. $30 bankroll, one main entry a day. Up to two more cities that pass the same checks are marked secondary and tertiary; they are tracked apart and draw on no cash. Picks appear on the hourly run after a city qualifies. Prices are <strong>historical checkpoint quotes, not live</strong>. No order is placed.</p>
+  <Explain><p className="text-muted">A separate paper strategy, not part of FreezeLedger&apos;s ledgers. For each target date: every city&apos;s first d1_eve call, both direct quotes within 120 s of its freeze, NO bought across at most the three cheapest asks at $4.97-$5.00 all-in, and an entry only at 6¢ or more over a fixed 47-city prior. The first city to qualify by quote time is taken, not the biggest edge. $30 bankroll, one main entry a day. Up to two more cities that pass the same checks are marked secondary and tertiary; they are tracked apart and draw on no cash. Picks appear on the hourly run after a city qualifies. Prices are <strong>historical checkpoint quotes, not live</strong>. No order is placed.</p></Explain>
   {q.error?<PrivateSideAccess error={q.error} purpose="archive"/>:q.loading&&!data?<p className="text-muted">Loading All-City NO…</p>:data&&<>
    <p>Available <strong>{fmtUsd(data.balance.available)}</strong> of {fmtUsd(data.balance.start)} · settled <span className={pnlColor(data.balance.realized)}>{fmtUsd(data.balance.realized,{signed:true})}</span> · open at cost {fmtUsd(data.balance.openCost)} · {data.balance.entries} entries · {data.balance.won} won · {data.balance.lost} lost · {data.balance.open} open</p>
    <p>Secondary and tertiary: {data.extras.picks} picks · {data.extras.won} won · {data.extras.lost} lost · {data.extras.open} open · settled <span className={pnlColor(data.extras.realized)}>{fmtUsd(data.extras.realized,{signed:true})}</span></p>

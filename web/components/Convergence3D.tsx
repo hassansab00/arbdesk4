@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Empty } from "./charts";
 import { fmtTemp, type Unit } from "@/lib/units";
+import Explain from './Explain';
 
 /**
  * The forecast funnel, in three real dimensions.
@@ -262,7 +263,7 @@ export default function Convergence3D({
           </div>
         ))}
       </div>
-      <p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
+      <Explain><p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
         <strong className="text-text">How to read it.</strong> Follow one coloured line{" "}
         <strong className="text-text">left to right</strong>. It starts a week out and counts
         down — 7, 6, 5 … 1 — to <strong className="text-text">zero</strong>, the day itself, at
@@ -274,7 +275,7 @@ export default function Convergence3D({
         thing that got paid — filled and green if that model&apos;s last call landed in the same
         bucket the day settled in, hollow and red if it missed by a line. The grey planes are
         those bucket lines.
-      </p>
+      </p></Explain>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ maxHeight: H * 1.4 }} role="img"
            aria-label="Forecast convergence by lead day, temperature and resolution day">
         {/* bucket planes: what the market actually pays on */}

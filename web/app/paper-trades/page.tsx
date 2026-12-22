@@ -15,6 +15,7 @@ import { paperAction, paperRead, runPaperWorker, describeWorker } from '@/lib/pa
 import { supabase } from '@/lib/supabase';
 import { useQuery } from '@/lib/useQuery';
 import { fmtUsd, fmtPrice } from '@/lib/format';
+import Explain from '../../components/Explain';
 
 type Account = { account_id:string; name:string; cash:number; reserved_cash:number; mode:string; entries_paused:boolean; policy:{strategies?:string[];cities?:string[];max_plan_usd?:number;max_exposure_usd?:number;min_edge?:number}; policy_version:number;
   // From the route's counts (WXPredict build P.3: paper_trades, paper_positions,
@@ -249,7 +250,7 @@ export default function PaperTradesPage() {
         if(made){setShowNewDesk(false);setNewDesk(BLANK_DESK);}
       }}>
         <h2 className="font-semibold">New paper desk</h2>
-        <p className="text-xs text-muted">Its own cash, strategies, cities and limits — nothing is shared with the desk already running. It is created <strong>paused</strong> whatever you choose below, so it will not act until you press Start.</p>
+        <Explain><p className="text-xs text-muted">Its own cash, strategies, cities and limits — nothing is shared with the desk already running. It is created <strong>paused</strong> whatever you choose below, so it will not act until you press Start.</p></Explain>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-sm">Name<Hint text={H.name}/>
@@ -347,7 +348,7 @@ export default function PaperTradesPage() {
         <span className="text-xs font-normal text-muted">{showArchived?'Hide':'Show'}</span>
       </button>
       {showArchived&&<>
-        <p className="text-xs text-muted">Off the switcher and stopped. Every trade, order and activity row is still there — restoring an archived desk brings all of it back, still paused. A retired desk cannot be restored.</p>
+        <Explain><p className="text-xs text-muted">Off the switcher and stopped. Every trade, order and activity row is still there — restoring an archived desk brings all of it back, still paused. A retired desk cannot be restored.</p></Explain>
         {archived.data.map(d=><div key={d.account_id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-sm">
           <span>{d.name} <span className="text-muted">— {d.status==='retired'?'retired':d.mode}</span></span>
           {d.status==='retired'?<span className="text-xs text-muted">Kept as history; never trades again.</span>:

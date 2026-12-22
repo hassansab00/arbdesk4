@@ -16,6 +16,7 @@ import { useExecutionLimits } from "@/lib/useExecutionLimits";
 import { feeRateAt } from "@/lib/costs";
 import { LADDER_SOURCE_LABEL, VOLUME_SOURCE_LABEL, type Opportunity } from "@/lib/types";
 import ReasoningPanel, { useReasoning } from "@/components/Reasoning";
+import Explain from '../../components/Explain';
 
 /**
  * The Board, in the shape ArbDesk 1 had it, with what AD4 knows that AD1 did
@@ -291,12 +292,12 @@ export default function BoardPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold">Board</h1>
-          <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+          <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
             One city&apos;s full bucket ladder, priced in <b>probability</b> as well as cents — a
             price in cents <em>is</em> an implied probability, and the trade is the gap between two
             of them. <b>Model %</b> is AD4&apos;s own read from forecast skill; type over it in{" "}
             <b>Your %</b> where you disagree, and every figure below re-weights to your number.
-          </p>
+          </p></Explain>
         {/* WHAT THIS PAGE STANDS ON. A thin page and an unfed page look
             identical, and only one of them is worth investigating. */}
         <div className="mt-2">
@@ -561,13 +562,13 @@ export default function BoardPage() {
         )}
       </DataState>
 
-      <p className="max-w-3xl text-[11px] leading-relaxed text-muted">
+      <Explain><p className="max-w-3xl text-[11px] leading-relaxed text-muted">
         Nothing here places an order. Fills are capped at each bucket&apos;s measured{" "}
         <b>Depth</b> — a stake larger than the book buys the book, not the stake, and the ticket says
         so rather than quoting an imaginary fill. Fees are the real taker schedule,{" "}
         <code>shares × 0.05 × p × (1 − p)</code>, taken out of the stake. Resting a limit order
         instead pays zero and earns a rebate.
-      </p>
+      </p></Explain>
     </div>
   );
 }

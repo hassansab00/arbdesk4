@@ -26,6 +26,7 @@ import {
   bucketShares, ENSEMBLE_MODELS, ensembleUrl, memberMaxima, runTimes, summarise,
   type EnsembleJson, type EnsembleModel, type EnsembleSummary,
 } from "@/lib/ensemble";
+import Explain from './Explain';
 
 /**
  * ONE CITY, EVERYTHING THE DESK KNOWS ABOUT ITS DAY (Hassan, 10 Oct: "once i
@@ -332,11 +333,11 @@ export default function CityPopup({
         {/* THE ENSEMBLE */}
         <section className="mt-3 rounded border border-border bg-panel2 p-2">
           <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Temperature ensemble</h3>
-          <p className="mb-1.5 text-[11px] text-muted">
+          <Explain><p className="mb-1.5 text-[11px] text-muted">
             Every member&rsquo;s maximum over the city&rsquo;s own day (00-23 local), asked of Open-Meteo just now.
             Raw model output at the model&rsquo;s grid point, not corrected to the settlement station
             {floorC !== null ? <>; the bucket shares count a member below the station&rsquo;s {fmtTemp(floorC, u)} so far as {fmtTemp(floorC, u)}</> : null}.
-          </p>
+          </p></Explain>
           <div className="grid gap-2 sm:grid-cols-2">
             {ENSEMBLE_MODELS.map((m) => {
               const e = ens[m.key];

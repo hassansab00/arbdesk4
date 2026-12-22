@@ -14,6 +14,7 @@ import { fmtTemp, fmtTempDelta, fmtBandRange, type Unit } from "@/lib/units";
 import { fmtCityHour, displayTz } from "@/lib/time";
 import { findCover } from "@/lib/cover";
 import type { CityStats, Opportunity } from "@/lib/types";
+import Explain from '../../components/Explain';
 
 /**
  * City Monitor: the cities you chose, each as a card that opens.
@@ -204,12 +205,12 @@ export default function MonitorPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-lg font-semibold">City Monitor</h1>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
           A temperature is not a number, it is a <b>trajectory</b>. The same 28.4&nbsp;°C an hour
           before peak is a buy after 26.9 / 27.7 / 28.4 and a sell after 29.1 / 28.8 / 28.4 — and
           the level alone cannot tell you which. Each card is the glance; open one for the trace,
           the measured climb profile, every bucket&apos;s price over 48 hours, and the ladder.
-        </p>
+        </p></Explain>
         {/* WHAT THIS PAGE STANDS ON. A thin page and an unfed page look
             identical, and only one of them is worth investigating. */}
         <div className="mt-2">

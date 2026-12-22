@@ -14,6 +14,7 @@ import { heatColor, heatWord, REGION_COLOR } from "@/lib/heat";
 import { regionFromCity } from "@/lib/region";
 import { fmtCompactUsd, fmtPp } from "@/lib/format";
 import type { CityStats } from "@/lib/types";
+import Explain from '../../components/Explain';
 
 /**
  * The desk, seen from orbit.
@@ -160,7 +161,7 @@ export default function GlobePage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-lg font-semibold">Globe</h1>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
           Every city the desk covers, under real daylight. The lit side is daytime <b>now</b>; the
           maxima this desk trades are made in the few hours around each city&apos;s solar afternoon,
           and that band sweeps west all day. A pulsing ring is a city inside its measured peak
@@ -168,7 +169,7 @@ export default function GlobePage() {
           deviations — the only form comparable between Chicago and Beirut. Drag to turn it — it follows your hand — scroll or use +/− to zoom, and click a
           city to open it underneath without leaving the globe. Each city carries a small tower:
           entry, win, skill, climb.
-        </p>
+        </p></Explain>
         {/* WHAT THIS PAGE STANDS ON. A thin page and an unfed page look
             identical, and only one of them is worth investigating. */}
         <div className="mt-2">
@@ -319,13 +320,13 @@ export default function GlobePage() {
               s7 being a guess. */}
           <PeakCoverage />
 
-          <p className="mt-3 max-w-3xl text-[10px] leading-relaxed text-muted">
+          <Explain><p className="mt-3 max-w-3xl text-[10px] leading-relaxed text-muted">
             The lighting uses the standard low-precision solar model — declination from the day of
             year, hour angle from UTC, no equation of time — so the terminator is right to within a
             few minutes. It is orientation, not evidence: every peak window on this page comes from{" "}
             <code>derived_weather_peak</code>, which is measured per city and month from this
             desk&apos;s own archive, and nothing here is computed from the lighting.
-          </p>
+          </p></Explain>
         </>
       </DataState>
     </div>
@@ -387,11 +388,11 @@ function PeakCoverage() {
           {open ? "hide" : "show each city"}
         </button>
       </div>
-      <p className="mt-0.5 max-w-3xl text-[11px] leading-relaxed text-muted">
+      <Explain><p className="mt-0.5 max-w-3xl text-[11px] leading-relaxed text-muted">
         Measured from this desk&apos;s own archive, per city and calendar month. The <b>window</b> is
         how much the peak moves: a city with a 1.5-hour window can be timed to the hour, and one with
         six hours cannot be timed at all — which is a real answer, not a gap.
-      </p>
+      </p></Explain>
       {open && (
         <div className="mt-2 overflow-x-auto rounded border border-border">
           <table className="w-full text-xs">

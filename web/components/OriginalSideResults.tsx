@@ -5,6 +5,7 @@ import {useQuery} from '../lib/useQuery';
 import {fmtDateTime} from '../lib/time';
 import {predictionLabel,sideEvidenceLabel,sideMoney,SIDE_TIMES,type HistoryIdentity,type OriginalSideCall,
  type SideDesk,type SideHistory,type SideMode,type SideResult,type TradeSide} from '../lib/originalSides';
+import Explain from './Explain';
 
 type Preferences={mode:SideMode;stake:string;account:string;setMode:(v:SideMode)=>void;setStake:(v:string)=>void;setAccount:(v:string)=>void};
 const Context=createContext<Preferences>({mode:'recorded',stake:'10',account:'',setMode:()=>{},setStake:()=>{},setAccount:()=>{}});
@@ -128,7 +129,7 @@ export function OriginalSideHistory({cities,checkpoint,account:accountOverride}:
  useEffect(()=>setOffset(0),[cities?.join(','),checkpoint,account,days,from,to]);
  return <div className="space-y-2">
   <p className="text-xs font-medium">Evidence-linked original checkpoint calls · pending and settled</p>
-  <p className="text-[11px] text-muted">Native Day ahead is D−1 09:00 local. The legacy last-pre-midnight history above remains a separate cohort. These trade rows do not alter its accuracy totals.</p>
+  <Explain><p className="text-[11px] text-muted">Native Day ahead is D−1 09:00 local. The legacy last-pre-midnight history above remains a separate cohort. These trade rows do not alter its accuracy totals.</p></Explain>
   <OriginalSideControls/>
   {query.data?.capacity?.capture_allowed===false&&<p className="text-xs text-warn">New quote capture is held at the private evidence storage limit. Retained evidence and settlement recovery remain available.</p>}
   <div className="flex flex-wrap gap-3 text-xs"><label>Past dates + upcoming local targets <select className="input" value={days} onChange={e=>{const n=Number(e.target.value);setDays(n);setFrom(new Date(Date.now()-(n-1)*86400000).toISOString().slice(0,10));setTo(new Date(Date.now()+2*86400000).toISOString().slice(0,10));}}><option value={7}>7 past days</option><option value={14}>14 past days</option><option value={30}>30 past days</option></select></label>

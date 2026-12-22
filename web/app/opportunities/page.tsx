@@ -19,6 +19,7 @@ import type { ReliabilityBucket } from "@/lib/calibration";
 import { useExecutionLimits } from "@/lib/useExecutionLimits";
 import { DayPath, LivePrices, StrategyMirror, WindowPill } from "@/components/TradeTiming";
 import type { CityDayPlan, OpportunityContext, TradePlan } from "@/lib/types";
+import Explain from '../../components/Explain';
 
 /**
  * An opportunity is a TRADE, not a row of statistics.
@@ -211,7 +212,7 @@ export default function OpportunitiesPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold">Opportunities</h1>
-          <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+          <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
             Every band where the model and the market disagree by more than the cost of trading,
             best first. Every money figure on a card is the <strong className="text-text">fill you
             would actually get</strong>: the stake is walked through the real ask ladder, the
@@ -228,7 +229,7 @@ export default function OpportunitiesPage() {
                 ? `The measured calibration haircut is moving ${adjusted} of ${ranked.length} cards.`
                 : `The calibration haircut is measured and applies to none of these yet — no decile's realised rate is far enough from its stated one to clear its own 95% interval.`
               : "Calibration reliability has not loaded."}
-          </p>
+          </p></Explain>
         {/* WHAT THIS PAGE STANDS ON. A thin page and an unfed page look
             identical, and only one of them is worth investigating. */}
         <div className="mt-2">

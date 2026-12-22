@@ -4,6 +4,7 @@ import {useState} from 'react';
 import { useQuery } from '@/lib/useQuery';
 import { paperRead } from '@/lib/paperSupabase';
 import { dayMaxCap, dayMaxStatus, DAY_MAX_TIMES, type DayMaxData } from '@/lib/dayMax';
+import Explain from './Explain';
 
 export default function DayMaxPrediction({openLedger}:{openLedger:(id:string)=>void}) {
   const q=useQuery<DayMaxData>(()=>paperRead('day_max'),[],60000);
@@ -20,7 +21,7 @@ export default function DayMaxPrediction({openLedger}:{openLedger:(id:string)=>v
     {!d&&q.loading&&<p>Loading strategy…</p>}
     {d&&<>
       <p className="text-sm">{d.cities.length} selected cities · $10 per city daily, including fees · maximum ${cap??'—'} per settlement date.</p>
-      <p className="text-sm text-muted">Buys YES on the original frozen prediction’s top bucket once per city and date, then holds through settlement. This measures following the forecast, including picks without a positive price edge. Each city uses one fixed early checkpoint. Evening-before is 18:00 local; day-ahead takes the last complete forecast before local midnight and receives its immutable receipt in the next hourly run. Entries at or after the saved expected peak are refused. Cash, risk rails and live book depth can reduce or block a fill.</p>
+      <Explain><p className="text-sm text-muted">Buys YES on the original frozen prediction’s top bucket once per city and date, then holds through settlement. This measures following the forecast, including picks without a positive price edge. Each city uses one fixed early checkpoint. Evening-before is 18:00 local; day-ahead takes the last complete forecast before local midnight and receives its immutable receipt in the next hourly run. Entries at or after the saved expected peak are refused. Cash, risk rails and live book depth can reduce or block a fill.</p></Explain>
       <p className="text-xs text-muted">Activated: {d.activated_at?new Date(d.activated_at).toLocaleString():'not yet'} · Last worker: {d.last_run?`${new Date(d.last_run.logged_at).toLocaleString()} (${d.last_run.status})`:'waiting for first hourly run'}{d.last_run?.detail.waiting?` · ${d.last_run.detail.waiting}`:''}</p>
       <details><summary className="cursor-pointer text-sm">Selected cities and entry times</summary>
         <p className="text-xs text-muted my-2">One choice per city, selected by hit rate on the same settled dates for day-ahead and evening-before; ties use evening-before. Historical day-ahead calls lack server freeze receipts and are diagnostic only. This paper experiment tests the choices prospectively; historical differences do not establish an edge or profitability. Times use each city’s timezone. A complete cycle offers one opportunity per city; missing forecasts, books or cash can prevent a trade.</p>

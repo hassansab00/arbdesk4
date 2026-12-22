@@ -7,6 +7,7 @@ import { DataState } from "@/components/DataState";
 import { LineChart, Empty } from "@/components/charts";
 import { fmtPct, fmtPp } from "@/lib/format";
 import { fmtResolutionDate } from "@/lib/time";
+import Explain from './Explain';
 
 /**
  * What the desk has learned about itself.
@@ -213,14 +214,14 @@ export default function ModelAnalytics() {
         aside={<CalibrationKey />}
         explain={
           <>
-            <p>
+            <Explain><p>
               <strong className="text-text">The question.</strong> The desk does not predict
               temperatures, it prices <em>probabilities</em>: &ldquo;this band has a 30% chance&rdquo;.
               A probability is only worth anything if it is <em>honest</em> — if the things it
               calls 30% happen about 30% of the time. That is what calibration means, and it is a
               completely different question from being accurate.
-            </p>
-            <p>
+            </p></Explain>
+            <Explain><p>
               <strong className="text-text">How to read it.</strong> Every band the desk has ever
               priced is put in a bucket by what the model claimed, then we count how many of them
               actually happened. Take the bucket where the model said <b>30%</b>. If 30 out of
@@ -228,22 +229,22 @@ export default function ModelAnalytics() {
               only <b>18</b> won, the dot sits below the line: the model says 30% and means 18%,
               so it is <b>overconfident</b> and every edge computed from it is overstated. If{" "}
               <b>42</b> won, it is underconfident and the desk is leaving money on the table.
-            </p>
-            <p>
+            </p></Explain>
+            <Explain><p>
               <strong className="text-text">Why it is not the same as being accurate.</strong> A
               model can have an excellent temperature error and still be badly calibrated — right
               about the middle and far too sure of itself about the spread. That failure is
               invisible in every error metric and shows up here and nowhere else. When it appears,{" "}
               <code>scripts/calibration.py</code> fits a correction and the desk stops overstating
               its edge; <code>sql/ad4_45</code> does the same for the width of the distribution.
-            </p>
-            <p>
+            </p></Explain>
+            <Explain><p>
               <strong className="text-text">What to do about it.</strong> On the diagonal: nothing,
               trade the edges as computed. Consistently below: the desk is over-betting and every
               position should be smaller until the correction lands. Consistently above: it is
               under-betting. A curve built on fewer than {MIN_FOR_A_CURVE} settled outcomes is
               noise, so it is not drawn at all rather than drawn faintly.
-            </p>
+            </p></Explain>
           </>
         }
         emptyBody={<>Needs venue-verified bands. The settlement collector first requires Gamma and CLOB to agree on the complete ladder; the <b>Databank</b> action then freezes the result. Unverified history stays archived but cannot train this curve. Under {MIN_FOR_A_CURVE} outcomes the curve is noise dressed as evidence, so it is not drawn.</>}
@@ -260,14 +261,14 @@ export default function ModelAnalytics() {
         q={edge} isEmpty={(edge.data?.length ?? 0) === 0}
         explain={
           <>
-            <p>
+            <Explain><p>
               <strong className="text-text">What &ldquo;edge&rdquo; is.</strong> When the market
               prices a band at <b>30c</b> and the desk&apos;s model says it has a <b>38%</b> chance,
               the desk is claiming <b>8 percentage points of edge</b>: it believes it is buying
               something worth 38c for 30c. That number is a <em>prediction about profit</em>, and
               like any prediction it can be wrong.
-            </p>
-            <p>
+            </p></Explain>
+            <Explain><p>
               <strong className="text-text">What this table checks.</strong> Every settled band is
               grouped by how much edge was claimed on it, and then we ask what those bands
               actually returned. <b>Claimed</b> is what the desk said it was getting.{" "}
@@ -275,23 +276,23 @@ export default function ModelAnalytics() {
               if 38 of them win, you paid $30 and collected $38, and realised matches claimed. If
               only 31 win, you collected $31 — the claim was 8 pp and the reality was 1 pp, and{" "}
               <b>seven points of the edge were imaginary</b>.
-            </p>
-            <p>
+            </p></Explain>
+            <Explain><p>
               <strong className="text-text">Why it is split by size.</strong> The interesting
               failure is not being wrong everywhere — it is being right about small edges and
               wrong about big ones. A 2 pp claim that realises 2 pp and a 20 pp claim that
               realises −4 pp average out to something that looks fine, and they mean opposite
               things: a huge claimed edge is usually the model misunderstanding a market rather
               than beating it. Split by bucket, that shows immediately.
-            </p>
-            <p>
+            </p></Explain>
+            <Explain><p>
               <strong className="text-text">What to do about it.</strong> Realised tracking
               claimed down the column: the model is real, trade it. Realised falling away in the
               large-edge rows only: cap the size the desk will take on a big claimed edge, because
               those are the ones it is wrong about. Realised negative across the board: the edge
               is not there and the fee and slippage model is eating it — check the fill
               assumptions on Goals before the model.
-            </p>
+            </p></Explain>
           </>
         }
         emptyBody={<>Needs settled bands. Same source as calibration above.</>}
@@ -502,10 +503,10 @@ function CalibrationChart({ rows }: { rows: Calib[] }) {
           { label: "the model", color: "#4f8cff", points: pts },
         ]}
       />
-      <p className="mt-1 text-[11px] text-muted">
+      <Explain><p className="mt-1 text-[11px] text-muted">
         Above the dashed line the model is <b>under</b>-confident; below it, over-confident. A
         consistent gap is correctable — <code>scripts/calibration.py</code> fits it.
-      </p>
+      </p></Explain>
     </div>
   );
 }
@@ -524,11 +525,11 @@ function ClimbChart({ rows }: { rows: Climb[] }) {
           { label: "p10", color: "#ffb020", dashed: true, points: rows.map((r) => ({ x: r.local_hour, y: r.climb_left_p10_c ?? 0 })) },
         ]}
       />
-      <p className="mt-1 text-[11px] text-muted">
+      <Explain><p className="mt-1 text-[11px] text-muted">
         Where the blue line reaches zero is when this city&apos;s day is normally over. The band
         between p10 and p90 is how much that varies — a wide band means the hour tells you less
         than it looks.
-      </p>
+      </p></Explain>
     </div>
   );
 }

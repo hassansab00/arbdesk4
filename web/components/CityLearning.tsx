@@ -3,6 +3,7 @@
 import { supabase } from "@/lib/supabase";
 import { useQuery } from "@/lib/useQuery";
 import { fmtTempDelta, type Unit } from "@/lib/units";
+import Explain from './Explain';
 
 type Learning = {
   as_of: string; training_days: number; pooled: boolean;
@@ -36,8 +37,8 @@ export default function CityLearning({ cityKey, unit }: { cityKey: string; unit:
         {" "}{cal.applies ? "Passed the later-date calibration check" : `Held: ${cal.reason}`}.
         {" "}{cal.n_validation} validation days.
       </p> : <p className="mt-1 text-muted">Blend calibration is awaiting its first completed fit.</p>}
-      <p className="mt-1 text-[10px] text-muted">New widths must improve on later dates before use. The weather
-        differences in the day reviews describe each hit or miss; they do not prove its cause.</p>
+      <Explain><p className="mt-1 text-[10px] text-muted">New widths must improve on later dates before use. The weather
+        differences in the day reviews describe each hit or miss; they do not prove its cause.</p></Explain>
     </> : <p className="text-muted">{q.loading ? "Loading learning status…" : "No completed city fit yet."}</p>}
     <div className="mt-2 border-t border-border pt-2">
       <p className="font-semibold">Forward results of served widths</p>
@@ -51,8 +52,8 @@ export default function CityLearning({ cityKey, unit }: { cityKey: string; unit:
             {" · "}log loss {Number(f.log_loss).toFixed(3)}</p>}
           <p className="break-all text-[10px] text-muted">{f.width_version}</p>
         </div>)}
-      <p className="mt-1 text-[10px] text-muted">Original checkpoint calls only, graded after the local day ends
-        and the venue confirms the winner. These scores do not establish improvement over the earlier width.</p>
+      <Explain><p className="mt-1 text-[10px] text-muted">Original checkpoint calls only, graded after the local day ends
+        and the venue confirms the winner. These scores do not establish improvement over the earlier width.</p></Explain>
     </div>
   </section>;
 }

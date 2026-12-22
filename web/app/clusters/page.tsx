@@ -13,6 +13,7 @@ import { fmtCityHour, displayTz, tzLabel } from "@/lib/time";
 import { heatColor, heatWord, REGION_COLOR } from "@/lib/heat";
 import { regionFromCity, type Region } from "@/lib/region";
 import type { CityStats } from "@/lib/types";
+import Explain from '../../components/Explain';
 
 /**
  * City Clusters: what each city IS, not just how much it trades.
@@ -153,14 +154,14 @@ export default function ClustersPage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-lg font-semibold">City Clusters</h1>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
           <b>Colour is hotness against each city&apos;s own normal, in standard deviations</b> — the
           only form comparable across cities. +3&nbsp;°C is a warm afternoon in Chicago and a
           once-in-years event in Beirut, so degrees alone would rank cities by how continental their
           climate is. The ring is the region, size is 24h traded volume, and a pulsing ring means the
           peak window is open there right now. Baseline is every year&apos;s observations within ten
           days of today&apos;s date; a city without enough history shows grey and says so.
-        </p>
+        </p></Explain>
 
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-muted">
           <span>
@@ -312,12 +313,12 @@ export default function ClustersPage() {
         {/* ---- the two axes that actually decide a city ------------------ */}
         <section className="rounded border border-border bg-panel p-3">
           <h2 className="text-sm font-semibold">Predictability against scale</h2>
-          <p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
+          <Explain><p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
             The two things that decide whether a city is worth trading, on one plot. Left is a city
             the model knows; right is a city that trades. <b>The bottom-right corner is where the
             money is</b> — low forecast error and real volume. A city high on the left is
             unpredictable and illiquid, and no edge shown there should be believed.
-          </p>
+          </p></Explain>
           <Scatter
             height={280}
             logX
@@ -421,11 +422,11 @@ export default function ClustersPage() {
           </table>
         </section>
 
-        <p className="text-[11px] text-muted">
+        <Explain><p className="text-[11px] text-muted">
           Peak windows are shown on the city&apos;s clock with yours beside them — a daily maximum
           happens in that city&apos;s afternoon wherever you are reading this. Your clock is{" "}
           <b>{tzLabel(displayTz())}</b>; change it in the masthead.
-        </p>
+        </p></Explain>
       </DataState>
     </div>
   );

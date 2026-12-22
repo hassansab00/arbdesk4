@@ -9,6 +9,7 @@ import { Freshness, FreshnessRow } from "@/components/Provenance";
 import { rowsText } from "@/lib/useFreshness";
 import { fmtInt, fmtPct, fmtUsd, pnlColor } from "@/lib/format";
 import type { BacktestRun } from "@/lib/types";
+import Explain from '../../components/Explain';
 
 interface ResultRow { run_id: string; scope: string; data: any; }
 
@@ -242,7 +243,7 @@ export default function BacktestPage() {
           </button>
           {queueError && <ErrorBox message={queueError} compact />}
           {queueMsg && <div className="rounded border border-good/50 bg-good/10 p-2 text-[11px] text-good">{queueMsg}</div>}
-          <p className="text-[10px] text-muted">Run from GitHub Actions → Backtest — no Vercel function, and no polling: a job that checks every 10 minutes and usually finds nothing costs a billed minute each time. See docs/compute_budget.md.</p>
+          <Explain><p className="text-[10px] text-muted">Run from GitHub Actions → Backtest — no Vercel function, and no polling: a job that checks every 10 minutes and usually finds nothing costs a billed minute each time. See docs/compute_budget.md.</p></Explain>
         </div>
 
         <div>

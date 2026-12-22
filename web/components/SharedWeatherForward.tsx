@@ -1,5 +1,6 @@
 "use client";
 import { useQuery } from "@/lib/useQuery";
+import Explain from './Explain';
 interface Call {
   city_key: string; target_date: string; checkpoint: string; decided_at: string; frozen_at: string;
   top_probability: number; hit: boolean | null;
@@ -32,7 +33,7 @@ export default function SharedWeatherForward() {
       <h2 className="text-sm font-semibold">Shared weather model · forward test</h2>
       <button className="text-xs text-accent" onClick={q.refresh}>Refresh</button>
     </div>
-    <p className="text-xs text-muted">One model combines forecast state and received hourly weather across all cities. These test calls freeze separately. The main city cards and trading engine still use their recorded production model. Historical research scores do not enter this test.</p>
+    <Explain><p className="text-xs text-muted">One model combines forecast state and received hourly weather across all cities. These test calls freeze separately. The main city cards and trading engine still use their recorded production model. Historical research scores do not enter this test.</p></Explain>
     {q.error ? <p role="alert" className="text-xs text-warn">{q.error}</p>
       : q.loading && !data ? <p className="text-xs text-muted">Loading frozen calls…</p>
       : !model ? <p className="text-xs text-muted">No model registered yet. No forward accuracy is claimed.</p>

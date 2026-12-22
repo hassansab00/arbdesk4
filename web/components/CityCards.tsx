@@ -20,6 +20,7 @@ import FrozenCallPanel from "@/components/FrozenCallPanel";
 import { readFrozenCalls, selectedFrozenCall, type FrozenCall } from "@/lib/frozenCalls";
 import CityTimingBadge from "@/components/CityTimingBadge";
 import { checkpointReference, readCardTimingReports, type TimingReportRow } from "@/lib/cityManualGuide";
+import Explain from './Explain';
 
 /**
  * ONE CARD PER CITY: the call, at a glance, for the market you can still trade.
@@ -159,7 +160,7 @@ export default function CityCards({ onPick, onRefreshStatus, cities, moment = "d
           <RefreshButton job="P2.1_relearn" label="Reprice now" body={{ only: "prediction" }} onDone={reload} />
         </div>
       </div>
-      <p className="max-w-3xl text-xs leading-relaxed text-muted">
+      <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
         For each city, the market it can still trade. The <b className="text-text">frozen pick</b> follows
         the selected moment and trade date; later forecasts do not replace it. Below it, the
         <b className="text-text"> live forecast pick</b> can change as forecasts and observations arrive.
@@ -169,7 +170,7 @@ export default function CityCards({ onPick, onRefreshStatus, cities, moment = "d
         <b className="text-text">Reload</b> re-reads the stored rows (refreshed at :12 and :42 and after
         each pipeline run). <b className="text-text">Reprice now</b> runs the Intraday pipeline on
         GitHub Actions; press Reload once it has finished.
-      </p>
+      </p></Explain>
       {sideErrors.length > 0 && (
         <p className="text-[11px] text-bad">
           Could not read {sideErrors.map(([n, e]) => `${n} (${e})`).join("; ")}. The cards show the rest.

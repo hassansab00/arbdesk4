@@ -36,6 +36,7 @@ import {
   forwardRows, groupScorecard, pendingDays, largestLeans, forecastEvidence,
   type CheckpointScoreRow, type ForwardLadderRow, type MarketDay, type PendingDay,
 } from "@/lib/predictive";
+import Explain from '../../components/Explain';
 
 /**
  * PREDICTIVE - the same question asked in both directions.
@@ -614,13 +615,13 @@ function PredictiveContent() {
       <PredictiveSectionNav />
       <div id="predictive-overview" className="scroll-mt-20" tabIndex={-1}>
         <h1 className="text-lg font-semibold">Predictive</h1>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
           The same question in both directions. <strong className="text-text">Forward</strong>: what
           the desk expects, which bucket that lands in, and what the market is charging for it.
           <strong className="text-text"> Backward</strong>: when it expected that before, was it
           right — and separately, did being right pay. Those are different questions with different
           answers, because entry price, fees and fill size all sit between them.
-        </p>
+        </p></Explain>
         {/* WHAT THIS PAGE STANDS ON. A thin page and an unfed page look
             identical, and only one of them is worth investigating. */}
         <div className="mt-2">
@@ -680,7 +681,7 @@ function PredictiveContent() {
       {/* ======================================================== 1. FORWARD == */}
       <section id="predictive-outlook" tabIndex={-1} className="scroll-mt-20 space-y-2">
         <h2 className="text-sm font-semibold">What the desk expects</h2>
-        <p className="max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
           One row per city-day still open. The bucket the model puts most weight on, what the
           market charges for that bucket, and the largest tradeable edge anywhere on the ladder.
           A row with no probability has a forecast but no priced market yet. <b>Priced centre</b>{" "}
@@ -688,7 +689,7 @@ function PredictiveContent() {
           <b>raw forecast</b> is the public forecast the engine started from. The <b>most likely
           bucket</b> is the peak of the published distribution, which need not be the bucket the
           centre falls in (a centre held at the day&apos;s observed maximum can sit below the peak).
-        </p>
+        </p></Explain>
         {forward.length > 0 && (
           <p className="text-[11px] text-muted">
             All {fmtInt(forward.length)} open city-days across {fmtInt(forwardCities)} cities, soonest
@@ -806,14 +807,14 @@ function PredictiveContent() {
             ))}
           </select>
         </div>
-        <p className="max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
           Depth is how many days before resolution, height is temperature, width is the
           resolution day. Each ribbon is one model walking from what it said a week out to what it
           said that morning; the green bar is what actually happened. A good model&apos;s ribbons
           narrow toward that bar. A biased one runs parallel to it and never arrives — and those
           two look identical in a table of mean error. The shaded planes are the real bucket
           boundaries, because a 0.6 °C miss across a line loses and a 0.9 °C miss inside one wins.
-        </p>
+        </p></Explain>
         {/* The planes are their own read (v_city_ladder_edges): a failed one is
             said, not drawn as a funnel without its buckets (Codex on #334). */}
         <DataState
@@ -849,7 +850,7 @@ function PredictiveContent() {
             ))}
           </select>
         </div>
-        <p className="max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
           Every settled day for this city: the bucket the desk called <b>before the day
           began</b>, and the bucket that actually paid. The call is the last probability the
           desk computed before the city&apos;s local midnight — never one made after the day&apos;s
@@ -859,7 +860,7 @@ function PredictiveContent() {
           The market is set beside it only on days both sides priced the winning bucket before
           the day, scored on the buckets both priced, each renormalised over that set — scoring
           each side over whatever it happened to price flatters whichever priced less.
-        </p>
+        </p></Explain>
         {activeCity && (
           <p className="text-[11px] text-muted">
             Settles on{" "}
@@ -1064,7 +1065,7 @@ function PredictiveContent() {
             the only question that decides whether the rest of this page is worth reading
           </span>
         </div>
-        <p className="max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
           Every settled day, one dot per public forecast model (the raw forecasts the engine starts
           from — {accuracy.models.length ? accuracy.models.join(", ") : "nws and Open-Meteo"} — not
           the priced centre): what each said a day out against what the day actually did. On the diagonal is a perfect call; above it the day came in hotter than said, below
@@ -1073,7 +1074,7 @@ function PredictiveContent() {
           <strong className="text-text">Bias and error are read separately</strong>: a forecast that
           is 1.5 °C hot every day is a correction you can apply, and one that is 1.5 °C off in
           random directions is not. The numbers below split them.
-        </p>
+        </p></Explain>
 
         <DataState
           relation="v_forecast_convergence"
@@ -1182,11 +1183,11 @@ function PredictiveContent() {
                       <BiasBar key={c.city} city={c.city} bias={c.bias} n={c.n} max={accuracy.maxCityBias} />
                     ))}
                   </div>
-                  <p className="mt-1.5 text-[10px] leading-snug text-muted">
+                  <Explain><p className="mt-1.5 text-[10px] leading-snug text-muted">
                     A city with a consistent lean is a correction waiting to be applied, not noise —
                     it is exactly what the fitted model in <code>derived_weather_model</code> exists
                     to absorb.
-                  </p>
+                  </p></Explain>
                 </div>
               )}
             </div>
@@ -1200,12 +1201,12 @@ function PredictiveContent() {
           <h2 className="text-sm font-semibold">How fast the forecast decays</h2>
           <Freshness relation="v_prediction_scorecard_all" />
         </div>
-        <p className="max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
           The same error, split by how far ahead the call was made. A model that is sharp tomorrow
           and useless on Friday averages out to &ldquo;fine&rdquo; — this is the only place that
           shows. The practical use is picking the lead day at which to stop trusting it: where the
           line crosses one bucket wide, the forecast has stopped resolving which bucket wins.
-        </p>
+        </p></Explain>
         {evidenceQ.error ? <p role="alert" className="text-xs text-warn">Evidence counts unavailable: {evidenceQ.error}</p>
           : evidenceQ.data?.[0]?.sampled_at && <p className="text-xs text-muted">Evidence counts sampled {fmtAge(evidenceQ.data[0].sampled_at)}; refreshed on the existing page cadence.</p>}
         {unverifiedNote}
@@ -1247,7 +1248,7 @@ function PredictiveContent() {
             ))}
           </select>
         </div>
-        <p className="max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
           Each public forecast model at each lead, against the day&apos;s observed maximum, in °C for
           every city. <strong className="text-text">Bias</strong> is kept separate from error on
           purpose: a model 1.5 °C hot every single day is fixable, one that is 1.5 °C off in random
@@ -1257,7 +1258,7 @@ function PredictiveContent() {
           and rounding. Use the original frozen-call record for that. Bias here is <b>forecast − actual</b>.
           Verified actuals counts stored observations matching verified weather outcomes; an incomplete
           count stays visible rather than being treated as fully verified. A row needs at least 5 recorded days.
-        </p>
+        </p></Explain>
         <DataState
           relation="v_prediction_scorecard_all"
           truncated={scoreQ.truncated}
@@ -1339,10 +1340,10 @@ function PredictiveContent() {
       <section id="predictive-returns" tabIndex={-1} className="scroll-mt-20 grid gap-6 lg:grid-cols-2">
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">Bankroll</h2>
-          <p className="text-xs leading-relaxed text-muted">
+          <Explain><p className="text-xs leading-relaxed text-muted">
             Realised P&amp;L, cumulative, from filled paper trades only — a proposal that never
             filled cost nothing and proved nothing. The win rate beside it is running, not final.
-          </p>
+          </p></Explain>
           <DataState
           relation="v_bankroll_curve"
             loading={bankQ.loading} error={bankQ.error} isEmpty={bank.length === 0}
@@ -1374,11 +1375,11 @@ function PredictiveContent() {
 
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">Can it scale?</h2>
-          <p className="text-xs leading-relaxed text-muted">
+          <Explain><p className="text-xs leading-relaxed text-muted">
             Claimed edge against what that edge actually returned. If realised tracks claimed, size
             can go up. If realised is flat whatever was claimed, the edge estimate is noise — and
             sizing up multiplies noise, not profit.
-          </p>
+          </p></Explain>
           <DataState
           relation="v_edge_scaling"
             loading={scaleQ.loading} error={scaleQ.error} isEmpty={scaling.length === 0}
