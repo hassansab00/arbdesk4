@@ -279,6 +279,8 @@ TABLES = {
     "all_city_no_decisions":         append("decided_at", "decision_id"),
     "all_city_no_settlements":       append("recorded_at", "settlement_id"),
     "all_city_no_cards":             append("written_at", "card_id"),
+    "all_city_no_picks":             append("recorded_at", "pick_id"),
+    "all_city_no_pick_settlements":  append("recorded_at", "settlement_id"),
 }
 
 # Every public table the mirror does NOT copy, and why. A table in neither

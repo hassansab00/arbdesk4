@@ -46,6 +46,14 @@ def first_calls(calls, target_date):
     return {k: v[1] for k, v in out.items()}
 
 
+def candidates_for(firsts, quotes, books):
+    """Each first call evaluated, in city order."""
+    by_call = {}
+    for q in quotes:
+        by_call.setdefault(q.get('call_id'), []).append(q)
+    return [evaluate_call(c, by_call.get(c['call_id'], []), books) for _, c in sorted(firsts.items())]
+
+
 def _reject(call, reason, **extra):
     return dict(city_key=call.get('city_key'), call_id=call.get('call_id'), status='rejected', reason=reason, **extra)
 
@@ -245,10 +253,7 @@ def cash_available(entries, settlements, at):
 def decide(target_date, calls, quotes, books, entries=(), settlements=(), evidence_complete=True):
     """The one decision for a target date: an entry, or an explicit zero-entry reason."""
     firsts = first_calls(calls, target_date)
-    by_call = {}
-    for q in quotes:
-        by_call.setdefault(q.get('call_id'), []).append(q)
-    candidates = [evaluate_call(c, by_call.get(c['call_id'], []), books) for _, c in sorted(firsts.items())]
+    candidates = candidates_for(firsts, quotes, books)
     passing = [c for c in candidates if c['status'] == 'passing']
     at = min((c['clock'] for c in passing), default=None)
     cash = cash_available(entries, settlements, at) if at else policy.BANKROLL

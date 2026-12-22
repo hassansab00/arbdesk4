@@ -136,5 +136,29 @@ const cards=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261
     'b','y','n',11.14,4.99663,0.65,0.2,$2::timestamptz,$3::numeric,'{}')`,[day,`${day}T00:00:00Z`,cash.toFixed(5)]);
   if(i<6){await ins;cash-=4.99663;}else await assert.rejects(ins,/all_city_no_cash_ceiling/,'no borrowing past $30');
  }
+ // picks: three a date, ranked in turn, settled by the same arithmetic, append-only, service role only
+ const picksSql=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261228100000_all_city_no_picks.sql'),'utf8');
+ await db.exec('reset role');await db.exec(picksSql);await db.exec(picksSql);await db.exec('set role service_role');
+ const pick=(rank,city,o={})=>q(`insert into all_city_no_picks(strategy_id,version,target_date,rank,city_key,call_id,band_id,
+   token_yes,token_no,shares,all_in,p_no,edge,quote_pair_at,detail)
+   values('ALL_CITY_NO_PRICE_FILTER_PAPER','v',$1::date,$2,$3,gen_random_uuid(),'b','yes','no',11.14,4.99663,0.65,$4::numeric,
+   now(),'{}') on conflict (strategy_id,target_date,city_key) do nothing returning pick_id`,
+   [o.date||'2026-12-23',rank,city,o.edge||'0.2']);
+ await assert.rejects(pick(1,'a',{date:'2026-12-22'}),/check/,'no pick for a date before the picks existed');
+ await assert.rejects(pick(2,'a'),/all_city_no_pick_rank/,'ranks in turn');
+ await assert.rejects(pick(1,'a',{edge:'0.0599'}),/check/);
+ const p1=(await pick(1,'a'))[0].pick_id;
+ assert.equal((await pick(1,'a')).length,0,'a replay is ignored');
+ await pick(2,'b');await pick(3,'c');
+ await assert.rejects(pick(4,'d'),/all_city_no_pick_rank|check/,'no fourth pick');
+ await assert.rejects(q(`update all_city_no_picks set city_key='z'`),/permission denied/);
+ const paid=(o={})=>q(`insert into all_city_no_pick_settlements(pick_id,outcome,winning_token,payout_per_share,payout,pnl,verified_at)
+   values($1,'won','no',1,11.14,$2::numeric,now())`,[p1,o.pnl||'6.14337']);
+ await assert.rejects(paid({pnl:'6.14'}),/all_city_no_settlement_arithmetic/);await paid();
+ assert.deepEqual((await q(`select rank,state from v_all_city_no_picks order by rank`)).map(r=>r.rank+r.state),['1won','2open','3open']);
+ await db.exec('reset role;set role anon');
+ await assert.rejects(q('select * from v_all_city_no_picks'),/permission denied/);
+ await db.exec('reset role');
+ await assert.rejects(q(`delete from all_city_no_picks`),/Append-only/);
  console.log('all city no contracts passed');
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -26,7 +26,21 @@ export interface AcnDay {
   card: { writtenAt: string; sha256: string } | null;
 }
 export interface AcnCard { report_date: string; written_at: string; payload_sha256: string }
+export interface AcnPickRow {
+  target_date: string; rank: number; city_key: string; bucket: string | null; shares: Num; all_in: Num; p_no: Num;
+  edge: Num; quote_pair_at: string; recorded_at: string; detail?: Record<string, unknown> | null;
+  state: 'open' | 'won' | 'lost'; pnl: Num;
+}
+export interface AcnPick {
+  rank: number; label: 'Main' | 'Secondary' | 'Tertiary'; city: string; bucket: string | null; shares: number | null;
+  allIn: number | null; pNo: number | null; edge: number | null; startAsk: number | null; qualifiedAt: string;
+  recordedAt: string; state: 'open' | 'won' | 'lost'; pnl: number | null;
+}
+export interface AcnPickDay { date: string; picks: AcnPick[]; decided: boolean }
+// secondary and tertiary results, kept apart from the $30 balance (they draw on no cash)
+export interface AcnExtras { picks: number; won: number; lost: number; open: number; realized: number }
 export interface AcnView {
+  pickDays: AcnPickDay[]; extras: AcnExtras;
   strategy: string; days: AcnDay[]; capturedAt: string; truncated?: boolean;
   balance: { start: number; available: number; openCost: number; realized: number; entries: number; won: number; lost: number; open: number };
 }
@@ -60,9 +74,34 @@ export function day(r: AcnRow, cards?: Map<string, AcnCard>): AcnDay {
   };
 }
 
+const LABELS = ['Main', 'Secondary', 'Tertiary'] as const;
+const nextDate = (date: string) => new Date(Date.parse(date + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+const beirutDate = (at: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Beirut' }).format(new Date(at));
+
+// The picks by target date, newest first. Tomorrow (Beirut) is always listed, with no picks until a city qualifies.
+export function projectPicks(rows: AcnPickRow[], decidedDates: Set<string>, capturedAt: string): { pickDays: AcnPickDay[]; extras: AcnExtras } {
+  const by = new Map<string, AcnPick[]>([[nextDate(beirutDate(capturedAt)), []]]);
+  for (const r of rows) {
+    const list = by.get(r.target_date) ?? [];
+    list.push({
+      rank: r.rank, label: LABELS[r.rank - 1], city: r.city_key, bucket: r.bucket, shares: n(r.shares),
+      allIn: n(r.all_in), pNo: n(r.p_no), edge: n(r.edge), startAsk: n((r.detail ?? {}).start_ask as Num),
+      qualifiedAt: r.quote_pair_at, recordedAt: r.recorded_at, state: r.state, pnl: n(r.pnl),
+    });
+    by.set(r.target_date, list);
+  }
+  const pickDays = [...by].map(([date, picks]) => ({ date, picks: picks.sort((a, b) => a.rank - b.rank), decided: decidedDates.has(date) }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const extra = pickDays.flatMap(d => d.picks).filter(p => p.rank > 1);
+  return { pickDays, extras: {
+    picks: extra.length, won: extra.filter(p => p.state === 'won').length, lost: extra.filter(p => p.state === 'lost').length,
+    open: extra.filter(p => p.state === 'open').length, realized: round5(extra.reduce((s, p) => s + (p.pnl ?? 0), 0)),
+  } };
+}
+
 // `ledger`: every decision ever made (narrow columns), for the balance; `rows`: the cards shown, which may be
 // capped. Without a ledger the shown rows are taken to be the whole ledger.
-export function projectAllCityNo(rows: AcnRow[], capturedAt: string, ledger?: AcnRow[], cards?: AcnCard[]): AcnView {
+export function projectAllCityNo(rows: AcnRow[], capturedAt: string, ledger?: AcnRow[], cards?: AcnCard[], picks?: AcnPickRow[]): AcnView {
   const byDate = new Map((cards ?? []).filter(c => c && typeof c.report_date === 'string' && typeof c.written_at === 'string')
     .map(c => [c.report_date, c] as [string, AcnCard]));
   const days = rows.map(r => day(r, byDate)).sort((a, b) => b.date.localeCompare(a.date));
@@ -72,6 +111,7 @@ export function projectAllCityNo(rows: AcnRow[], capturedAt: string, ledger?: Ac
   const realized = settled.reduce((s, x) => s + (x.pnl ?? 0), 0);
   return {
     strategy: ACN_STRATEGY, days, capturedAt,
+    ...projectPicks(picks ?? [], new Set((ledger ?? rows).map(r => r.target_date)), capturedAt),
     balance: {
       start: ACN_BANKROLL, available: round5(ACN_BANKROLL + realized - openCost), openCost: round5(openCost),
       realized: round5(realized), entries: entries.length, won: settled.filter(x => x.state === 'won').length,

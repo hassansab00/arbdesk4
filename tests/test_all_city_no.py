@@ -613,3 +613,67 @@ def test_each_settlement_is_on_exactly_one_card_even_when_a_card_is_late_or_a_da
     assert listed == {'2026-12-21': ['2026-12-21'], '2026-12-22': ['2026-12-22'], '2026-12-24': ['2026-12-23']}
     assert card.previous_cutoff(store.cards(), '2026-12-21') is None, 'the first card lists every settlement'
 
+
+
+# --------------------------------------------------------------------------- main, secondary, tertiary picks
+def _cities(*spec):
+    calls, quotes, books = [], [], {}
+    for city, seconds in spec:
+        c = call(city=city, frozen=FREEZE + dt.timedelta(seconds=seconds), target='2026-12-23')
+        c['frozen_at'] = iso(FREEZE.replace(day=22) + dt.timedelta(seconds=seconds))
+        q, b = pair(c)
+        calls.append(c)
+        quotes += q
+        books.update(b)
+    return calls, quotes, books
+
+
+def test_picks_are_the_first_three_qualifiers_in_clock_order_and_the_first_is_the_decision():
+    from all_city_no import picks
+    calls, quotes, books = _cities(('tokyo', 30), ('istanbul', 0), ('helsinki', 45), ('miami', 60), ('london', 15))
+    out = picks.new_picks('2026-12-23', calls, quotes, books, [])
+    passing = [c for c in evaluate.candidates_for(evaluate.first_calls(calls, '2026-12-23'), quotes, books)
+               if c['status'] == 'passing']
+    expected = [c['city_key'] for c in sorted(passing, key=evaluate.order_key)][:3]
+    assert len(expected) == 3 and [(r['rank'], r['city_key']) for r in out] == list(zip((1, 2, 3), expected))
+    assert evaluate.decide('2026-12-23', calls, quotes, books)['entry']['city_key'] == expected[0]
+
+
+def test_a_recorded_pick_is_kept_and_only_the_free_places_are_filled():
+    from all_city_no import picks
+    calls, quotes, books = _cities(('istanbul', 0), ('london', 15), ('tokyo', 30), ('helsinki', 45))
+    first = picks.new_picks('2026-12-23', calls[:1], quotes, books, [])
+    more = picks.new_picks('2026-12-23', calls, quotes, books, first)
+    assert [r['rank'] for r in first + more] == [1, 2, 3]
+    assert len({r['city_key'] for r in first + more}) == 3
+    assert picks.new_picks('2026-12-23', calls, quotes, books, first + more) == []
+
+
+class PickStore:
+    def __init__(self, inputs, decided=()):
+        self._inputs, self._decided, self.saved = inputs, list(decided), []
+
+    def decisions(self):
+        return self._decided
+
+    def picks(self):
+        return self.saved
+
+    def inputs(self, target):
+        return self._inputs.get(str(target), ([], [], {}, 'read'))
+
+    def save_picks(self, rows):
+        self.saved.extend(rows)
+
+
+def test_the_runner_records_picks_before_the_date_is_decided_and_never_for_a_decided_one():
+    calls, quotes, books = _cities(('istanbul', 0), ('london', 15))
+    inputs = {'2026-12-23': (calls, quotes, books, 'read')}
+    at = dt.datetime(2026, 12, 22, 16, tzinfo=UTC)
+    store = PickStore(inputs, [{'target_date': '2026-12-22'}])
+    assert len(_runner().run_picks(store, at, dry_run=False)) == len(store.saved) > 0
+    assert _runner().run_picks(store, at, dry_run=False) == []
+    dry = PickStore(inputs)
+    assert _runner().run_picks(dry, at, dry_run=True) and dry.saved == []
+    decided = PickStore(inputs, [{'target_date': '2026-12-23'}])
+    assert _runner().run_picks(decided, at, dry_run=False) == []

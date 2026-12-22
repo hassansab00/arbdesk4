@@ -41,7 +41,7 @@ test('the route reads only the strategy\'s book view, writes nothing, and says w
  const r=await withClient(fake,()=>route.GET(request()));
  assert.equal(r.status,200);
  const tables=fake.seen.filter(q=>q.table).map(q=>q.table);
- assert.deepEqual(tables,['v_all_city_no_book','v_all_city_no_book','all_city_no_cards'],
+ assert.deepEqual(tables,['v_all_city_no_book','v_all_city_no_book','all_city_no_cards','v_all_city_no_picks'],
   'the cards shown, the whole ledger for the balance, and which dates have an 08:00 card');
  assert.ok(fake.seen[2].filters.some(([op,c,v])=>op==='eq'&&c==='strategy_id'&&v==='ALL_CITY_NO_PRICE_FILTER_PAPER'));
  assert.ok(fake.seen[0].filters.some(([op,c,v])=>op==='eq'&&c==='strategy_id'&&v==='ALL_CITY_NO_PRICE_FILTER_PAPER'));
@@ -96,3 +96,15 @@ test('each day shows its city-time freeze, saved NO ask, why the others were not
  assert.equal(tok.card,null);assert.deepEqual(tok.rejects,[]);assert.equal(tok.localFreeze,null);assert.equal(tok.startAsk,null);
 });
 
+
+test('picks are labelled main, secondary and tertiary, tomorrow is always listed, and extras stay off the balance',()=>{
+ const pick=(rank,city,extra={})=>({target_date:'2026-12-23',rank,city_key:city,bucket:'14°C',shares:'11.14',all_in:'4.99663',
+  p_no:'0.65',edge:'0.2',quote_pair_at:'2026-12-22T05:38:00Z',recorded_at:'2026-12-22T05:39:00Z',detail:{start_ask:'0.44'},state:'open',pnl:null,...extra});
+ const v=lib.projectAllCityNo([],'2026-12-22T21:30:00Z',[],[],[pick(2,'tokyo',{state:'won',pnl:'6.14337'}),pick(1,'wellington'),pick(3,'busan')]);
+ assert.deepEqual(v.pickDays.map(d=>d.date),['2026-12-23']);
+ assert.deepEqual(v.pickDays[0].picks.map(p=>[p.label,p.city]),[['Main','wellington'],['Secondary','tokyo'],['Tertiary','busan']]);
+ assert.equal(v.extras.realized,6.14337);
+ assert.equal(v.balance.available,30);
+ // after Beirut midnight the next day is listed, empty until a city qualifies
+ assert.deepEqual(lib.projectAllCityNo([],'2026-12-22T22:30:00Z').pickDays,[{date:'2026-12-24',picks:[],decided:false}]);
+});
