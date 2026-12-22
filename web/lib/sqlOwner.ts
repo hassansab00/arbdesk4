@@ -72,6 +72,7 @@ export const SQL_OWNER: Record<string, string> = {
   "derived_model_forecast": "ad4_25_model_forecast.sql",
   "derived_model_forecast_scored": "ad4_forecast_history_2.sql",
   "derived_model_promotion": "ad4_00_preflight.sql",
+  "derived_model_skill_totals": "supabase/migrations/20261229000000_model_skill_totals.sql",
   "derived_mos_coefficients": "supabase/migrations/20260926150000_the_honest_station_model.sql",
   "derived_mos_forecast": "supabase/migrations/20260926150000_the_honest_station_model.sql",
   "derived_station_correction": "supabase/migrations/20260926120000_station_correction.sql",

@@ -201,8 +201,9 @@ def test_the_export_freezes_first_and_goes_on_if_that_fails(monkeypatch):
     assert ("export", "v_prunable_band_probabilities") in calls
     assert calls[-1][2]["freeze"]["ok"] is False
 
-    # No other dataset calls a freeze.
-    assert [n for n, s in ao.TABLES.items() if s.get("freeze_rpc")] == ["probabilities"]
+    # One other dataset has the hook: the skill totals fold before model_predictions (22 Dec).
+    assert {n: s["freeze_rpc"] for n, s in ao.TABLES.items() if s.get("freeze_rpc")} == {
+        "probabilities": "freeze_band_price_marks", "model_predictions": "fold_model_skill"}
 
 
 @pytest.mark.parametrize("name", READERS)
