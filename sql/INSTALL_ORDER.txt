@@ -393,6 +393,13 @@ ad4_short_windows.sql
 # ad4_91 (it seeds its job_sla rows).
 ad4_more_payload_strips.sql
 
+# A trade leaves once the mirror has it: prune_trades takes the mirror's reach
+# (p_ingested_before, at most the midnight that ends the cutoff's UTC day) and,
+# with it, refuses until refresh_derived has counted every leaving trade
+# (27 Dec). After ad4_65 (the body it re-states), ad4_13 and ad4_rpc (the
+# volume views and refresh_derived it reads).
+ad4_trades_mirror_reach.sql
+
 # A banked band's pre-day, eve and priced prices, and a city-day's published
 # centre and width, are frozen into derived_band_price_marks and
 # derived_city_day_price; the five whole-history readers (v_calibration_evidence,

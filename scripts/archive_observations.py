@@ -1155,6 +1155,15 @@ TABLES = {
         # traded before the next night's cutoff.
         "mirrored_on": "ingested_at",
         "mirror_first": True,
+        # THE MIRROR'S REACH (27 Dec). Since 30 Nov the private preservation
+        # job copies trades a whole UTC day by ingested_at up to THIS night's
+        # midnight, before private_retirement runs, so the bound above is a
+        # night behind what the mirror holds. Where the database answers this
+        # function, the export and prune_trades take trades ingested before
+        # the committed mirror's reach, at most the midnight that ends the
+        # cutoff's UTC day (mirrored_before); the traded_at cutoff, and so
+        # every reader's 24 hours, is unchanged.
+        "mirror_reach_rpc": "prune_trades_takes_mirror_reach",
         "tag": "trades-archive",
         # transaction_hash from 20261010190000 (R46 part 2): part of the
         # dedupe key where present, NULL on the prints stored before it.
@@ -1893,7 +1902,7 @@ def _cell(value):
     return value
 
 
-def export_cold(spec, cutoff):
+def export_cold(spec, cutoff, ingested_before=None):
     """Every observation strictly older than the cutoff, as a gzipped CSV.
 
     KEYSET PAGING ON THE PRIMARY KEY, and that is the whole point of this
@@ -1948,9 +1957,12 @@ def export_cold(spec, cutoff):
             ("limit", str(PAGE)),
         ]
         # Only what the repo mirror already has - the same bound the prune
-        # applies, from the same cutoff, so the counts still agree.
+        # applies, from the same cutoff, so the counts still agree. The
+        # mirror's reach where the caller found one (mirrored_before), else
+        # the midnight that opens the cutoff's day.
         if spec.get("mirrored_on"):
-            params.append((spec["mirrored_on"], f"lt.{utc_midnight(cutoff).isoformat()}"))
+            bound = ingested_before or utc_midnight(cutoff)
+            params.append((spec["mirrored_on"], f"lt.{bound.isoformat()}"))
         if after is not None:
             params.append((pk, f"gt.{after}"))
         rows = rest(source, params)
@@ -2024,6 +2036,35 @@ def mirror_needs(spec, cutoff, now=None):
         # must be in the mirror (mirrored_through reads a closed table's date).
         return dt.datetime.combine(cutoff, dt.time(), dt.timezone.utc)
     return utc_midnight(now or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(days=1)
+
+
+def mirror_reach_ready(spec):
+    """Whether the database's prune takes the mirror's reach (27 Dec).
+
+    public.prune_trades_takes_mirror_reach() exists once
+    sql/ad4_trades_mirror_reach.sql is applied. Until then prune_trades has
+    no p_ingested_before, so the export keeps the older bound; any failure to
+    ask means the same."""
+    fn = spec.get("mirror_reach_rpc")
+    if not fn:
+        return False
+    try:
+        return _rpc(fn) is True
+    except Exception:                                  # noqa: BLE001 - not ready
+        return False
+
+
+def mirrored_before(spec, cutoff, have, ready):
+    """The ingest instant before which a `mirrored_on` dataset's export and
+    prune take rows: the committed mirror's reach `have`, never past the
+    midnight that ends the cutoff's UTC day (prune_trades refuses past it),
+    where the database is `ready`; else the midnight that opens the cutoff's
+    day, the bound since 29 Sep. Never earlier than that midnight, which
+    mirror_needs has already required of `have`."""
+    floor = utc_midnight(cutoff)
+    if not (spec.get("mirrored_on") and spec.get("mirror_reach_rpc") and ready) or have is None or have <= floor:
+        return floor
+    return min(floor + dt.timedelta(days=1), have)
 
 
 def rows_older_than(spec, cutoff):
@@ -2419,8 +2460,11 @@ def finish_stranded_export(spec, name, keep_days):
         return None
 
     through = last["archived_through"]
+    # An export that took the mirror's reach is probed with the same bound;
+    # one written before it, without (the database's default is the older one).
+    reach = {"p_ingested_before": last["ingested_before"]} if last.get("ingested_before") else {}
     probe = _rpc(spec["prune_rpc"], {"p_keep_days": keep_days, "p_before": through,
-                                     "p_expected_rows": None, "p_dry_run": True})
+                                     "p_expected_rows": None, "p_dry_run": True, **reach})
     if isinstance(probe, list):
         probe = probe[0] if probe else {}
     if not (probe or {}).get("ok"):
@@ -2444,6 +2488,8 @@ def finish_stranded_export(spec, name, keep_days):
             "keep_days": keep_days, "resumed": True,
             "exported_at": last.get("archived_at"),
         }
+        if reach:
+            pending[name]["ingested_before"] = reach["p_ingested_before"]
         save_pending(pending)
         print(f"{got:,} rows archived to {rel} at {last.get('archived_at')} are still in "
               f"the database - that run's prune never ran. Queued for this run's "
@@ -2621,6 +2667,7 @@ def export_one(spec, name, args):
     job = f"archive_{name}"
     keep_days, pressure = effective_keep_days(spec, args.keep_days)
     cutoff = cutoff_for(spec, keep_days)
+    ingested_before = None
 
     # 1 - the cache must cover what is about to go
     if spec.get("needs_feature_cache", True):
@@ -2665,6 +2712,12 @@ def export_one(spec, name, args):
                                           "mirror_needed": need.isoformat(),
                                           "keep_days": keep_days, "storage": pressure})
             return 1
+        # THE MIRROR'S REACH (27 Dec): where the mirror is past the midnight
+        # the older bound needs and the database takes it, the export and the
+        # prune take every trade the mirror holds (mirrored_before).
+        if spec.get("mirror_reach_rpc") and have > need:
+            reach = mirrored_before(spec, cutoff, have, mirror_reach_ready(spec))
+            ingested_before = reach if reach != utc_midnight(cutoff) else None
 
     # 1d - MARKS FROZEN BEFORE THE EXPORT (26 Dec). Idempotent, and the rows
     # the view offers do not depend on it: it only leaves the prune less to
@@ -2682,7 +2735,11 @@ def export_one(spec, name, args):
 
     # 2 - export
     print(f"reading {read_source(spec)} older than {cutoff.isoformat()} ...")
-    blob, n_rows, lo, hi = export_cold(spec, cutoff)
+    if ingested_before is None:
+        blob, n_rows, lo, hi = export_cold(spec, cutoff)
+    else:
+        print(f"  {spec['mirrored_on']} before {ingested_before.isoformat()}, the mirror's reach")
+        blob, n_rows, lo, hi = export_cold(spec, cutoff, ingested_before=ingested_before)
     if not n_rows:
         print(f"nothing older than {cutoff} - nothing to archive.")
         log_run(job, "ok", 0, {"keep_days": keep_days, "storage": pressure,
@@ -2701,6 +2758,8 @@ def export_one(spec, name, args):
         "p_before": cutoff.isoformat(),
         "p_expected_rows": n_rows,
     }
+    if ingested_before is not None:
+        prune_args["p_ingested_before"] = ingested_before.isoformat()
 
     # The database must independently agree with the exported row count BEFORE
     # a file claiming that range lands in the repository. This catches silent
@@ -2737,7 +2796,8 @@ def export_one(spec, name, args):
         return 1
     print(f"{n_rows:,} rows -> {rel}  ({len(blob)/1e6:.1f} MB gzipped), verified on disk")
 
-    record_manifest(name, spec, asset_name, n_rows, len(blob), lo, hi, cutoff)
+    record_manifest(name, spec, asset_name, n_rows, len(blob), lo, hi, cutoff,
+                    ingested_before=ingested_before)
 
     pending = load_pending()
     pending[name] = {
@@ -2745,6 +2805,8 @@ def export_one(spec, name, args):
         "cutoff": prune_args["p_before"], "keep_days": keep_days, "storage": pressure,
         "exported_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
+    if ingested_before is not None:
+        pending[name]["ingested_before"] = prune_args["p_ingested_before"]
     if freeze is not None:
         pending[name]["freeze"] = freeze
     save_pending(pending)
@@ -2811,6 +2873,9 @@ def prune_one(spec, name, args):
                   "p_expected_rows": got}
     if "prune_rows" in entry:
         prune_args["p_expected_rows"] = expected
+    # The same ingest bound the export took (mirrored_before), never recomputed.
+    if entry.get("ingested_before"):
+        prune_args["p_ingested_before"] = entry["ingested_before"]
     prune = _rpc(spec["prune_rpc"], {**prune_args, "p_dry_run": False})
     print(f"prune: {prune}")
     if not (prune or {}).get("ok") or prune.get("deleted") != expected:
@@ -2825,6 +2890,7 @@ def prune_one(spec, name, args):
         "also": entry.get("also"), "pruned": expected,
         "keep_days": entry["keep_days"], "archived_through": cutoff, "prune": prune,
         "reclaim": reclaim, "resumed": bool(entry.get("resumed")),
+        **({"ingested_before": entry["ingested_before"]} if entry.get("ingested_before") else {}),
     })
     pending = load_pending()
     pending.pop(name, None)
@@ -2928,7 +2994,7 @@ def run_one(spec, name, args):
 MANIFEST = os.path.join("web", "public", "archive", "index.json")
 
 
-def record_manifest(name, spec, asset_name, rows, gzip_bytes, lo, hi, cutoff):
+def record_manifest(name, spec, asset_name, rows, gzip_bytes, lo, hi, cutoff, ingested_before=None):
     """Append this archive to the repo's public index, newest range last.
 
     NO TOKEN TO READ IT. The index carries what a page needs to decide
@@ -2959,6 +3025,9 @@ def record_manifest(name, spec, asset_name, rows, gzip_bytes, lo, hi, cutoff):
         "archived_through": cutoff.isoformat(),
         "archived_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
+    if ingested_before is not None:
+        # The ingest bound the rows were taken by, for a stranded export's probe.
+        entry["ingested_before"] = ingested_before.isoformat()
     ds = index["datasets"].setdefault(name, {"table": spec["table"],
                                              "release_tag": spec["tag"],
                                              "assets": []})
