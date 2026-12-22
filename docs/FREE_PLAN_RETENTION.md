@@ -42,12 +42,16 @@ is an estimate. Daily growth is not measured.
 Each batch is one pull request. Nothing is removed before its verified archive
 copy, and every changed view is proven equal in one snapshot first.
 
-1. **Job history** (`cron.job_run_details`, 22.8 MiB, about 1 MiB of rows). The
-   scheduled rewrites skip the `cron` schema. First check that our database role
-   may rewrite it; that is not verified.
-2. **Trades and live captures.** Run their two prunes several times a day from
-   the existing hourly tick, with no new scheduled workflow. Measure the added
-   minutes first.
+1. **Job history** (`cron.job_run_details`). Done 22 Dec 21:04Z: our role
+   holds MAINTAIN on it, so one VACUUM FULL ran. 22.8 to 1.2 MiB; the database
+   read 726.5 MiB after.
+2. **Trades and live captures: not as first described.** Running their prunes
+   more often removes nothing: both cut at whole UTC days, and the mirror copies
+   a whole day once a night. Holding them nearer one day needs hourly mirroring
+   and private export of both, and new cut rules in both prunes. The saving
+   would be part of the 51.7 MiB in the table above, not all of it, and it is
+   not measured. So the totals below row 2 are about 52 MiB too hopeful until
+   that is built.
 3. **Price marks and band outcomes** (`derived_edge_marks`,
    `derived_band_price_marks`, `fact_band_outcome`). Read by the hit history,
    hit ladders, calibration and reliability views, which need all of history.
