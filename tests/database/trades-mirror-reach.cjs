@@ -68,19 +68,20 @@ assert.equal(fs.readFileSync(path.join(ROOT, 'sql', 'ad4_trades_mirror_reach.sql
   const iso = (d) => `'${d.toISOString()}'::timestamptz`;
   const C = iso(t0.c), S = iso(t0.s), M = iso(t0.m);
   // 1 traded and ingested before S: the old bound takes it.
-  // 2 traded before the cutoff, ingested yesterday (after S): only the reach.
+  // 2 traded before the cutoff, ingested yesterday (after S, whatever the
+  //   hour this runs): only the reach.
   // 3 traded two days back, ingested late yesterday: only the reach.
   // 4 traded before the cutoff, ingested today (after M): neither.
   // 5 and 6 inside the 24 hours the volume views read: neither.
   // 7 traded before the cutoff, no band: city-day only; only the reach.
   await db.exec(`insert into public.trades_observed (trade_id, band_id, city_key, traded_at, ingested_at, price, size) values
     (1, '${BAND}',  'london', ${S} - interval '2 hours',    ${S} - interval '1 hour',      0.5, 10),
-    (2, '${BAND}',  'london', ${C} - interval '1 hour',     ${C} - interval '50 minutes',  0.4, 10),
+    (2, '${BAND}',  'london', ${C} - interval '1 hour',     greatest(${C} - interval '50 minutes', ${S} + interval '1 minute'), 0.4, 10),
     (3, '${BAND2}', 'paris',  ${S} - interval '3 hours',    ${M} - interval '30 minutes',  0.6, 5),
     (4, '${BAND2}', 'paris',  ${C} - interval '2 hours',    ${M} + (now() - ${M}) / 2,     0.3, 4),
     (5, '${BAND}',  'london', now() - interval '23 hours',  now() - interval '23 hours',   0.7, 3),
     (6, '${BAND2}', 'paris',  now() - interval '2 hours',   now() - interval '1 hour',     0.2, 8),
-    (7, null,       'london', ${C} - interval '3 hours',    ${C} - interval '2 hours',     0.9, 1);
+    (7, null,       'london', ${C} - interval '3 hours',    greatest(${C} - interval '2 hours', ${S} + interval '2 minutes'), 0.9, 1);
     insert into public.archive_daily_city_presence
       select distinct 'Trades seen', (traded_at at time zone 'UTC')::date, city_key from public.trades_observed;`);
 
