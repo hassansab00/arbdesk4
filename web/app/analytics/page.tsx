@@ -16,6 +16,7 @@ import { fmtDateTime, fmtDaysAhead, fmtResolutionDate } from "@/lib/time";
 import { heatColor } from "@/lib/heat";
 import { histogram, simulate, type McBand } from "@/lib/montecarlo";
 import type { CityStats, Opportunity, StrategyBoardRow } from "@/lib/types";
+import Explain from '../../components/Explain';
 
 const MIN_TRADES_FOR_RATE = 20; // matches scripts/backtest/metrics.py's own threshold
 const RUNS = 20000;
@@ -106,13 +107,13 @@ export default function AnalyticsPage() {
     <div className="space-y-8">
       <div>
         <h1 className="text-lg font-semibold">Analytics</h1>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
           Four questions, in the order a desk actually asks them: is the forecast any good, is the
           pricing any good, did it make money, and can it take size. Every chart reads the same
           tables the trading pages do — nothing here is a second calculation of something computed
           elsewhere. The first two groups need no trades at all; the third and fourth are marked,
           so an empty desk reads as early rather than broken.
-        </p>
+        </p></Explain>
       </div>
 
       <StatsNotice mode={statsQ.mode} reason={statsQ.reason} viewError={statsQ.viewError} />
@@ -188,13 +189,13 @@ export default function AnalyticsPage() {
           <h2 className="text-sm font-semibold">Model against market</h2>
           <Freshness relation="v_opportunities" />
         </div>
-        <p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
+        <Explain><p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
           Every tradeable YES band: what it costs against what the model thinks it is worth. The
           diagonal is agreement. <b>Above the line the model is more optimistic than the book</b> —
           that is a buy, and the vertical distance is the raw edge before costs. Below it, the market
           is paying more than the model thinks the band is worth. Colour is the city&apos;s hotness
           against its own normal, so a cluster of buys on an unusually hot day is visible as one.
-        </p>
+        </p></Explain>
         <DataState
           relation="v_opportunities"
           truncated={oppQ.truncated}
@@ -215,14 +216,14 @@ export default function AnalyticsPage() {
           <h2 className="text-sm font-semibold">What the book costs you, per city</h2>
           <Freshness relation="book_snapshots" />
         </div>
-        <p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
+        <Explain><p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
           Exactly one bucket pays, so the YES prices across a city&apos;s ladder should sum to about
           $1. What they actually sum to is the <b>overround</b> — the house&apos;s margin, and the
           first thing subtracted from every edge on that board. Under $1.00 is not a rounding
           artefact: it is a combination arb, which is s2&apos;s entire thesis and needs no forecast
           at all. Beside it, the median spread you cross to get in, and how much of the ladder the
           edge engine will actually let you trade.
-        </p>
+        </p></Explain>
         <DataState
           relation="v_opportunities"
           truncated={oppQ.truncated}
@@ -307,7 +308,7 @@ export default function AnalyticsPage() {
           <h2 className="text-sm font-semibold">Monte Carlo — what a position actually does</h2>
           <Freshness relation="band_probabilities" />
         </div>
-        <p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
+        <Explain><p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
           The engine already computes each band&apos;s probability analytically, so simulating the
           same normal would only reproduce it. What is <b>not</b> obvious is the shape of a
           position&apos;s outcomes: several legs, a fee that varies with price, and an all-or-nothing
@@ -315,7 +316,7 @@ export default function AnalyticsPage() {
           a different proposition from one that loses one time in five, and the average cannot tell
           them apart. {RUNS.toLocaleString()} draws of the day&apos;s maximum from the model&apos;s
           own centre and sigma — the same distribution the desk is betting on.
-        </p>
+        </p></Explain>
         <MonteCarloPanel opps={opps} />
       </section>
 
@@ -366,12 +367,12 @@ export default function AnalyticsPage() {
           <h2 className="text-sm font-semibold">The desk&apos;s own record</h2>
           <Freshness relation="fact_band_outcome" />
         </div>
-        <p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
+        <Explain><p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
           Every other chart on this page reads live tables that are overwritten by their own next
           run. The frozen facts — what was predicted, what the market charged, what actually
           happened — now have their own page, along with the archive underneath them and every
           derived layer built out of it.
-        </p>
+        </p></Explain>
         <Link
           href="/databank"
           className="inline-block rounded border border-accent/50 bg-accent/10 px-2.5 py-1 text-xs text-accent hover:bg-accent/20"
@@ -393,13 +394,13 @@ export default function AnalyticsPage() {
           <h2 className="text-sm font-semibold">Liquidity: quoted against traded</h2>
           <Freshness relation="trades_observed" />
         </div>
-        <p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
+        <Explain><p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
           Two different facts, plotted rather than merged. <b>Depth</b> is what the current quotes can
           absorb inside 5¢; <b>volume</b> is what actually changed hands. Up and to the right is a
           real market. Top-left is quoted but not traded — a fat quote nobody hits, and the
           opportunity ranking already discounts it. Bottom-right trades in bursts against a thin
           book, which costs money on the way out rather than the way in.
-        </p>
+        </p></Explain>
         <DataState
           loading={statsQ.loading} error={statsQ.error}
           isEmpty={(statsQ.rows).length === 0}
@@ -656,10 +657,10 @@ function MonteCarloPanel({ opps }: { opps: Opportunity[] }) {
                 }}
               />
             </div>
-            <p className="mt-1 text-[10px] leading-relaxed text-muted">
+            <Explain><p className="mt-1 text-[10px] leading-relaxed text-muted">
               Green means the simulation lands there more often than the market charges — the same
               edge the Opportunities page ranks, seen as a distribution rather than a row.
-            </p>
+            </p></Explain>
           </div>
 
           {/* ---- stake the legs ------------------------------------------ */}

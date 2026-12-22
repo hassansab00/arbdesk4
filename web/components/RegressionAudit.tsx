@@ -5,6 +5,7 @@ import {PrivateSideAccess,privateSideRead} from './OriginalSideResults';
 import {readinessWords} from '../lib/cityValidation';
 import {AUDIT_HORIZONS,auditHorizon,auditNumber as n,auditPercent as pct,auditWords as words,
  type AuditCohort,type AuditCursor,type AuditPage,type AuditRow} from '../lib/regressionAudit';
+import Explain from './Explain';
 
 function Cohort({label,value}:{label:string;value:AuditCohort}){
  const market=value.market,correction=value.correction;
@@ -27,7 +28,7 @@ export function RegressionAuditCard({row}:{row:AuditRow}){
    {' '}Hit-rate change: {row.hit_rate_change==null?'Not measured':`${(100*row.hit_rate_change).toFixed(1)} percentage points`}.</p>
   {!!row.findings.length&&<ul className="list-inside list-disc">{row.findings.map(f=><li key={f}>{words(f)}</li>)}</ul>}
   <div className="grid gap-2 xl:grid-cols-2"><Cohort label="Recent local dates" value={row.recent}/><Cohort label="Prior local dates" value={row.prior}/></div>
-  <p className="text-muted">Market comparisons use saved probabilities, not executable returns. Correction pairs compare the saved raw centre and baseline corrected centre; served adaptations are scored separately. These findings do not establish a cause.</p>
+  <Explain><p className="text-muted">Market comparisons use saved probabilities, not executable returns. Correction pairs compare the saved raw centre and baseline corrected centre; served adaptations are scored separately. These findings do not establish a cause.</p></Explain>
   <details><summary className="cursor-pointer text-accent">Learning gates · {row.learning.length} retained records</summary>
    {!row.learning.length&&<p>Learning readiness not recorded for this cell.</p>}
    {row.learning.map((s,i)=><div key={i} className="mt-2 space-y-1 border-t border-border pt-2">
@@ -84,7 +85,7 @@ export default function RegressionAudit({cities}:{cities:string[]}){
  const [open,setOpen]=useState(false),[city,setCity]=useState(''),[checkpoint,setCheckpoint]=useState(''),[flagged,setFlagged]=useState(true),[limit,setLimit]=useState('20');
  return <section className="space-y-3 rounded border border-border bg-panel p-4">
   <h2 className="text-sm font-semibold">Private regression audit</h2>
-  <p className="text-xs text-muted">Inspect original served calls, matched market evidence, saved correction pairs and learning gates. Owner access required. Reading this audit does not fit models, change validation gates or alter paper trades.</p>
+  <Explain><p className="text-xs text-muted">Inspect original served calls, matched market evidence, saved correction pairs and learning gates. Owner access required. Reading this audit does not fit models, change validation gates or alter paper trades.</p></Explain>
   <details onToggle={e=>setOpen(e.currentTarget.open)}><summary className="cursor-pointer text-xs text-accent">Open private audit</summary>
    {open&&<div className="mt-3 space-y-3">
     <div className="flex flex-wrap gap-3 text-xs">

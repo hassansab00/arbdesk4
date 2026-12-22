@@ -11,6 +11,7 @@ import { StrategyExplainer } from "@/components/StrategyExplainer";
 import { FreshnessRow } from "@/components/Provenance";
 import { fmtAge, fmtUsd } from "@/lib/format";
 import type { StrategyBoardRow, TradePlan } from "@/lib/types";
+import Explain from '../../components/Explain';
 
 /**
  * The main switch.
@@ -258,12 +259,12 @@ export default function StrategiesPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-lg font-semibold">Strategies</h1>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
           Nothing here proposes a trade until it is switched on, and everything ships off. Turning
           one on does not place an order — it lets that strategy propose one to the paper desk.
           The verdict beside each one distinguishes{" "}
           <b>has never fired</b> from <b>loses money</b>; a coloured toggle cannot.
-        </p>
+        </p></Explain>
         {/* WHAT THIS PAGE STANDS ON. A thin page and an unfed page look
             identical, and only one of them is worth investigating. */}
         <div className="mt-2">
@@ -544,11 +545,11 @@ export default function StrategiesPage() {
                       v={Array.isArray(r.regime_filter) ? (r.regime_filter as string[]).join(", ") : "—"}
                       why="The forecast regimes it is allowed to run in. UNCERTAIN means sigma is already widened."
                     />
-                    <p className="col-span-full mt-1 text-[10px] leading-relaxed text-muted">
+                    <Explain><p className="col-span-full mt-1 text-[10px] leading-relaxed text-muted">
                       These are risk limits, not preferences, so they are deliberately not editable
                       from the browser — the switch RPC flips one boolean and touches nothing else.
                       Change them in <code>strategies</code> directly.
-                    </p>
+                    </p></Explain>
                   </div>
                 )}
               </div>

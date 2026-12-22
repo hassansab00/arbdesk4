@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { operatorRpc } from "@/lib/operator";
 import { useQuery } from "@/lib/useQuery";
+import Explain from './Explain';
 
 /**
  * Own the n8n execution budget from here.
@@ -111,13 +112,13 @@ export default function ScheduleControl({ jobs }: { jobs: Array<{ job: string; l
           )}
         </span>
       </div>
-      <p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
+      <Explain><p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
         n8n charges per execution. <b>Auto</b> runs on its own but never more often than the
         interval; <b>Manual</b> means it only runs when you press Run, and a scheduled firing exits
         at the first node instead of doing the work. The trigger itself still fires either way —
         switching it off completely is a toggle inside n8n — but the difference between a full run
         and an immediate exit is most of the cost.
-      </p>
+      </p></Explain>
 
       <div className="overflow-x-auto">
         <table className="w-full text-xs">

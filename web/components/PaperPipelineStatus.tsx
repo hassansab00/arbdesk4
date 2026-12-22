@@ -6,6 +6,7 @@ import { useQuery } from "@/lib/useQuery";
 import { runPaperWorker, describeWorker } from "@/lib/paperSupabase";
 import { fmtAge, fmtInt } from "@/lib/format";
 import { paperExecutionText, type PaperExecution } from "@/lib/paperDesks";
+import Explain from './Explain';
 
 /**
  * WHY IS THE DESK DOING NOTHING? - answered on the page instead of in a log.
@@ -142,7 +143,7 @@ export default function PaperPipelineStatus({ refresh }: { refresh: () => void }
       </div>
     </div>
 
-    <p className="text-xs text-muted">Model-only shadow desks can decide and fill during the hourly tick independently of these signal counters. Their actual orders, activity and trades are listed below.</p>
+    <Explain><p className="text-xs text-muted">Model-only shadow desks can decide and fill during the hourly tick independently of these signal counters. Their actual orders, activity and trades are listed below.</p></Explain>
 
     {runs.error && <div role="alert" className="text-sm text-bad">{runs.error}</div>}
 

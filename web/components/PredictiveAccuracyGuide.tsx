@@ -1,4 +1,5 @@
 import React from 'react';
+import Explain from './Explain';
 
 /** A reading guide only. Original calls, scoring and model selection are unchanged. */
 export default function PredictiveAccuracyGuide() {
@@ -10,12 +11,12 @@ export default function PredictiveAccuracyGuide() {
       Inspect the original pick and confirmed winner in <a href="#predictive-results" className="text-accent underline">Was it right?</a>.
       Hit rate is correct / scored calls; pending results are excluded. Later versioned captures do not replace the first call.
     </p>
-    <p className="mt-1 text-muted">
+    <Explain><p className="mt-1 text-muted">
       <b>Likely / claimed</b> is forecast confidence, not historical accuracy.
       {' '}Hindsight temperature errors use current verified complete station points; missing or disputed point truth is shown as unavailable. Winning-bucket grades retain their original venue results.
       Compare the platform and market on the <b>same days and checkpoint</b> using the paired counts.
       Reports show their scoring time; recent-window, full-history and paired samples can have different denominators.
-    </p>
+    </p></Explain>
     <details className="mt-2">
       <summary className="cursor-pointer text-accent">Which model and which percentage am I seeing?</summary>
       <div className="mt-2 overflow-x-auto"><table className="w-full text-left">

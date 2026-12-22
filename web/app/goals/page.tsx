@@ -16,6 +16,7 @@ import {
   type RiskMode, type Solve, type SpreadBand, type SpreadResult,
 } from "@/lib/spread";
 import type { Opportunity, TradePlan, TradeTiming } from "@/lib/types";
+import Explain from '../../components/Explain';
 
 // ---------------------------------------------------------------------------
 // GOALS — profit → spread, exactly as AD4-1's Goal section.
@@ -339,13 +340,13 @@ export default function GoalsPage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-lg font-semibold">Goals — profit → spread</h1>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
           Choose a risk mode, then set either the profit you want or the budget you have — the other
           side is solved for you. Every price walks the real ask ladder from{" "}
           <code>book_snapshots</code>, so the numbers here are the average fill a real market order
           gets, not top-of-book. Traded volume is shown on every leg: depth tells you what the
           current quote can absorb, volume tells you whether anyone trades this band at all.
-        </p>
+        </p></Explain>
         {syntheticLadders.length > 0 && (
           <p className="mt-2 max-w-3xl rounded border border-warn/40 bg-warn/10 px-3 py-2 text-xs leading-relaxed text-warn">
             <b>{syntheticLadders.length} of {rawBands.length} bands have no stored order book.</b>{" "}
@@ -711,10 +712,10 @@ export default function GoalsPage() {
             {/* ------------------------------------ guaranteed-only */}
             <section className="rounded border border-border bg-panel p-4">
               <h2 className="text-sm font-semibold">Guaranteed-only</h2>
-              <p className="mb-3 mt-0.5 text-[11px] text-muted">
+              <Explain><p className="mb-3 mt-0.5 text-[11px] text-muted">
                 Risk-free only if covering every outcome clears the book-wide check: Yes-lock needs
                 every priced band to sum under $1; No-lock needs the same sum under (band count − 1).
-              </p>
+              </p></Explain>
               <Kv k="Book sum (Yes, per $1)" v={`$${guaranteed.bookSumYes.toFixed(3)}`} cls={guaranteed.bookSumYes < 1 ? "text-good" : "text-muted"} />
               <Kv k="Overround" v={`${((guaranteed.bookSumYes - 1) * 100).toFixed(1)}%`} />
               <Kv k="Board complete" v={guaranteed.complete ? "yes" : `no — ${guaranteed.unpriced} unpriced`} cls={guaranteed.complete ? "text-good" : "text-warn"} />
@@ -755,11 +756,11 @@ export default function GoalsPage() {
                       converge to the target.
                     </div>
                   )}
-                  <p className="pt-1 text-[10px] text-muted">
+                  <Explain><p className="pt-1 text-[10px] text-muted">
                     Compounds today&apos;s single-day economics forward. It assumes each day is an
                     independent repeat of this exact spread, which is a modelling choice, not a
                     measurement — correlated weather days violate it.
-                  </p>
+                  </p></Explain>
                 </div>
               ) : (
                 <div className="mt-1 text-xs text-muted">
@@ -793,11 +794,11 @@ export default function GoalsPage() {
           {/* ------------------------------------------------ tier cards */}
           <section className="mt-4">
             <h2 className="mb-1 text-sm font-semibold text-muted">Four tiers for your {solve === "budget" ? "budget" : "target"}</h2>
-            <p className="mb-2 text-[11px] text-muted">
+            <Explain><p className="mb-2 text-[11px] text-muted">
               The same four risk modes side by side, priced to the cent against the same
               {solve === "budget" ? " budget" : " profit target"}. The card matching your selected
               mode is highlighted, and matches the pane above exactly.
-            </p>
+            </p></Explain>
             <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
               {tiers.map((t) => (
                 <button

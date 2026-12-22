@@ -10,6 +10,7 @@ import { DataState, InlineError } from "@/components/DataState";
 import { FreshnessRow } from "@/components/Provenance";
 import { fmtAge, fmtInt } from "@/lib/format";
 import CityReadiness from "@/components/CityReadiness";
+import Explain from '../../components/Explain';
 
 /**
  * Workflows — run the n8n jobs on demand and see how the last run went.
@@ -268,13 +269,13 @@ export default function WorkflowsPage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-lg font-semibold">Workflows</h1>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
           The workflow catalogue and the state of each last run. Each workflow writes to{" "}
           <code>ingest_log</code> when it finishes — whether it was fired from here, run by
           hand in n8n, or started by its own schedule — so &ldquo;Last run&rdquo; is the truth for all
           three. Running a job here asks this site&rsquo;s server to POST to its n8n production
           webhook. Saved URLs stay on the server; use the controls below to replace one.
-        </p>
+        </p></Explain>
         {settingsQ.data && configured === 0 && (
           <p className="mt-2 max-w-3xl rounded border border-border px-3 py-2 text-xs leading-relaxed text-muted">
             No webhook URLs saved yet, so every Run button is disabled. Import the workflows into
@@ -444,7 +445,7 @@ export default function WorkflowsPage() {
         </div>
       </DataState>
 
-      <p className="max-w-3xl text-[11px] leading-relaxed text-muted">
+      <Explain><p className="max-w-3xl text-[11px] leading-relaxed text-muted">
         <b>Why a Run button can fail even when the workflow is fine:</b> an inactive n8n workflow
         only answers its <code>/webhook-test/</code> URL, and only for one call after you press
         &ldquo;Listen for test event&rdquo;. The <code>/webhook/</code> URL used here needs the
@@ -452,7 +453,7 @@ export default function WorkflowsPage() {
         and carries the header <code>X-AD4-Key</code> from the server-only variable{" "}
         <code>N8N_WEBHOOK_KEY</code>; every AD4 webhook checks it against the n8n credential{" "}
         &ldquo;AD4 Webhook Key&rdquo;. A 403 means the two values differ, or one is missing.
-      </p>
+      </p></Explain>
     </div>
   );
 }

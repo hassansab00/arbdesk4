@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { operatorRpc } from "@/lib/operator";
 import { useQuery } from "@/lib/useQuery";
 import { DataState } from "@/components/DataState";
+import Explain from './Explain';
 
 /**
  * Which cities a job covers.
@@ -81,12 +82,12 @@ export default function ScopeControl({ jobs }: { jobs: Array<{ job: string; labe
   return (
     <section className="space-y-2">
       <h2 className="text-sm font-semibold">Which cities each job covers</h2>
-      <p className="max-w-3xl text-xs leading-relaxed text-muted">
+      <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
         Default is every active city. Narrowing it does <strong className="text-text">not</strong>{" "}
         reduce your n8n execution count — n8n bills per execution — it reduces how long a run takes
         and how hard it leans on the upstream API. That matters where a job makes one request per
         item, and not at all where it batches; each row says which it is.
-      </p>
+      </p></Explain>
 
       <DataState
           relation="v_run_scope"
@@ -206,10 +207,10 @@ export default function ScopeControl({ jobs }: { jobs: Array<{ job: string; labe
               {msg && <span className="text-bad">{msg}</span>}
             </div>
 
-            <p className="mt-2 text-[11px] leading-relaxed text-muted">
+            <Explain><p className="mt-2 text-[11px] leading-relaxed text-muted">
               A selection that matches no active city falls back to covering everything. Running
               zero cities looks exactly like a broken job, so it is never what a scope means.
-            </p>
+            </p></Explain>
           </div>
         )}
       </DataState>

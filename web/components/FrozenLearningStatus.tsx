@@ -5,6 +5,7 @@ import {supabase} from "@/lib/supabase";
 import {useQuery} from "@/lib/useQuery";
 import {DataState} from "@/components/DataState";
 import {fmtAge} from "@/lib/format";
+import Explain from './Explain';
 
 interface Selection {city_key:string; checkpoint:string; as_of:string; fit_at:string|null;
   decision:string|null; active:string|null}
@@ -31,9 +32,9 @@ export default function FrozenLearningStatus() {
   const stale=oldestScore && Date.now()-Date.parse(oldestScore)>36*3600000;
   return <section className="space-y-3">
     <h2 className="text-sm font-semibold">Frozen prediction learning and validation</h2>
-    <p className="max-w-3xl text-xs text-muted">Original calls stay frozen. Venue-confirmed results are scored,
+    <Explain><p className="max-w-3xl text-xs text-muted">Original calls stay frozen. Venue-confirmed results are scored,
       then city and peak-phase adjustments and horizon choices are fitted on older dates and checked on later dates.
-      Insufficient evidence keeps the declared prior.</p>
+      Insufficient evidence keeps the declared prior.</p></Explain>
     <DataState relation="v_city_prediction_validation" loading={q.loading} error={q.error}
       isEmpty={!rows.length} emptyTitle="Awaiting frozen-call validation reports"
       emptyBody="The existing daily learning job and intraday score refresh populate this record." onRetry={q.refresh}>
@@ -42,8 +43,8 @@ export default function FrozenLearningStatus() {
         <p className="mt-2">Predictor selection: {supported.filter(r=>r.active==="true").length} validated overrides
           across {supported.length} supported city/horizon cells. Earlier horizons retain their authorized baseline.</p>
         <p className="mt-1">Calibration: {phases.filter(p=>p.active).length} validated adjustments across {phases.length} city/peak-phase cells.</p>
-        <p className="mt-2 text-muted">A nightly fit can complete with every adjustment held. A change needs at least
-          20 older training dates and 10 later validation dates, plus the declared improvement checks. Time elapsed alone does not approve it.</p>
+        <Explain><p className="mt-2 text-muted">A nightly fit can complete with every adjustment held. A change needs at least
+          20 older training dates and 10 later validation dates, plus the declared improvement checks. Time elapsed alone does not approve it.</p></Explain>
         {stale && <p className="mt-2">Score refresh is overdue. Check the daily and intraday workflows.</p>}
         <Link href="/predictive" className="mt-2 inline-block text-accent hover:underline">City rankings, raw/baseline comparisons and individual learning evidence →</Link>
       </div>

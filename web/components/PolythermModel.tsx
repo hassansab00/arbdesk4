@@ -5,6 +5,7 @@ import {useQuery} from '../lib/useQuery';
 import {PrivateSideAccess} from './OriginalSideResults';
 import type {PolythermView,PtRow} from '../lib/polytherm';
 import type {readPolytherm} from '../lib/polythermArchive';
+import Explain from './Explain';
 type View=PolythermView&{archive:Awaited<ReturnType<typeof readPolytherm>>['archive']};
 const pct=(v:number|null)=>v===null?'Unavailable':(100*v).toFixed(1)+'%';
 const stamp=(v:string|null)=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Asia/Beirut',dateStyle:'medium',timeStyle:'short'})+' Beirut':'Unavailable';
@@ -39,7 +40,7 @@ export default function PolythermModel(){
  const data=q.data,saved=data?.rows.filter(r=>r.id).length??0,scored=data?.rows.filter(r=>['hit','miss'].includes(r.settlement.outcome)).length??0;
  return <section id="predictive-polytherm" tabIndex={-1} className="scroll-mt-20 space-y-3 rounded-lg border border-border bg-panel p-4">
   <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">PolyTherm · daily paper model</h2><button className="text-xs text-accent" onClick={q.refresh}>Refresh PolyTherm</button></div>
-  <p className="text-xs text-muted">The existing private pipeline fits weather and residual pattern / Markov models, learns mixture weights and calibrates separately. This panel reads its frozen outputs; it does not blend PolyTherm into ArbDesk4’s existing predictions. No orders or fills.</p>
+  <Explain><p className="text-xs text-muted">The existing private pipeline fits weather and residual pattern / Markov models, learns mixture weights and calibrates separately. This panel reads its frozen outputs; it does not blend PolyTherm into ArbDesk4’s existing predictions. No orders or fills.</p></Explain>
   <div className="flex flex-wrap items-center gap-3 text-xs"><label>Forecast date <select className="input" aria-label="PolyTherm forecast date" value={date} onChange={e=>setDate(e.target.value)}><option value="">Latest saved date</option>{data?.dates.slice().reverse().map(d=><option key={d}>{d}</option>)}</select></label>
    <label>Call origin <select className="input" aria-label="PolyTherm call origin" value={view} onChange={e=>setView(e.target.value)}><option value="original">Original scheduled calls</option><option value="manual">Separate manual / session updates</option></select></label></div>
   {q.error?<PrivateSideAccess error={q.error} purpose="archive"/>:q.loading&&!data?<p className="text-xs text-muted">Loading saved PolyTherm forecasts…</p>:data&&<>

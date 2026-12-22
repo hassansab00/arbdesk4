@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import {MIXED_SIDE_PRESET,SIDE_TIMES,sideMoney,type SideDesk,type SidePolicyConfig,type TradeSide} from '../lib/originalSides';
 import {ExactOriginalSideCall,OriginalSideHistory,OriginalSidesProvider,PrivateSideAccess,privateSideRead,usePrivateSideQuery} from './OriginalSideResults';
+import Explain from './Explain';
 
 type Ledger={entries:{entry_id:string;event_type:string;call_id:string|null;order_id:string|null;settlement_id:string|null;
  cash_delta:string;reserved_delta:string;recorded_at:string}[];
@@ -42,7 +43,7 @@ export default function OriginalSideDesk(){
  const selected=query.data?.policies.find(p=>p.account?.account_id===account);
  return <OriginalSidesProvider><section className="space-y-3 rounded border border-border bg-panel p-4">
   <h2 className="text-sm font-semibold">Day Max · original bucket YES / NO · paper v2</h2>
-  <p className="text-xs text-muted">Both quote sides are observed on the unchanged frozen pick. Only an explicitly activated side policy executes. Existing fixed-$10 v1 choices above keep their separate settings.</p>
+  <Explain><p className="text-xs text-muted">Both quote sides are observed on the unchanged frozen pick. Only an explicitly activated side policy executes. Existing fixed-$10 v1 choices above keep their separate settings.</p></Explain>
   {query.error&&<PrivateSideAccess error={query.error}/>}
   {query.data?.capacity?.capture_allowed===false&&<p className="text-xs text-warn">New side capture is held at its private evidence storage limit. Existing receipts and independent settlement recovery remain available.</p>}
   <details className="rounded border border-border p-3 text-xs"><summary className="cursor-pointer">Editable mixed research preset · initially inactive · one $100 paper bankroll</summary>

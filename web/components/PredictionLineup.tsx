@@ -9,6 +9,7 @@ import {
   CHECKPOINTS, FAMILY, compactRetired, learningStatus, lineupDates, lineupTable, num, predictorName, shortVersion, utcDate,
   type LineupRow, type StatusRow,
 } from "@/lib/lineup";
+import Explain from './Explain';
 
 /**
  * MAIN, S10 AND THE CHALLENGERS, APART (P2.2 part 2, 4 Oct).
@@ -100,14 +101,14 @@ export default function PredictionLineup({ cities }: { cities?: string[] } = {})
   return <section className="space-y-3">
     <div>
       <h2 className="text-sm font-semibold">Where each predictor stands</h2>
-      <p className="max-w-3xl text-xs leading-relaxed text-muted">
+      <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
         The primary prediction uses the corrected weather-model blend before the day, the forecast
         engine in the morning, and WXPredict v3 at noon and peak-relative checkpoints when its inputs
         are fresh. Missing inputs keep the baseline forecast. The seven weather inputs and two weather
         ensemble feeds remain active; WXPredict v3’s five seeds are fits of one predictor, not five
         independent weather sources.
-      </p>
-      <p className="max-w-3xl text-xs leading-relaxed text-muted">
+      </p></Explain>
+      <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
         Every predictor version and its latest recorded state: <strong>serving</strong> prices the
         desk, <strong>evaluation</strong> is recorded beside it and scored forward,{" "}
         <strong>candidate fitting</strong> has a fit that applies to nothing yet, and{" "}
@@ -115,7 +116,7 @@ export default function PredictionLineup({ cities }: { cities?: string[] } = {})
         naming its evidence. The nightly station-correction and MOS refits serve automatically,
         bounded by Rule 11 (Hassan, 4 Oct), and each one is recorded here as it serves, with the
         version it replaced as its rollback.
-      </p>
+      </p></Explain>
     </div>
     <DataState
       relation="v_learning_status"
@@ -167,14 +168,14 @@ export default function PredictionLineup({ cities }: { cities?: string[] } = {})
 
     <div className="pt-2">
       <h2 className="text-sm font-semibold">Who called what</h2>
-      <p className="max-w-3xl text-xs leading-relaxed text-muted">
+      <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
         The served engine, S10 and the engine variants at the same checkpoint, a line per city: each
         cell is the predictor&apos;s top bucket and the probability it gave it, green when the venue
         paid that bucket. The engine counts once per checkpoint, its first capture, as in the record
         above. A <strong>blinded</strong> version is under a pre-registered test and shows its calls
         only while the city&apos;s own day runs, never graded: a past call beside the winner would be
         its score read before the first look.
-      </p>
+      </p></Explain>
     </div>
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <span className="text-muted">Target date (city-local calendar)</span>
