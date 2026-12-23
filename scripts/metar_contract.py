@@ -75,6 +75,30 @@ def temperature_c(report: str, routine_only: bool = True) -> Decimal | None:
     return Decimal(m[1][1:]) * -1 if m[1].startswith("M") else Decimal(m[1])
 
 
+def stated_temperatures_c(report: str) -> list[Decimal]:
+    """Every temperature a report could be stating: each T group and the body's."""
+    body, _, remarks = report.strip().rstrip("=").strip().partition(" RMK ")
+    values = [Decimal(x[2]) / 10 * (-1 if x[1] == "1" else 1) for x in T_GROUP.finditer(remarks)]
+    m = BODY_TEMP.search(body)
+    if m:
+        values.append(Decimal(m[1].replace("M", "-")))
+    return values
+
+
+def refuse_decisive_ambiguity(rows, selected):
+    """Raise unless every ambiguous routine report is below the day's high.
+
+    selected: the day's readable routine rows. A report stating several
+    temperatures cannot change the maximum when all of them are below it.
+    """
+    for row in rows:
+        values = row.get("ambiguous_c")
+        if values is None or not row["routine"]:
+            continue
+        if not values or not selected or max(values) >= max(r["temp_c"] for r in selected):
+            raise ValueError("Ambiguous hourly temperature remarks")
+
+
 def rounded_unit(celsius: Decimal, unit: str) -> int:
     value = celsius * Decimal(9) / 5 + 32 if unit == "F" else celsius
     if unit not in ("C", "F"):
@@ -89,9 +113,11 @@ def raw_reports(raw: bytes, station: str, reference: dt.datetime, *, strict=True
     METAR times omit month/year. The source query's dated UTC anchor selects
     the nearest month, including year transitions. No station substitution.
 
-    With target_day (zone, local date), a report from another local date whose
-    temperature is ambiguous keeps its time and routine status with no
-    temperature. On the target date it is still refused.
+    With target_day (zone, local date), a report whose temperature is
+    ambiguous keeps its time and routine status with no temperature. On the
+    target date it also carries ambiguous_c, every temperature it could be
+    stating; the caller must refuse the day unless none of them could be its
+    high (refuse_decisive_ambiguity).
     """
     text = raw.decode("utf-8-sig").strip()
     if sum(bool(line.strip()) for line in text.splitlines()) >= 400:
@@ -128,12 +154,17 @@ def raw_reports(raw: bytes, station: str, reference: dt.datetime, *, strict=True
                 continue
             raise ValueError("AWC shows conflicting reports for one observation time")
         if when in conflicted: continue
+        ambiguous = None
         try:
             temp, weather_temp = temperature_c(line), temperature_c(line, routine_only=False)
         except ValueError:
-            if target_day is None or when.astimezone(target_day[0]).date() == target_day[1]:
+            if target_day is None:
                 raise
             temp = weather_temp = None
+            if when.astimezone(target_day[0]).date() == target_day[1]:
+                ambiguous = stated_temperatures_c(line)
         rows[when] = {"when": when, "routine": m[1] != "SPECI",
                       "temp_c": temp, "weather_temp_c": weather_temp, "raw": line}
+        if ambiguous is not None:
+            rows[when]["ambiguous_c"] = ambiguous
     return [rows[k] for k in sorted(rows)]

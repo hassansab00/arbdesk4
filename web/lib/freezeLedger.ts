@@ -24,6 +24,20 @@ export interface FlDecision {
   calibration_promoted: boolean | null; observation_note: string | null;
   selection?: Record<string, unknown> | null; calibration?: Record<string, unknown> | null;
   quotes?: Record<string, unknown> | null;
+  band_id?: string | null;
+  batch?: string | null;                 // detail.decided_at: the batch instant the run judged every quote at
+}
+export interface FlResolution { band_id: string; resolution_state: string | null; winning_token: string | null }
+// SECONDARY AND TERTIARY PICKS (Hassan, 23 Dec: "alow freeze ledger to make secodnary and tertiary"). Cities that
+// passed every check with an edge of at least 6c and took no ledger slot, in the order they qualified (batch,
+// then edge, then city). A later batch can only come after, so a pick never changes rank. Read from the stored
+// decisions; they draw on neither ledger's cash.
+export const FIRST_EXTRA_TARGET = '2026-12-24';
+export const EXTRA_EDGE_MIN = 0.06;
+export interface FlExtra {
+  rank: 'secondary' | 'tertiary'; city: string; station: string | null; side: 'YES' | 'NO'; bucket: string | null;
+  edge: number; cost: number; shares: number; profitIfWin: number; lossIfLose: number; qualifiedAt: string;
+  state: 'open' | 'won' | 'lost';
 }
 export interface FlBookRow {
   entry_id: string; ledger: 'qualified' | 'fallback'; city_key: string; target_date: string; slot: number;
@@ -48,6 +62,7 @@ export interface FlCard {
 export interface FlDay {
   date: string; cards: FlCard[]; decisions: FlDecision[]; counts: Record<FlStatus, number>;
   spent: number; potentialProfit: number; potentialLoss: number; realized: number; open: number; recorded: boolean;
+  extras: FlExtra[]; mainEntryId: string | null;
 }
 export interface FlView {
   policy: string; from: string; to: string; days: FlDay[]; balances: FlBalance[]; reports: FlReport[];
@@ -75,6 +90,28 @@ export function card(row: FlBookRow): FlCard {
   };
 }
 
+type Quote = { token_id?: string; cost?: Num; shares?: Num; profit_if_win?: Num; loss_if_lose?: Num };
+
+export function extraPicks(date: string, decisions: FlDecision[], entered: Set<string>,
+  resolutions: FlResolution[], slotTwo = false): FlExtra[] {
+  if (date < FIRST_EXTRA_TARGET) return [];
+  const at = (d: FlDecision) => Date.parse(d.batch ?? d.decided_at);
+  return decisions.filter(d => d.side && d.status !== 'Unpriced' && req(d.edge) >= EXTRA_EDGE_MIN && !entered.has(d.city_key))
+    .sort((a, b) => at(a) - at(b) || req(b.edge) - req(a.edge) || a.city_key.localeCompare(b.city_key))
+    // three picks at most with the main one: a qualified slot 2 entry is already the secondary
+    .slice(0, slotTwo ? 1 : 2).map((d, i): FlExtra => {
+      const q = ((d.quotes ?? {}) as Record<string, Quote>)[d.side as string] ?? {};
+      const r = resolutions.find(x => x.band_id === d.band_id);
+      const settled = r?.resolution_state === 'confirmed' && r.winning_token && q.token_id;
+      return {
+        rank: i === 0 && !slotTwo ? 'secondary' : 'tertiary', city: d.city_key, station: d.station, side: d.side as 'YES' | 'NO',
+        bucket: d.bucket, edge: req(d.edge), cost: req(q.cost), shares: req(q.shares),
+        profitIfWin: req(q.profit_if_win), lossIfLose: req(q.loss_if_lose), qualifiedAt: d.batch ?? d.decided_at,
+        state: settled ? (String(r!.winning_token) === String(q.token_id) ? 'won' : 'lost') : 'open',
+      };
+    });
+}
+
 /** Every trade date from `from` to `to`, newest first, including dates with no rows at all. */
 export function dateRange(from: string, to: string): string[] {
   const out: string[] = [];
@@ -85,7 +122,7 @@ export function dateRange(from: string, to: string): string[] {
 
 export function projectFreezeLedger(input: {
   from: string; to: string; decisions: FlDecision[]; book: FlBookRow[]; balances: FlBalance[];
-  reports: FlReport[]; accuracy: FlAccuracy[]; capturedAt: string; policy?: FlPolicy;
+  reports: FlReport[]; accuracy: FlAccuracy[]; capturedAt: string; policy?: FlPolicy; resolutions?: FlResolution[];
 }): FlView {
   const days = dateRange(input.from, input.to).map((date): FlDay => {
     const decisions = input.decisions.filter(d => d.target_date === date)
@@ -101,6 +138,10 @@ export function projectFreezeLedger(input: {
       potentialLoss: cents(open.reduce((s, c) => s + c.lossIfLose, 0)),
       realized: cents(cards.reduce((s, c) => s + (c.pnl ?? 0), 0)),
       open: open.length, recorded: decisions.length > 0,
+      extras: extraPicks(date, decisions, new Set(cards.map(c => c.city)), input.resolutions ?? [],
+        cards.some(c => c.ledger === 'qualified' && c.slot === 2)),
+      // the main pick: the qualified ledger's first slot, else the day's fallback pick
+      mainEntryId: (cards.find(c => c.ledger === 'qualified' && c.slot === 1) ?? cards[0])?.entryId ?? null,
     };
   });
   return {

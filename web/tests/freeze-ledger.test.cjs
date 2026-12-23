@@ -114,3 +114,21 @@ test('more decisions than one PostgREST page are all read, in pages',async()=>{
  assert.equal(body.days[0].decisions.length,2350);assert.equal(body.truncated,false);
  assert.deepEqual(fake.seen.filter(q=>q.table==='freeze_ledger_decisions').map(q=>q.range),[[0,999],[1000,1999],[2000,2999]]);
 });
+
+test('secondary and tertiary: the next qualifying cities, in order, never an entered one, settled from the venue',()=>{
+ const q=(token)=>({NO:{token_id:token,cost:'2.49',shares:'5',profit_if_win:'2.51',loss_if_lose:'-2.49'}});
+ const d=(city,batch,edge,extra={})=>decision(city,'2026-12-24','Blocked',{side:'NO',edge,batch,band_id:'b-'+city,quotes:q('t-'+city),...extra});
+ const decisions=[d('oslo','2026-12-23T09:00:00Z',0.07),d('paris','2026-12-23T09:00:00Z',0.20),d('lima','2026-12-23T23:00:00Z',0.50),
+  d('rome','2026-12-23T08:00:00Z',0.05),d('tokyo','2026-12-23T09:00:00Z',0.30)];
+ const extras=lib.extraPicks('2026-12-24',decisions,new Set(['tokyo']),[{band_id:'b-paris',resolution_state:'confirmed',winning_token:'t-paris'},
+  {band_id:'b-oslo',resolution_state:'confirmed',winning_token:'other'}]);
+ assert.deepEqual(extras.map(x=>[x.rank,x.city,x.state]),[['secondary','paris','won'],['tertiary','oslo','lost']]);
+ assert.equal(extras[0].cost,2.49);
+ assert.deepEqual(lib.extraPicks('2026-12-23',decisions,new Set(),[]),[],'none before the first target date');
+});
+
+test('a qualified slot 2 is already the secondary: one more pick at most',()=>{
+ const d=(city,edge)=>decision(city,'2026-12-24','Blocked',{side:'NO',edge,batch:'2026-12-23T09:00:00Z'});
+ const extras=lib.extraPicks('2026-12-24',[d('paris',0.2),d('oslo',0.1)],new Set(),[],true);
+ assert.deepEqual(extras.map(x=>[x.rank,x.city]),[['tertiary','paris']]);
+});

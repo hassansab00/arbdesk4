@@ -682,6 +682,12 @@ def collect_awc(session, spec, for_date, timezone, now):
             session, station, for_date, zone, check_at, rows + next_rows)
         selected = [r for r in rows if r["routine"] and r["temp_c"] is not None
                     and r["when"].astimezone(zone).date() == for_date]
+        set_aside = [r for r in rows if r.get("ambiguous_c") is not None
+                     and r["when"].astimezone(zone).date() == for_date]
+        try:
+            metar_contract.refuse_decisive_ambiguity(set_aside, selected)
+        except ValueError as exc:
+            raise OutcomeError("parse_error", str(exc)) from exc
         if not selected:
             if now < cutoff:
                 raise OutcomeError("not_final", "AWC has no qualifying temperature; awaiting the contract fallback deadline")
@@ -716,6 +722,7 @@ def collect_awc(session, spec, for_date, timezone, now):
                         "eligible_readings": len(selected), "display_max": display, "display_unit": spec.unit,
                         "first_following_routine": canonical["first_following_routine"],
                         "nondecisive_unreadable_reports":len(skipped),
+                        "nondecisive_ambiguous_reports":len(set_aside),
                         "completeness": canonical["completeness"],
                         "supplementary_windows": len(supplementary),
                         "finality": "following_routine" if following else "contract_deadline"})

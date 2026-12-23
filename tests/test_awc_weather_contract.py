@@ -1,5 +1,6 @@
 """Contract examples and source finality, independent of WRH's display rules."""
 import datetime as dt
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -80,7 +81,8 @@ def collect(monkeypatch, target, following=FOLLOWING, now=NOW):
             return SimpleNamespace(content=following)
         at = dt.datetime.fromisoformat(query['date'][0].replace('Z', '+00:00'))
         # Model the real endpoint's window, including only parseable reports.
-        rows = metar.raw_reports(target, 'KLGA', at, strict=False)
+        rows = metar.raw_reports(target, 'KLGA', at, strict=False,
+                                 target_day=(ZoneInfo('America/New_York'), DAY))
         left = at - dt.timedelta(hours=int(query['hours'][0]))
         raw = '\n'.join(r['raw'] for r in rows if left <= r['when'] <= at).encode()
         return SimpleNamespace(content=raw)
@@ -196,7 +198,7 @@ def test_a_garbled_temperature_on_the_next_day_does_not_lose_the_settled_day(mon
     result, _ = collect(monkeypatch, b'METAR KLGA 231551Z 20/10 RMK T02000100',
                         following=FOLLOWING + b'\n' + garbled)
     assert result.detail['qualifying_max_c'] == '20'
-    on_the_day = b'METAR KLGA 231651Z 01/00 RMK AO2 T00111006 T00060000'
+    on_the_day = b'METAR KLGA 231651Z 25/10 RMK AO2 T02500100 T00060000'
     with pytest.raises(outcomes.OutcomeError, match='Ambiguous hourly temperature'):
         collect(monkeypatch, b'METAR KLGA 231551Z 20/10\n' + on_the_day)
 
@@ -215,3 +217,17 @@ def test_capped_response_is_refused_before_malformed_reports_can_reduce_the_coun
     raw=b'\n'.join([b'METAR KLGA 23120Z 15/10']*400)
     with pytest.raises(ValueError,match='result limit'):
         metar.raw_reports(raw,'KLGA',NOW,strict=False)
+
+
+def test_an_ambiguous_report_below_the_days_high_is_set_aside(monkeypatch):
+    # KSEA 211153Z, 21 Dec: two T groups (1.1 and 0.6 C) on the settled day
+    # itself, hours below that day's high.
+    garbled = b'METAR KLGA 231651Z 01/00 RMK AO2 T00111006 T00060000'
+    result, _ = collect(monkeypatch, b'METAR KLGA 231551Z 20/10 RMK T02000100\n' + garbled)
+    assert result.detail['qualifying_max_c'] == '20'
+    assert result.detail['nondecisive_ambiguous_reports'] == 1
+    # one of its values reaches the high: still refused
+    for reading in (b'T02000100 T00060000', b'T02500100 T00060000'):
+        with pytest.raises(outcomes.OutcomeError, match='Ambiguous hourly temperature'):
+            collect(monkeypatch, b'METAR KLGA 231551Z 20/10 RMK T02000100\n'
+                    b'METAR KLGA 231651Z 01/00 RMK AO2 ' + reading)
