@@ -405,6 +405,10 @@ ad4_more_payload_strips.sql
 # re-states).
 ad4_band_price_marks.sql
 
+# Old edge price marks leave through the archive; keeps 32 days (23 Dec).
+# After ad4_80, whose live-marks view it replaces.
+ad4_edge_marks_archive.sql
+
 # fact_forecast_outcome keeps 46 days; older rows leave through the verified
 # archive, fact_forecast_outcome_compact keeps the columns the whole-history
 # readers read of each, and those readers (ad4_18, ad4_31/20260913100000,

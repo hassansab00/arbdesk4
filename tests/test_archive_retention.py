@@ -265,6 +265,9 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # forecast_postprocess its 365 days through the archive
               # (forecast_outcome_history)
               "forecast_outcomes": 46,
+              # edge price marks (23 Dec, Hassan: keep 30 days): the market
+              # gate reads 30 days and marks are frozen again for 31
+              "edge_marks": 32,
               # five tables' bulky columns of old rows (26 Dec): every row
               # stays; each keep is the widest window a reader of the column
               # reads (v_run_arrivals 7 days of the clock's detail; the

@@ -1486,6 +1486,25 @@ TABLES = {
     # count the same rows. prune_band_probabilities freezes them itself before
     # it deletes; `freeze_rpc` does it once before the export too, so the
     # prune's own transaction has little left to copy.
+    # Hassan, 23 Dec: Predictive may show 30 days; older history is archived.
+    "edge_marks": {
+        "table": "derived_edge_marks",
+        "read_from": "v_prunable_edge_marks",
+        "pk": "mark_key",
+        "pk_joins": ["band_id", "mark"],
+        "cutoff_col": "cutoff_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_edge_marks",
+        "tag": "edge-marks-archive",
+        "columns": ["band_id", "mark", "cutoff_at", "computed_at", "market_price",
+                    "edge_id", "source", "frozen_at"],
+        "keep_days": 32,
+        "min_keep_days": 32,
+        "needs_feature_cache": False,
+        "bytes_per_row": None,
+        "reclaim": False,
+        "reclaim_note": "routine autovacuum and the dated rewrite rounds",
+    },
     "probabilities": {
         "table": "band_probabilities",
         "read_from": "v_prunable_band_probabilities",
