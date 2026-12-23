@@ -510,7 +510,9 @@ jobs:
       - name: Install bounded temperature fitting dependencies
         timeout-minutes: 2
         run: pip install -r requirements.runtime.txt -r requirements.temperature.txt
+      # PAUSED 23 Dec (Hassan: archive the research panels). Set the repository
+      # variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: Fit only eligible original temperature evidence
-        if: ${{ !cancelled() }}
+        if: ${{ vars.AD4_STRATEGY_JOBS == 'on' && !cancelled() }}
         timeout-minutes: 2
         run: timeout 110 python scripts/temperature_learning.py
