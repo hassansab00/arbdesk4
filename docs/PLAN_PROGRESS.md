@@ -4058,3 +4058,84 @@ on the live database.
 
 Space freed: not measured. Rows offered on the first night: not measured
 (the dry run's `would_delete` and `marks_to_freeze` say).
+
+### Trades leave once the mirror has them, not a night later (27 Dec 2026)
+
+Hassan, 18 Dec: the database under 425 MiB before 28 Dec without losing
+history. `prune_trades` deletes a trade only if it traded before the cutoff
+(the archiver's now() less one day) and was ingested before a midnight the
+repo mirror already holds. Until now that midnight was the one that opens the
+cutoff's UTC day, the mirror's reach when `scripts/mirror_to_repo.py` ran after
+the prune. Since 30 Nov the legacy archive job is off; the private preservation
+job (`scripts/private_archive_incremental.py`, the first job of
+`archive_observations.yml`) copies `trades_observed` a whole UTC day by
+`ingested_at` up to the night's own midnight, and `private_retirement.py` runs
+after it. So the trades ingested the day before stayed a second night with the
+mirror already holding them; the table held 27-51 hours where its readers read
+24.
+
+Read from the private archive's mirror files of 13-17 Dec (the
+`trades_observed` window files, each exported 02:46-02:53 UTC the night after its day): of the
+35,678-48,564 trades ingested each day, 9,523-13,355 had traded before 02:36
+UTC that day, so the next night's cutoff had already passed them and only the
+ingest bound kept them.
+
+`prune_trades` takes an optional `p_ingested_before`
+(`sql/ad4_trades_mirror_reach.sql`, migration
+`20261229020000_trades_leave_at_the_mirrors_reach.sql`): a UTC midnight, never
+past the one that ends the cutoff's UTC day, never in the future. Without it
+the function answers exactly as `20260929000000` did (the harness compares the
+answers), so a stranded export's probe, `private_retirement.py plan`'s nightly
+count and an older archiver are unchanged. The four-argument function is
+dropped so PostgREST sees one `prune_trades`. The archiver
+(`archive_observations.mirrored_before`) passes the committed mirror's reach,
+capped at the end of the cutoff's day, only when the mirror is past the older
+bound and the database answers `prune_trades_takes_mirror_reach()`, so code and
+database can arrive in either order. The export, the preflight, the prune, the
+pending record and the archive index entry carry the same bound; a stranded
+export is probed with its own.
+
+Readers, one by one:
+
+* `v_band_volume`, `v_city_volume` read `coalesce(traded_at, observed_at,
+  ingested_at) >= now() - lookback_hours` (24; `sql/ad4_13_reconcile.sql`
+  lines 714 and 757). The `traded_at` cutoff is unchanged, so no trade a later
+  read could count leaves.
+* `refresh_derived` never lowers a stored band-day or city-day
+  (`20260928190000`). A trade ingested late on the day before can now leave a
+  few hours after it arrived, where before it had a day. With
+  `p_ingested_before` the prune refuses unless both derived volume tables were
+  written by a refresh at or after the newest ingest it would delete.
+* `archive_daily_city_presence`: every city-day losing trades still needs its
+  'Trades seen' row (unchanged guard).
+* Whole-table readers by `ingested_at` (`scripts/data_integrity.py`'s
+  fingerprints, the databank's proprietary export) read what the table holds,
+  as after every prune.
+
+The floor, the volume window, the ingest mark, the exact count, the lock and
+service-role-only execute are unchanged. If the private mirror has not reached
+the night's midnight the bound stays the older one; if it has not reached that
+either, the dataset stops as before ("THE MIRROR IS BEHIND").
+
+Tests: `tests/database/trades-mirror-reach.cjs` (the old answers without the
+argument; the reach takes the trades ingested the day before; the two
+24-hour volume reads and the stored band-days and city-days the same rows
+both ways, `EXCEPT ALL`; a stale refresh, a missing presence row, the ingest
+mark, a bound past the cutoff's day and a bound that is not a midnight
+refuse; one signature, service role only, re-runnable; removing the refresh
+guard or ignoring the bound fails it); `paper-contracts.cjs` installs the file
+after `ad4_65` as the install order does; `tests/test_trades_mirror_reach.py`.
+
+Not measured: the rows and space this frees on the live table (the first
+night's prune log, `ingested_before` and `deleted`, says), and whether the
+refresh guard ever refuses there.
+
+Looked at and not changed: `derived_city_prediction_validation`'s
+`capture_timing`. It is built per city, scope and checkpoint from that scope's
+own calls (`scripts/predictive_validation.py` `timing_report`). Where every
+served call is a WXPredict call the `wxrd3` part equals the served one, which
+the 24 Dec trim already stores once; `wxrd3_raw` scores the raw ladder, so its
+strict scores and each recent call's hit differ; the checkpoints cover
+different calls (the `overall` report repeats some of theirs). The browser reads every key (`select('*')` in
+`CityPredictionValidation.tsx`). Sharing parts inside it would be a new,
+nested pattern whose saving is not measured.

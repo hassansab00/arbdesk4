@@ -347,6 +347,10 @@ const assert = require('node:assert/strict');
   // grant and its p_before floor bypass had no contract (plan v2 P1.1).
   await db.exec(fs.readFileSync(
     path.resolve(__dirname,'../../sql/ad4_65_prune_trades.sql'),'utf8'));
+  // ...and re-stated with the mirror's reach (27 Dec), after ad4_65 as in the
+  // install order: it drops the four-argument function ad4_65 just made again.
+  await db.exec(fs.readFileSync(
+    path.resolve(__dirname,'../../sql/ad4_trades_mirror_reach.sql'),'utf8'));
   // THE FIXED RAILS (plan v2 P5.9, 20260924110000). First: the migration
   // seeded exactly the plan's defaults - that is what production runs. Then
   // they are relaxed for every contract above the rails block, whose $100-$300
@@ -2028,7 +2032,7 @@ const assert = require('node:assert/strict');
        and exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                     where a.grantee=0 and a.privilege_type='EXECUTE')`)).rows.map(r=>r.sig);
   assert.deepEqual(publicX,[],`SECURITY DEFINER functions executable by PUBLIC: ${publicX.join(', ')}`);
-  for (const sig of ['prune_trades(integer,boolean,timestamptz,bigint)',
+  for (const sig of ['prune_trades(integer,boolean,timestamptz,bigint,timestamptz)',
                      'prune_exported_paper_trades(integer,uuid[],boolean)',
                      'paper_desk_reset(uuid)','paper_desk_archive(uuid,boolean)']) {
     for (const role of ['anon','authenticated']) {

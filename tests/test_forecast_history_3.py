@@ -136,6 +136,9 @@ def test_no_other_reader_of_the_presence_table_exists():
         "supabase/migrations/20261226140000_bands_markets_history.sql",
         "sql/ad4_paper_ledger_history.sql",
         "supabase/migrations/20261226150000_paper_ledger_history.sql",
+        # prune_trades restated with the mirror's reach: its presence guard unchanged
+        "sql/ad4_trades_mirror_reach.sql",
+        "supabase/migrations/20261229020000_trades_leave_at_the_mirrors_reach.sql",
     }
     assert set(out) <= allowed, sorted(set(out) - allowed)
 
