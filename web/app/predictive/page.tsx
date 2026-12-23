@@ -5,8 +5,6 @@ import { supabase } from "@/lib/supabase";
 import { useQuery } from "@/lib/useQuery";
 import { readAllRows } from "@/lib/readAll";
 import { DataState } from "@/components/DataState";
-import SharedWeatherForward from "@/components/SharedWeatherForward";
-import TemperatureResearch from "@/components/TemperatureResearch";
 import PolythermModel from "@/components/PolythermModel";
 import PredictiveSectionNav from "@/components/PredictiveSectionNav";
 import PredictiveAccuracyGuide from "@/components/PredictiveAccuracyGuide";
@@ -786,8 +784,6 @@ function PredictiveContent() {
       </div>
 
       <PolythermModel />
-      <SharedWeatherForward />
-      <TemperatureResearch />
       <div id="predictive-predictors" className="scroll-mt-20" tabIndex={-1}>
         <PredictionLineup cities={selected} />
       </div>

@@ -314,15 +314,19 @@ jobs:
         run: |
           args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
           timeout 50 .venv/bin/python scripts/all_city_no_run.py "${args[@]}"
+      # PAUSED 23 Dec (Hassan: archive the research panels). Set the repository
+      # variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: Shared weather forward test
         id: shared_weather
-        if: ${{ !cancelled() && github.event.inputs.dry_run != 'true' }}
+        if: ${{ vars.AD4_STRATEGY_JOBS == 'on' && !cancelled() && github.event.inputs.dry_run != 'true' }}
         continue-on-error: true
         timeout-minutes: 1
         run: timeout 25 .venv/bin/python scripts/shared_weather_forward.py
+      # PAUSED 23 Dec (Hassan: archive the research panels). Set the repository
+      # variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: Temperature research forward capture
         id: temperature_research
-        if: ${{ !cancelled() && github.event.inputs.dry_run != 'true' }}
+        if: ${{ vars.AD4_STRATEGY_JOBS == 'on' && !cancelled() && github.event.inputs.dry_run != 'true' }}
         continue-on-error: true
         timeout-minutes: 1
         run: timeout 25 .venv/bin/python scripts/temperature_forward.py
