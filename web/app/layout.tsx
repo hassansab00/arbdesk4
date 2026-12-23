@@ -4,6 +4,7 @@ import ConfigBanner from "@/components/ConfigBanner";
 import Header from "@/components/Header";
 import GlobalBar from "@/components/GlobalBar";
 import NavTabs from "@/components/NavTabs";
+import OnDemandChrome from "@/components/OnDemandChrome";
 import RightRail from "@/components/RightRail";
 import { DataHealthStrip } from "@/components/Provenance";
 
@@ -35,7 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="flex h-screen flex-col overflow-hidden bg-ground font-sans text-text">
         <ConfigBanner />
         <Header />
-        <GlobalBar />
+        <OnDemandChrome><GlobalBar /></OnDemandChrome>
         <NavTabs />
         <div className="flex min-h-0 flex-1">
           <main className="min-w-0 flex-1 overflow-y-auto p-4">
@@ -50,7 +51,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </div>
             {children}
           </main>
-          <RightRail />
+          <OnDemandChrome><RightRail /></OnDemandChrome>
         </div>
       </body>
     </html>

@@ -197,6 +197,8 @@ jobs:
         # line, and tick.py parses --at as a timestamp or refuses it.
         # LIVE_CAPTURE_IEM: where it leaves its IEM answer for the live record.
         env:
+          # Strategy decisions are paused (23 Dec); the variable set to 'on' resumes them.
+          AD4_STRATEGY_JOBS: ${{ vars.AD4_STRATEGY_JOBS || 'off' }}
           TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
           TICK_AT: ${{ github.event.inputs.at }}
           LIVE_CAPTURE_IEM: ${{ runner.temp }}/iem_answer.txt

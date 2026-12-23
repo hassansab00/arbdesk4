@@ -221,8 +221,10 @@ jobs:
       # walk-forward lower 90% bound above zero, at most 0.05 a night, and the
       # city clusters, which only tighten the cluster rail. Nothing reaches
       # capital: meta_allocator reports, Hassan promotes.
+      # PAUSED 23 Dec (Hassan: keep FreezeLedger and Predictive, the rest on
+      # demand). Set the repository variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: Learn strategy parameters
-        if: ${{ !cancelled() && inputs.evidence_only != true }}
+        if: ${{ vars.AD4_STRATEGY_JOBS == 'on' && !cancelled() && inputs.evidence_only != true }}
         timeout-minutes: 5
         run: python scripts/strategy_learn.py
 
@@ -307,8 +309,10 @@ jobs:
       #      fact_station_width_score once per market and logs the date-block
       #      verdict. It turns nothing on: settings.station_width_pricing is a
       #      person's decision on that verdict. Reads a few thousand rows.
+      # PAUSED 23 Dec (Hassan: keep FreezeLedger and Predictive, the rest on
+      # demand). Set the repository variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: Score the station width forward
-        if: ${{ !cancelled() && inputs.evidence_only != true }}
+        if: ${{ vars.AD4_STRATEGY_JOBS == 'on' && !cancelled() && inputs.evidence_only != true }}
         timeout-minutes: 5
         run: python scripts/station_width_score.py
 
@@ -319,8 +323,10 @@ jobs:
       #      row. Logs job engine_replay: the share matched among rows decided
       #      on the same parameters (the plan's bar is 95%) and the first
       #      mismatches. Reads only. Its minutes are not measured yet.
+      # PAUSED 23 Dec (Hassan: keep FreezeLedger and Predictive, the rest on
+      # demand). Set the repository variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: Replay yesterday's engine decisions
-        if: ${{ !cancelled() && inputs.evidence_only != true }}
+        if: ${{ vars.AD4_STRATEGY_JOBS == 'on' && !cancelled() && inputs.evidence_only != true }}
         timeout-minutes: 5
         run: python scripts/engine_replay_live.py
 
@@ -361,8 +367,10 @@ jobs:
       #     decisions, upper 90% bound of mean log-growth < 0), and put one
       #     suspended for 14 days back in shadow for a re-test. After the
       #     settlement sweep, so tonight's closed trades count.
+      # PAUSED 23 Dec (Hassan: keep FreezeLedger and Predictive, the rest on
+      # demand). Set the repository variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: Strategy lifecycle
-        if: ${{ !cancelled() && inputs.evidence_only != true }}
+        if: ${{ vars.AD4_STRATEGY_JOBS == 'on' && !cancelled() && inputs.evidence_only != true }}
         timeout-minutes: 3
         run: python scripts/strategy_lifecycle.py
 
@@ -371,15 +379,19 @@ jobs:
       #     account the first time one does, and write tonight's Thompson
       #     allocation. After the lifecycle, so a strategy suspended tonight
       #     is already out of the portfolio.
+      # PAUSED 23 Dec (Hassan: keep FreezeLedger and Predictive, the rest on
+      # demand). Set the repository variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: Meta-allocator
-        if: ${{ !cancelled() && inputs.evidence_only != true }}
+        if: ${{ vars.AD4_STRATEGY_JOBS == 'on' && !cancelled() && inputs.evidence_only != true }}
         timeout-minutes: 3
         run: python scripts/meta_allocator.py
 
       # 8. Safety net: run anything left queued in backtest_runs. Usually a
       #    no-op. An explicit backtest is backtest.yml, run by hand.
+      # PAUSED 23 Dec (Hassan: keep FreezeLedger and Predictive, the rest on
+      # demand). Set the repository variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: Queued backtests
-        if: ${{ !cancelled() && inputs.evidence_only != true }}
+        if: ${{ vars.AD4_STRATEGY_JOBS == 'on' && !cancelled() && inputs.evidence_only != true }}
         timeout-minutes: 30
         # The runner stops itself four minutes before this axe falls and
         # records why. A process killed here cannot update its own row, which

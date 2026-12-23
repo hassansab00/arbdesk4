@@ -180,8 +180,10 @@ jobs:
       # same run. It is also before the signals, so the time it takes is not
       # taken from a new BUY's five minutes. An exit order lives 30 minutes
       # (20260924060000_exits_live_thirty_minutes.sql).
+      # PAUSED 23 Dec (Hassan: keep FreezeLedger and Predictive, the rest on
+      # demand). Set the repository variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: Paper exit policies
-        if: ${{ !cancelled() && vars.PAPER_TRADES_ENABLED != 'false' }}
+        if: ${{ vars.AD4_STRATEGY_JOBS == 'on' && !cancelled() && vars.PAPER_TRADES_ENABLED != 'false' }}
         timeout-minutes: 2
         run: python scripts/paper_exits.py
 
@@ -196,8 +198,10 @@ jobs:
         timeout-minutes: 3
         run: python scripts/run_stage.py --stage signals --seconds 150 -- python scripts/signal_engine.py
 
+      # PAUSED 23 Dec (Hassan: keep FreezeLedger and Predictive, the rest on
+      # demand). Set the repository variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: Paper strategy proposals
-        if: ${{ !cancelled() && steps.signals.outcome == 'success' && vars.PAPER_TRADES_ENABLED != 'false' }}
+        if: ${{ vars.AD4_STRATEGY_JOBS == 'on' && !cancelled() && steps.signals.outcome == 'success' && vars.PAPER_TRADES_ENABLED != 'false' }}
         timeout-minutes: 3
         run: python scripts/paper_plans.py
 

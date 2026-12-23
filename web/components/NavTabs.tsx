@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 
 const TABS = [
   { href: "/", label: "Overview" },
@@ -25,12 +26,18 @@ const TABS = [
   { href: "/docs", label: "How it works" },
 ];
 
+// The two sections kept live (Hassan, 23 Dec). Everything else opens on demand.
+const LIVE = ["/freeze-ledger", "/predictive"];
+
 export default function NavTabs() {
   const pathname = usePathname();
+  const [more, setMore] = useState(false);
+  const isActive = (href: string) => (href === "/" ? pathname === "/" : !!pathname?.startsWith(href));
+  const shown = TABS.filter((tab) => more || LIVE.includes(tab.href) || isActive(tab.href));
   return (
     <nav className="flex gap-1 overflow-x-auto border-b border-border bg-panel2 px-2 text-sm">
-      {TABS.map((tab) => {
-        const active = tab.href === "/" ? pathname === "/" : pathname?.startsWith(tab.href);
+      {shown.map((tab) => {
+        const active = isActive(tab.href);
         return (
           <Link
             key={tab.href}
@@ -43,6 +50,10 @@ export default function NavTabs() {
           </Link>
         );
       })}
+      <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)}
+        className="ml-auto whitespace-nowrap px-3 py-2 text-muted hover:text-text">
+        {more ? "Less" : "More"}
+      </button>
     </nav>
   );
 }
