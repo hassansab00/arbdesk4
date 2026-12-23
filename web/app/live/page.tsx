@@ -12,6 +12,7 @@ import { fmtAge, fmtCompactUsd } from "@/lib/format";
 import { fmtTemp, fmtTempDelta, fmtBandRange, toDisplay, type Unit } from "@/lib/units";
 import { fmtTime, fmtCityHour, shortZone } from "@/lib/time";
 import type { City, LiveWeather, WeatherEvent } from "@/lib/types";
+import Explain from '../../components/Explain';
 
 const STATE_ORDER: Record<string, number> = { INSIDE: 0, BEFORE: 1, AFTER: 2 };
 
@@ -265,12 +266,12 @@ export default function LiveWeatherPage() {
     <div className="grid gap-4">
       <div>
         <h1 className="mb-1 text-lg font-semibold">Live Weather</h1>
-        <p className="mb-3 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mb-3 max-w-3xl text-xs leading-relaxed text-muted">
           Current station reports and model estimates, with each source marked on its card.
           Sorted: inside peak window first, then before, then after. A pulsing border
           means the peak window is open, a flash means the running max just moved, a dimmed card
           marks a cooling trend below the observed high, and a red border means a band was crossed in the last hour.
-        </p>
+        </p></Explain>
 
         {feed && (
           <div

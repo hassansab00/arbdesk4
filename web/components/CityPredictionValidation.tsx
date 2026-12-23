@@ -5,6 +5,7 @@ import { useQuery } from '@/lib/useQuery';
 import { DataState } from '@/components/DataState';
 import { fmtDateTime } from '@/lib/time';
 import { HORIZONS, CityReport, rankCities, recentCityScores, evidenceWords, timingView, timingReason, readinessWords } from '@/lib/cityValidation';
+import Explain from './Explain';
 
 type Row = { city_key: string; checkpoint: string; scope: string; as_of: string; report: CityReport };
 // The columns this section reads from v_checkpoint_scoreboard.
@@ -62,33 +63,33 @@ export default function CityPredictionValidation({ cities, moment, setMoment }: 
         ? <>Overall combines checkpoints. The cards and Was it right? remain on {HORIZONS.find(([key])=>key===moment)?.[1] ?? moment}.</>
         : <>This checkpoint selection is shared with the city cards and Was it right?. Compare the original frozen pick; the live forecast can update between captures.</>}
     </p>
-    <p className="max-w-5xl text-xs leading-relaxed text-muted">
+    <Explain><p className="max-w-5xl text-xs leading-relaxed text-muted">
       Predict → freeze → settle → score → learn → validate. Only the first call counts, after its local day ends and the venue confirms the winner.
       Rank is observed winning-bucket accuracy, with uncertainty and sample counts. It does not measure trading returns.
       Overall uses dates with {scope === 'served' ? 'all six common scheduled calls' : 'noon and both before-peak checkpoints'}, excluding the explicit after-peak call; noon can coincide with or follow a city’s typical peak.
       Day ahead is the clean comparison before the local day starts.
       Raw paired calls include WXPredict even when the baseline was selected, so model selection cannot hide its misses.
-    </p>
-    <p className="max-w-5xl text-xs leading-relaxed text-muted">
+    </p></Explain>
+    <Explain><p className="max-w-5xl text-xs leading-relaxed text-muted">
       Scheduled time is a label; the actual server freeze can be up to 75 minutes later. The verified timing view requires a server receipt before
       the earliest peak estimate saved with that call (or before the target day begins for an early call). It excludes explicit after-peak calls,
       missing receipts and unknown saved peaks. It never substitutes today&apos;s forecast or peak table.
       <strong> Expected peak is an estimate, not proof that today&apos;s final maximum was still ahead.</strong> This is a reporting filter; model fitting and promotion are unchanged.
       New calls preserve the monthly city peak even when the baseline supplies the prediction. Older missing evidence stays unknown.
       {strict && horizon === 'overall' && ' Overall requires every common scheduled horizon on the date to pass this timing filter; incomplete dates remain excluded.'}
-    </p>
+    </p></Explain>
     {strict && ranked.some(r=>!r.capture_timing) && <p className="text-xs text-warn">Some reports await the timing-aware scoring run. Their strict scores are unavailable; scheduled accuracy is not substituted.</p>}
-    {strict && horizon === 'day_ahead' && <p className="text-xs text-muted">The day-ahead archive supplies pre-day call timestamps without server freeze receipts. Those rows remain available under All scheduled calls and do not qualify for this verified filter.</p>}
+    {strict && horizon === 'day_ahead' && <Explain><p className="text-xs text-muted">The day-ahead archive supplies pre-day call timestamps without server freeze receipts. Those rows remain available under All scheduled calls and do not qualify for this verified filter.</p></Explain>}
     {scope !== 'served' && ['day_ahead','d1_eve','morning'].includes(horizon) && <p className="text-xs text-muted">WXPredict v3 is not used at this horizon. Choose noon or a peak-relative checkpoint to inspect its record.</p>}
-    {scope === 'served' && ['day_ahead','d1_eve'].includes(horizon) && <p className="text-xs text-muted">
+    {scope === 'served' && ['day_ahead','d1_eve'].includes(horizon) && <Explain><p className="text-xs text-muted">
       Early calls use the corrected weather forecast. Its nightly station and MOS learning is separate from the WXPredict noon/peak selector.
       New evening-before calls also freeze a raw-input-centre comparison with the same width and calibration. Older calls and day-ahead rows have no such paired receipt;
       a missing comparison does not mean the correction helped. Recent dates can have incomplete settlements.
-    </p>}
-    <p className="max-w-5xl text-xs leading-relaxed text-muted">
+    </p></Explain>}
+    <Explain><p className="max-w-5xl text-xs leading-relaxed text-muted">
       Rank, counts and scores below cover the last 30 days only. A date with no frozen calls (none were made 20–29 Nov 2026) leaves the window shorter.
       All settled history counts every served call this checkpoint has frozen since its first, from the checkpoint record. It ignores the predictor and timing controls above, and for Day ahead it leaves out calls made before day-ahead checkpoints began{horizon==='overall' ? '. It has no combined Overall figure, so pick a single checkpoint to see it' : ''}.
-    </p>
+    </p></Explain>
     <div className="text-xs">{total.hits}/{total.n} correct · {pct(total.n ? total.hits/total.n : null)}
       {allTotal.n > 0 && <span className="ml-3">All settled history: {allTotal.hits}/{allTotal.n} · {pct(allTotal.hits/allTotal.n)}</span>}
       <span className={overdue ? 'ml-3 text-orange-400' : 'ml-3 text-muted'}>{overdue ? 'Scoring overdue · ' : 'Scored '}{fmtDateTime(asOf)}</span>
@@ -105,7 +106,7 @@ export default function CityPredictionValidation({ cities, moment, setMoment }: 
           <td className="px-2 py-1">{pct(d.hit_rate)}</td><td className="px-2 py-1">{d.cities}/{cities.length}</td>
           <td className="px-2 py-1">{d.pending == null ? 'Not measured' : d.pending}</td>
         </tr>)}</tbody></table>
-        <p className="mt-2 text-[11px] text-muted">A date can be partially settled. Missing city outcomes are excluded from accuracy; zero known pending calls does not prove complete coverage.</p>
+        <Explain><p className="mt-2 text-[11px] text-muted">A date can be partially settled. Missing city outcomes are excluded from accuracy; zero known pending calls does not prove complete coverage.</p></Explain>
       </div>}
       {!strict && <p className="max-w-5xl text-xs text-warn">
         Scheduled accuracy includes late-information calls. The reviewed-high split below separates captures before the observed station high from those at or after it.

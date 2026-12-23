@@ -7,6 +7,7 @@ import { DataState } from "@/components/DataState";
 import { Freshness, FreshnessRow } from "@/components/Provenance";
 import FrozenLearningStatus from "@/components/FrozenLearningStatus";
 import { fmtAge, fmtInt } from "@/lib/format";
+import Explain from '../../components/Explain';
 
 /**
  * SYNTHESIS — what the archive has actually established, and what the desk is
@@ -78,14 +79,14 @@ export default function SynthesisPage() {
     <div className="space-y-8">
       <div>
         <h1 className="text-lg font-semibold">Synthesis</h1>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
           What the archive has established, in sentences. Each one carries the span it covers, the
           cities it covers, and how many observations stand behind it — because a finding with a
           fortnight behind it and one with two years are not the same claim and must not read the
           same. Nothing here is a general truth about weather markets; every line is computed from
           rows this database holds, and where there is not enough evidence yet the line says so and
           names what is still needed.
-        </p>
+        </p></Explain>
         {/* WHAT THIS PAGE STANDS ON. A thin page and an unfed page look
             identical, and only one of them is worth investigating. */}
         <div className="mt-2">

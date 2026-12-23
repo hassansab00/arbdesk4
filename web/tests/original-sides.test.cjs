@@ -168,7 +168,7 @@ test('audit interaction keeps pages scoped, clears expired access and makes no c
  const select=(label)=>[...host.querySelectorAll('label')].find(l=>l.textContent.startsWith(label)).querySelector('select');
  const click=async text=>{await act(async()=>button(text).dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true})));};
  const change=async(label,value)=>{await act(async()=>{const s=select(label);s.value=value;s.dispatchEvent(new dom.window.Event('change',{bubbles:true}));});};
- const toggle=async open=>{await act(async()=>{const d=host.querySelector('details');d.open=open;d.dispatchEvent(new dom.window.Event('toggle'));});};
+ const toggle=async open=>{await act(async()=>{const d=[...host.querySelectorAll('details')].find(x=>x.querySelector('summary').textContent==='Open private audit');d.open=open;d.dispatchEvent(new dom.window.Event('toggle'));});};
  try{
   await act(async()=>root.render(React.createElement(Audit,{cities:['alpha','beta']})));
   assert.equal(calls.length,0);await toggle(true);assert.equal(calls.length,1);assert.match(host.textContent,/Page 1/);

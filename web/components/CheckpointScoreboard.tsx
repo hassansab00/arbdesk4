@@ -3,6 +3,7 @@
 import { MOMENT } from "@/components/PredictionHindsight";
 import { DataState } from "@/components/DataState";
 import { checkpointScores, scoreboardShort, type CheckpointScore, type CheckpointScoreRow } from "@/lib/predictive";
+import Explain from './Explain';
 
 /**
  * THROUGH THE DAY, AT EACH CHECKPOINT (R28, Hassan 10 Oct: option 1).
@@ -86,7 +87,7 @@ export default function CheckpointScoreboard({ rows, cityKey, cityName, loading,
       <h3 className="text-xs font-semibold">Through the day: {cityName} at each checkpoint</h3>
       {first && <span className="text-[11px] text-muted">{first} → {last}</span>}
     </div>
-    <p className="max-w-3xl text-[11px] leading-relaxed text-muted">
+    <Explain><p className="max-w-3xl text-[11px] leading-relaxed text-muted">
       The record above is one call a day, made before the day began. These are the calls frozen at
       fixed local times through the day, each written once and graded against the bucket the venue
       confirmed (the first capture of each checkpoint). Brier and log loss score the whole ladder;
@@ -96,7 +97,7 @@ export default function CheckpointScoreboard({ rows, cityKey, cityName, loading,
       green where we scored lower than the market and red where the market did. The explicit after-peak row is greyed.
       These are scheduled checkpoints, not guaranteed before-peak captures: the hourly writer can arrive up to 75 minutes
       after the schedule, and the typical peak can differ from today&apos;s actual peak. City accuracy provides a separate verified timing filter.
-    </p>
+    </p></Explain>
     {short.length > 0 && !loading && !error && <p className="text-[11px] text-warn">
       The city rows do not add up to the view&apos;s own total at {short.map((k) => MOMENT[k] ?? k).join(", ")}:
       a day may have been graded between the reads, or the read is short. Reload before relying on these.

@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { useQuery } from '@/lib/useQuery';
 import PaperExitPolicy from '@/components/PaperExitPolicy';
 import Hint, { PAPER_HINTS as H } from '@/components/Hint';
+import Explain from './Explain';
 
 type Policy = {strategies?:string[];cities?:string[];max_plan_usd?:number;max_exposure_usd?:number;min_edge?:number;auto_exit_enabled?:boolean;take_profit_fraction?:number;stop_loss_fraction?:number};
 type Plan = {plan_id:string;strategy_id:string;status:string;reason:string;expires_at:string;legs:unknown;evidence:unknown};
@@ -33,7 +34,7 @@ export default function PaperAutomation({account,refresh}:{account:{account_id:s
   function toggle(field:'strategies'|'cities',id:string){setSaved(false);setPolicy({...policy,[field]:policy[field]?.includes(id)?policy[field]?.filter(x=>x!==id):[...(policy[field]||[]),id]});}
   return <div className="space-y-4 rounded border border-border bg-panel p-4">
     <h2 className="font-semibold">Paper trading policy</h2>
-    <p className="text-sm text-muted">Manual orders use your ticket. Assisted mode proposes trades for approval. Automatic mode queues eligible proposals within the limits below. Every proposal records its evidence and any reason it was blocked.</p>
+    <Explain><p className="text-sm text-muted">Manual orders use your ticket. Assisted mode proposes trades for approval. Automatic mode queues eligible proposals within the limits below. Every proposal records its evidence and any reason it was blocked.</p></Explain>
     {(error||plans.error||strategies.error||cities.error)&&<p role="alert" className="text-sm text-bad">{error||plans.error||strategies.error||cities.error}</p>}
     {saved&&<p role="status" className="text-sm text-good">Saved.</p>}
     <form onSubmit={e=>{e.preventDefault();act(()=>paperAction('set_policy',{p_account:account.account_id,p_mode:mode,p_paused:paused,p_policy:policy}));}}>

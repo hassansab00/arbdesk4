@@ -959,6 +959,8 @@ TABLES = {
         "cutoff_col": "for_date",
         "cutoff_is_date": True,
         "prune_rpc": "prune_model_predictions",
+        # days 14 old leave derived_model_forecast_scored for the skill view's totals
+        "freeze_rpc": "fold_model_skill",
         "tag": "model-predictions-archive",
         "columns": ["city_key", "for_date", "run_at", "lead_days", "predicted_max_c", "nws_max_c",
                     "prev_max_c", "prev_source", "contributions", "inputs", "model_mae_c",
@@ -2730,7 +2732,7 @@ def export_one(spec, name, args):
             print(f"{spec['freeze_rpc']}: {freeze}")
         except Exception as e:
             freeze = {"ok": False, "error": str(e)[:300]}
-            print(f"  ! {spec['freeze_rpc']} failed ({e}); the prune freezes before it deletes",
+            print(f"  ! {spec['freeze_rpc']} failed ({e}); the export goes on",
                   file=sys.stderr)
 
     # 2 - export

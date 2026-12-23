@@ -1,6 +1,7 @@
 "use client";
 import { useQuery } from "@/lib/useQuery";
 import { temperatureResearchPhase, type TemperatureResearchSummary } from "@/lib/temperatureResearch";
+import Explain from './Explain';
 
 export default function TemperatureResearch() {
   const q = useQuery<TemperatureResearchSummary>(async () => {
@@ -14,7 +15,7 @@ export default function TemperatureResearch() {
       <h2 className="text-sm font-semibold">Temperature model · research readiness</h2>
       <button className="text-xs text-accent" onClick={q.refresh}>Refresh</button>
     </div>
-    <p className="text-xs text-muted">This separate study predicts maximum temperature and uncertainty across cities. City-card predictions continue using the current serving model. Status refreshes every five minutes while this page is visible.</p>
+    <Explain><p className="text-xs text-muted">This separate study predicts maximum temperature and uncertainty across cities. City-card predictions continue using the current serving model. Status refreshes every five minutes while this page is visible.</p></Explain>
     {q.error ? <p role="alert" className="text-xs text-warn">{q.error}</p>
       : q.loading && !data ? <p className="text-xs text-muted">Loading research status…</p>
       : !model ? <p className="text-xs text-muted">No temperature reference is registered.</p>
@@ -26,7 +27,7 @@ export default function TemperatureResearch() {
           <div><span className="text-muted">Qualifying training dates</span><div className="mt-1 font-semibold">{data.learning.dates} / 7 minimum</div></div>
           <div><span className="text-muted">Eligible training rows</span><div className="mt-1 font-semibold">{data.learning.rows.toLocaleString()} / 200 minimum</div></div>
         </div>
-        <p className="text-xs text-muted">At least 20 cities on every qualifying training date are required; current minimum is {data.learning.cities_per_date}. Training eligibility does not establish forecast skill. A fitted candidate needs its own 20-date forward evaluation for each horizon.</p>
+        <Explain><p className="text-xs text-muted">At least 20 cities on every qualifying training date are required; current minimum is {data.learning.cities_per_date}. Training eligibility does not establish forecast skill. A fitted candidate needs its own 20-date forward evaluation for each horizon.</p></Explain>
         <p className="text-xs text-muted">{model.state === 'unfitted_reference' ? 'Reference collection' : 'Candidate evaluation'}: {model.evaluation_first}–{model.evaluation_last} · {model.cities} cities · version {model.version}. Captures use each city’s clock: day before at 09:00 and 18:00, and target day at 09:00. Earlier warmups do not enter training.</p>
         {data.capture.updated_at && <p className="text-xs text-muted">Last capture report: {new Date(data.capture.updated_at).toLocaleString()} · {data.capture.new} new of {data.capture.due} due in that run.</p>}
         {!!data.capture.skipped.length && <p className="text-xs text-warn">Last-run exclusions: {data.capture.skipped.map(x => `${x.label}: ${x.count}`).join('; ')}.</p>}

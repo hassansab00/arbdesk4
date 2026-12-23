@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { useQuery } from "@/lib/useQuery";
 import { Empty } from "@/components/charts";
 import { fmtCompactUsd, fmtInt, fmtPct } from "@/lib/format";
+import Explain from './Explain';
 
 /**
  * The desk's own record: how much of it exists, whether the model's stated
@@ -112,13 +113,13 @@ export default function DataBank() {
             <h3 className="text-sm font-semibold">Calibration — do the probabilities mean what they say?</h3>
             <span className="font-mono text-[10px] text-muted">{fmtInt(banded)} venue-verified bands</span>
           </div>
-          <p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
+          <Explain><p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
             Of every band priced near <b>p</b>, how many settled yes? On the diagonal the model is
             honest. <b>Above it the model is underconfident</b> — those bands happen more often than
             it says. Below, it is overconfident. The shape matters more than any single point: a
             model whose low buckets sit high and whose high buckets sit low is systematically too
             sure of itself, and <code>scripts/calibration.py</code> corrects exactly that.
-          </p>
+          </p></Explain>
           {banded < MIN_FOR_A_CURVE ? (
             <Empty height={120}>
               {fmtInt(banded)} venue-verified bands. The fitter needs {MIN_FOR_A_CURVE} before it will write
@@ -156,12 +157,12 @@ export default function DataBank() {
       {(edgeQ.data ?? []).length > 0 && (
         <div className="rounded border border-border bg-panel p-3">
           <h3 className="text-sm font-semibold">Edge realisation — did the claimed edge pay?</h3>
-          <p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
+          <Explain><p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-muted">
             Bands grouped by the edge claimed when they were priced, against what buying them at the
             market would actually have returned. <b>Claimed and realised should track each other.</b>{" "}
             A desk whose claimed edge does not appear in the realised column has an edge in a
             spreadsheet and nowhere else.
-          </p>
+          </p></Explain>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead className="bg-panel2 text-[10px] uppercase tracking-wide text-muted">

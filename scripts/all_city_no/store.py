@@ -38,6 +38,21 @@ class Store:
         # unique (decision_id): a replayed settlement is ignored, never counted twice
         return upsert('all_city_no_settlements', rows, 'decision_id')
 
+    def picks(self):
+        return rest_all('all_city_no_picks', {
+            'select': 'pick_id,target_date,rank,city_key,band_id,token_yes,token_no,shares,all_in',
+            'strategy_id': f'eq.{policy.STRATEGY_ID}'}, order='pick_id')
+
+    def save_picks(self, rows):
+        # unique (target, rank) and (target, city): a second run at once adds nothing
+        return upsert('all_city_no_picks', rows, 'strategy_id,target_date,city_key')
+
+    def pick_settlements(self):
+        return rest_all('all_city_no_pick_settlements', {'select': 'pick_id'}, order='pick_id')
+
+    def save_pick_settlements(self, rows):
+        return upsert('all_city_no_pick_settlements', rows, 'pick_id')
+
     def book(self):
         """Every decision with its settlement (v_all_city_no_book), oldest first."""
         return rest_all('v_all_city_no_book', {'select': '*', 'strategy_id': f'eq.{policy.STRATEGY_ID}'},

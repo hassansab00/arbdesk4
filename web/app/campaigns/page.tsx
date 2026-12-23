@@ -9,6 +9,7 @@ import { DataState, InlineError } from "@/components/DataState";
 import { Freshness, FreshnessRow } from "@/components/Provenance";
 import { SQL_OWNER } from "@/lib/sqlOwner";
 import { fmtInt, fmtUsd, pnlColor } from "@/lib/format";
+import Explain from '../../components/Explain';
 
 /**
  * CAMPAIGNS — a strategy, pointed at part of the map, for a window.
@@ -177,13 +178,13 @@ export default function CampaignsPage() {
     <div className="space-y-8">
       <div>
         <h1 className="text-lg font-semibold">Campaigns</h1>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
           A campaign is one strategy pointed at part of the map for a window, with its own P&amp;L.
           It is how you run <em>the tail-fade, on the Gulf cities, for August</em> without turning
           that strategy on everywhere. Everything below is read live: the cities a target actually
           resolves to, what is on the board inside that scope right now, and what this campaign&apos;s
           own strategy would take in the next hour.
-        </p>
+        </p></Explain>
         {/* WHAT THIS PAGE STANDS ON. A thin page and an unfed page look
             identical, and only one of them is worth investigating. */}
         <div className="mt-2">
@@ -316,10 +317,10 @@ export default function CampaignsPage() {
           >
             {busy ? "Creating…" : "Create as a draft"}
           </button>
-          <p className="text-[10px] leading-relaxed text-muted sm:col-span-3">
+          <Explain><p className="text-[10px] leading-relaxed text-muted sm:col-span-3">
             It starts as a draft and trades nothing. Set it to <strong>running</strong> on its card
             once you have looked at what it covers — the card shows that before you commit to it.
-          </p>
+          </p></Explain>
         </div>
       </section>
 

@@ -1,6 +1,6 @@
 // ===========================================================================
 // A TRADE LEAVES ONCE THE MIRROR HAS IT, NOT A NIGHT LATER (27 Dec,
-// 20261227190000_trades_leave_at_the_mirrors_reach.sql).
+// 20261229020000_trades_leave_at_the_mirrors_reach.sql).
 //
 // prune_trades takes an optional p_ingested_before: the mirror's reach, a UTC
 // midnight no later than the one that ends the cutoff's UTC day. Without it
@@ -21,7 +21,7 @@ const mig = (name) => fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', 
 const DAY_VOLUME = mig('20260928190000_a_days_volume_never_goes_down.sql');
 const ONE_DAY = mig('20260928210000_trades_keep_one_day.sql');
 const MIRROR = mig('20260929000000_a_trade_leaves_after_the_mirror_has_it.sql');
-const REACH = mig('20261227190000_trades_leave_at_the_mirrors_reach.sql');
+const REACH = mig('20261229020000_trades_leave_at_the_mirrors_reach.sql');
 const RECONCILE = fs.readFileSync(path.join(ROOT, 'sql', 'ad4_13_reconcile.sql'), 'utf-8');
 const TS_EXPR = RECONCILE.slice(RECONCILE.indexOf('create or replace function ad4_trades_ts_expr'),
   RECONCILE.indexOf('$ad4$;', RECONCILE.indexOf('create or replace function ad4_trades_ts_expr')) + 6);

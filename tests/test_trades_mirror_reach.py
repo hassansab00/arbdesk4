@@ -1,5 +1,5 @@
 """A trade leaves once the mirror has it, not a night later (27 Dec;
-sql/ad4_trades_mirror_reach.sql, migration 20261227190000).
+sql/ad4_trades_mirror_reach.sql, migration 20261229020000).
 
 The private preservation job copies trades_observed a whole UTC day by
 ingested_at up to the night's own midnight before private_retirement runs, so
@@ -24,7 +24,7 @@ import archive_observations as ao  # noqa: E402
 
 UTC = dt.timezone.utc
 SQL = (ROOT / "sql" / "ad4_trades_mirror_reach.sql").read_text(encoding="utf-8")
-MIGRATION = ROOT / "supabase" / "migrations" / "20261227190000_trades_leave_at_the_mirrors_reach.sql"
+MIGRATION = ROOT / "supabase" / "migrations" / "20261229020000_trades_leave_at_the_mirrors_reach.sql"
 SPEC = ao.TABLES["trades"]
 
 

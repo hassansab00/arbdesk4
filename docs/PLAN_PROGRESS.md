@@ -4082,7 +4082,7 @@ ingest bound kept them.
 
 `prune_trades` takes an optional `p_ingested_before`
 (`sql/ad4_trades_mirror_reach.sql`, migration
-`20261227190000_trades_leave_at_the_mirrors_reach.sql`): a UTC midnight, never
+`20261229020000_trades_leave_at_the_mirrors_reach.sql`): a UTC midnight, never
 past the one that ends the cutoff's UTC day, never in the future. Without it
 the function answers exactly as `20260929000000` did (the harness compares the
 answers), so a stranded export's probe, `private_retirement.py plan`'s nightly

@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { useQuery } from "@/lib/useQuery";
 import { DataState } from "@/components/DataState";
 import { displayTz, fmtCityHour, fmtDateTime } from "@/lib/time";
+import Explain from './Explain';
 
 type City = { city_key: string; display_name: string | null; timezone: string | null };
 type Peak = { city_key: string; peak_hour_local: number | null; window_width_h: number | null;
@@ -17,19 +18,19 @@ export default function PredictionClocks({ cities }: { cities: City[] }) {
     .select("city_key,peak_hour_local,window_width_h,n_days,computed_at").order("city_key"), [], 300000, 1000);
   return <section className="space-y-2 rounded border border-border bg-panel p-4">
     <h2 className="text-sm font-semibold">Prediction clocks · each city’s local time</h2>
-    <p className="max-w-4xl text-xs leading-relaxed text-muted">
+    <Explain><p className="max-w-4xl text-xs leading-relaxed text-muted">
       Filters use the <strong>city’s timezone</strong>. Day ahead means the last pricing before its
       midnight; evening before is 18:00 on the previous local day; morning is 09:00; noon is 12:00.
       Peak-relative checkpoints use that city’s measured <strong>typical peak for the month</strong>.
       Noon can therefore coincide with, or follow, a city’s typical peak.
       These are scheduled times: the hourly worker captures the call afterwards, with up to 75 minutes allowed.
       A “1 h before” schedule does not guarantee a full hour of lead at the actual freeze.
-    </p>
-    <p className="max-w-4xl text-xs text-muted">
+    </p></Explain>
+    <Explain><p className="max-w-4xl text-xs text-muted">
       The typical peak is a timing reference, not a claim that today’s maximum is final.
       The live model uses the reports and forecast curve. A later rise remains possible;
       final settlement requires venue confirmation. Your display clock: {viewerZone}.
-    </p>
+    </p></Explain>
     <details>
       <summary className="cursor-pointer text-xs text-accent">Show timing for {cities.length} selected cities</summary>
       <DataState relation="v_peak_hour_coverage" loading={q.loading} error={q.error} truncated={q.truncated}

@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { DataState } from "@/components/DataState";
 import { useQuery } from "@/lib/useQuery";
 import { fmtAge, fmtInt } from "@/lib/format";
+import Explain from './Explain';
 
 interface ReadinessRow {
   city_key: string;
@@ -118,10 +119,10 @@ export default function CityReadiness() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold">City readiness</h2>
-          <p className="mt-0.5 max-w-3xl text-[11px] leading-relaxed text-muted">
+          <Explain><p className="mt-0.5 max-w-3xl text-[11px] leading-relaxed text-muted">
             Current evidence needed to evaluate each city-day. A fresh evaluation with no tradeable
             edge is valid; missing or stale inputs are shown as blockers.
-          </p>
+          </p></Explain>
         </div>
         <div className="flex gap-1">
           {dates.map((date, index) => (

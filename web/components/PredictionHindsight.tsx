@@ -10,6 +10,7 @@ import { displayTz, fmtDateTime, tzLabel } from "@/lib/time";
 import { captureDelay } from "@/lib/cityValidation";
 import {sideIdentity} from '../lib/originalSides';
 import {OriginalSideCell,OriginalSideHistory,useOriginalSideRows} from './OriginalSideResults';
+import Explain from './Explain';
 
 /**
  * WAS THE DESK RIGHT? - graded only on calls frozen before the answer.
@@ -214,7 +215,7 @@ export default function PredictionHindsight({
         Refresh history now
       </button>
     </p>
-    <p className="max-w-3xl text-xs leading-relaxed text-muted">
+    <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
       These are <strong>saved original calls</strong>, scored only
       after the day settled: the day-ahead call is the last pricing before the city&apos;s local day
       began, and each checkpoint is recorded once after its scheduled city-local time. Nothing
@@ -222,12 +223,12 @@ export default function PredictionHindsight({
       the hourly tick can arrive after the scheduled time. <strong>The number that matters is the gap</strong>{" "}
       between what the desk claimed and what happened — a hit rate on its own says nothing, since
       eleven buckets means blind guessing scores about 9%.
-    </p>
-    <p className="max-w-3xl text-xs text-muted">
+    </p></Explain>
+    <Explain><p className="max-w-3xl text-xs text-muted">
       A saved call is not proof it preceded the day&apos;s actual maximum. Peak-relative names use a typical monthly peak;
       the capture window extends 75 minutes after the schedule. Use the verified before-expected-peak filter in City accuracy
       to separate late captures and missing timing evidence. Live forecast updates never replace these saved calls.
-    </p>
+    </p></Explain>
     <p className="text-[11px] text-muted">
       Totals for the {cities.length === active.length ? `${active.length} active cities` : `${cities.length} selected ${cities.length === 1 ? "city" : "cities"}`},
       added up from the visible rows.
@@ -312,10 +313,10 @@ export default function PredictionHindsight({
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-muted">
+      <Explain><p className="text-xs text-muted">
         &quot;(noise)&quot; means the gap is inside two standard errors of the hit rate on that many
         days. The checkpoints began on 24 Sep, so their samples are still small.
-      </p>
+      </p></Explain>
     </DataState>
 
     {focus && versus && <FocusVersus v={versus} focus={focus} />}
@@ -454,11 +455,11 @@ function FocusVersus({ v, focus }: { v: ReturnType<typeof compareFocus>; focus: 
           {" "}{v.dates} target {v.dates === 1 ? "date" : "dates"}; a call counts only where both groups have one for
           the same date, moment and engine version ({v.versions} {v.versions === 1 ? "version" : "versions"}).
         </p>
-        <p className="text-muted">
+        <Explain><p className="text-muted">
           Running view, provisional. The reading that decides it is on 1 Dec over the whole window: focusing
           is said to help only if the 90% interval of focus minus the others is above zero then
           (docs/FOCUS_PREREG.md). A higher hit rate in easier cities is not a better predictor.
-        </p>
+        </p></Explain>
       </>}
   </div>;
 }

@@ -10,6 +10,7 @@ import DataBank from "@/components/DataBank";
 import ProprietaryExport from "@/components/ProprietaryExport";
 import ArchiveBrowser from "@/components/ArchiveBrowser";
 import { fmtAge, fmtInt } from "@/lib/format";
+import Explain from '../../components/Explain';
 
 /**
  * The archive, and what has been built out of it.
@@ -79,12 +80,12 @@ export default function DataBankPage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-lg font-semibold">Data Bank</h1>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
           Everything the desk has collected, and everything it has computed from it.{" "}
           <b className="text-text">{rowsText(totalRows, totalEstimated)}</b> rows of primary record. The two layers are
           kept apart on purpose: a thin collection makes everything below it decoration, while a
           stale derived layer is a job that has not run — a different problem with a different fix.
-        </p>
+        </p></Explain>
         {/* WHAT THIS PAGE STANDS ON. A thin page and an unfed page look
             identical, and only one of them is worth investigating. */}
         <div className="mt-2">
@@ -103,10 +104,10 @@ export default function DataBankPage() {
           <span className="text-[10px] font-semibold text-accent">0</span>
           <h2 className="text-base font-semibold">Archived out of Postgres</h2>
         </div>
-        <p className="mb-2 mt-1 max-w-3xl text-xs text-muted">
+        <Explain><p className="mb-2 mt-1 max-w-3xl text-xs text-muted">
           Cold rows moved to GitHub Releases to stay inside the database tier. Still here, still
           readable, still yours — this is the other half of the counts below.
-        </p>
+        </p></Explain>
         <ArchiveBrowser />
       </section>
 
@@ -116,10 +117,10 @@ export default function DataBankPage() {
           <span className="text-[10px] font-semibold text-accent">1</span>
           <h2 className="text-base font-semibold">Collected</h2>
         </div>
-        <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
           What came in from outside. Every row here was written by a job, and every job is named —
           because &ldquo;0 rows&rdquo; is only useful next to what to run about it.
-        </p>
+        </p></Explain>
         <DataState
           relation="v_archive_inventory"
           loading={invQ.loading} error={invQ.error} isEmpty={(invQ.data ?? []).length === 0}
@@ -181,10 +182,10 @@ export default function DataBankPage() {
           <span className="text-[10px] font-semibold text-accent">2</span>
           <h2 className="text-base font-semibold">Synthesised</h2>
         </div>
-        <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
           What the desk built out of the archive. All of it is derived, so nothing here is lost when
           it goes stale — it is recomputed by the job named on its row.
-        </p>
+        </p></Explain>
         <DataState
           relation="v_synthesis_inventory"
           loading={synQ.loading} error={synQ.error} isEmpty={(synQ.data ?? []).length === 0}
@@ -229,11 +230,11 @@ export default function DataBankPage() {
             only the incomplete ones
           </label>
         </div>
-        <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
           A total hides the thing that decides whether a city is tradeable at all. A city with no
           forward forecast has no price to disagree with; a city observed under twelve times a day
           has an understated daily maximum, and every feature built on it inherits that.
-        </p>
+        </p></Explain>
         <DataState
           relation="v_archive_by_city"
           loading={cityQ.loading} error={cityQ.error} isEmpty={shownCities.length === 0}
@@ -307,10 +308,10 @@ export default function DataBankPage() {
           <span className="text-[10px] font-semibold text-accent">4</span>
           <h2 className="text-base font-semibold">Is any of it true</h2>
         </div>
-        <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
           The frozen record, asked the only two questions that matter: does a band priced at 30%
           settle 30% of the time, and did a claimed edge ever show up in money.
-        </p>
+        </p></Explain>
         <div className="mt-2">
           <DataBank />
         </div>
@@ -321,10 +322,10 @@ export default function DataBankPage() {
           <span className="text-[10px] font-semibold text-accent">5</span>
           <h2 className="text-base font-semibold">Export proprietary record</h2>
         </div>
-        <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
+        <Explain><p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">
           Download a bounded, integrity-verifiable copy of the desk&apos;s accumulated research and source evidence.
           This adds an exit path for your data without exposing the private research tables to the browser.
-        </p>
+        </p></Explain>
         <ProprietaryExport />
       </section>
     </div>

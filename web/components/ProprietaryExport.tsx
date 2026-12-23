@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { PROPRIETARY_EXPORT_DATASETS } from "@/lib/proprietaryExport";
 import { operatorFetch } from "@/lib/operator";
+import Explain from './Explain';
 
 function dayOffset(days: number) {
   const date = new Date();
@@ -84,10 +85,10 @@ export default function ProprietaryExport() {
         </button>
       </div>
       <p className="mt-2 text-[11px] leading-relaxed text-muted">{selected?.description}</p>
-      <p className="mt-1 text-[10px] leading-relaxed text-muted">
+      <Explain><p className="mt-1 text-[10px] leading-relaxed text-muted">
         Read-only export. Source rows are never changed. Each file ends with its row count and SHA-256 manifest.
         Exports are limited to 31 days and 50,000 rows so the app does not create an unbounded server job.
-      </p>
+      </p></Explain>
       {enabled === false && (
         <p className="mt-2 text-[11px] text-warn">
           Export is safely disabled. Set the server-only <code>SUPABASE_SERVICE_KEY</code> and <code>ARBDESK_PRIVATE_EXPORT_ENABLED=true</code>, then redeploy.
