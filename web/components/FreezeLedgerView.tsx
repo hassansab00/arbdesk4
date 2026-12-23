@@ -4,7 +4,7 @@ import {operatorFetch} from '../lib/operator';
 import {useQuery} from '../lib/useQuery';
 import {fmtUsd,fmtPct,pnlColor} from '../lib/format';
 import {PrivateSideAccess} from './OriginalSideResults';
-import type {FlView,FlDay,FlCard,FlDecision,FlAccuracy} from '../lib/freezeLedger';
+import type {FlView,FlDay,FlCard,FlDecision,FlAccuracy,FlExtra} from '../lib/freezeLedger';
 import {FREEZE_LEDGER_POLICIES} from '../lib/freezeLedger';
 import Explain from './Explain';
 
@@ -13,13 +13,13 @@ const num=(v:unknown)=>v===null||v===undefined||v===''?null:Number(v);
 const STATUS_TONE:Record<string,string>={Qualified:'text-good',Fallback:'text-accent',Unpriced:'text-muted',Blocked:'text-warn'};
 const STATE_TONE:Record<string,string>={open:'text-accent',won:'text-good',lost:'text-bad'};
 
-function TradeCard({c}:{c:FlCard}){
+function TradeCard({c,main}:{c:FlCard;main:boolean}){
  return <article className="rounded-lg border border-border bg-panel2 p-3 text-xs">
   <header className="flex flex-wrap items-baseline justify-between gap-2">
    <h4 className="text-sm font-semibold">{c.city.replace(/_/g,' ')} · <span className={c.side==='YES'?'text-good':'text-bad'}>{c.side}</span> {c.bucket??'—'}</h4>
    <span className={`font-medium uppercase ${STATE_TONE[c.state]}`}>{c.state}</span>
   </header>
-  <p className="mt-1 text-muted">{c.ledger==='qualified'?`Qualified ledger · slot ${c.slot}`:'Fallback ledger'} · {c.station??'station —'} · model {c.model??'—'}</p>
+  <p className="mt-1 text-muted">{(main||(c.ledger==='qualified'&&c.slot===2))&&<strong className="mr-1 uppercase text-accent">{main?'Main':'Secondary'} pick ·</strong>}{c.ledger==='qualified'?`Qualified ledger · slot ${c.slot}`:'Fallback ledger'} · {c.station??'station —'} · model {c.model??'—'}</p>
   <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
    <dt className="text-muted">Stake</dt><dd>{fmtUsd(c.stake)}</dd>
    <dt className="text-muted">Shares</dt><dd>{c.shares}</dd>
@@ -34,6 +34,18 @@ function TradeCard({c}:{c:FlCard}){
   </dl>
   <p className="mt-2 text-muted">{c.reason}</p>
   <p className="mt-1 text-muted">Frozen {beirut(c.freezeAt)} · entered {beirut(c.enteredAt)}{c.settledAt?` · settled ${beirut(c.settledAt)}`:''} · calibration {c.calibration}</p>
+ </article>;
+}
+
+function ExtraCard({x}:{x:FlExtra}){
+ return <article className="rounded-lg border border-dashed border-border p-3 text-xs">
+  <header className="flex flex-wrap items-baseline justify-between gap-2">
+   <h4 className="text-sm font-semibold">{x.city.replace(/_/g,' ')} · <span className={x.side==='YES'?'text-good':'text-bad'}>{x.side}</span> {x.bucket??'—'}</h4>
+   <span className={`font-medium uppercase ${STATE_TONE[x.state]}`}>{x.state}</span>
+  </header>
+  <p className="mt-1 text-muted"><strong className="uppercase">{x.rank} pick</strong> · no ledger cash · {x.station??'station —'}</p>
+  <p className="mt-1">Edge {(x.edge*100).toFixed(2)}¢ · {x.shares} shares for {fmtUsd(x.cost)} · <span className="text-good">{fmtUsd(x.profitIfWin,{signed:true})}</span> if it wins / <span className="text-bad">{fmtUsd(x.lossIfLose,{signed:true})}</span> if it loses</p>
+  <p className="mt-1 text-muted">Qualified {beirut(x.qualifiedAt)}, at the quotes saved then</p>
  </article>;
 }
 
@@ -55,8 +67,8 @@ function Day({day}:{day:FlDay}){
    <p className="text-xs text-muted">{day.recorded?`${day.counts.Qualified} qualified · ${day.counts.Fallback} fallback · ${day.counts.Unpriced} unpriced · ${day.counts.Blocked} blocked`:'No decision rows recorded for this date.'}</p>
   </div>
   {day.cards.length>0&&<p className="text-xs">Spent {fmtUsd(day.spent)} of $5.00 a ledger · open {day.open} · potential <span className="text-good">{fmtUsd(day.potentialProfit,{signed:true})}</span> / <span className="text-bad">{fmtUsd(day.potentialLoss,{signed:true})}</span> · settled <span className={pnlColor(day.realized)}>{fmtUsd(day.realized,{signed:true})}</span></p>}
-  {day.cards.length>0?<div className="grid gap-2 md:grid-cols-2">{day.cards.map(c=><TradeCard key={c.entryId} c={c}/>)}</div>
-   :day.recorded&&<p className="text-xs text-muted">No paper entry on this date. Each city's reason is below.</p>}
+  {day.cards.length+day.extras.length>0&&<div className="grid gap-2 md:grid-cols-2">{day.cards.map(c=><TradeCard key={c.entryId} c={c} main={c.entryId===day.mainEntryId}/>)}{day.extras.map(x=><ExtraCard key={x.city} x={x}/>)}</div>}
+  {day.cards.length===0&&day.recorded&&<p className="text-xs text-muted">No paper entry on this date. Each city's reason is below.</p>}
   {day.decisions.length>0&&<details className="text-xs"><summary className="cursor-pointer">Every city's decision ({day.decisions.length})</summary>
    <div className="overflow-x-auto"><table className="mt-2 w-full min-w-[760px] text-left"><caption className="sr-only">FreezeLedger decisions for {day.date}</caption>
     <thead><tr>{['City','Status','Pick','Model','Edge YES / NO','Reason'].map(h=><th key={h} className="px-2 py-1">{h}</th>)}</tr></thead>
@@ -85,7 +97,7 @@ export default function FreezeLedgerView(){
  return <div className="space-y-4">
   <section className="space-y-2 rounded-lg border border-border bg-panel p-4 text-xs">
    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">FreezeLedger · daily paper YES/NO picks at each city's d1_eve</h2><button className="text-accent" onClick={q.refresh}>Refresh</button></div>
-   <Explain><p className="text-muted">Paper only: no order is placed and no signing credential exists. Each city is frozen at 18:00 city-local the evening before its trade date. The model (ArbDesk4 d1_eve or PolyTherm fitted weather) is the one with more hits on at least 12 earlier matched settled calls for that city; otherwise ArbDesk4. Both direct books are captured within 120 s and an entry needs at least 6¢ a share over cost with fees and 1¢ slippage. $2.50 a slot, up to $5 for a single entry at the venue minimum, $5 a day, $30 bankroll per ledger counting open entries. The fallback ledger keeps a daily pick when nothing qualifies; it is recorded separately and does not count as the strategy's result.</p></Explain>
+   <Explain><p className="text-muted">Paper only: no order is placed and no signing credential exists. Each city is frozen at 18:00 city-local the evening before its trade date. The model (ArbDesk4 d1_eve or PolyTherm fitted weather) is the one with more hits on at least 12 earlier matched settled calls for that city; otherwise ArbDesk4. Both direct books are captured within 120 s and an entry needs at least 6¢ a share over cost with fees and 1¢ slippage. $2.50 a slot, up to $5 for a single entry at the venue minimum, $5 a day, $30 bankroll per ledger counting open entries. The fallback ledger keeps a daily pick when nothing qualifies; it is recorded separately and does not count as the strategy's result. From trade date 24 Dec, up to two more cities that cleared 6¢ and took no ledger slot show as secondary and tertiary picks, using no ledger cash.</p></Explain>
    <label className="inline-flex items-center gap-2">Trade dates shown <select className="input" aria-label="FreezeLedger days shown" value={days} onChange={e=>setDays(Number(e.target.value))}>{[7,14,30,60].map(d=><option key={d} value={d}>{d}</option>)}</select></label>
    <label className="ml-4 inline-flex items-center gap-2">Rules <select className="input" aria-label="FreezeLedger policy version" value={policy} onChange={e=>setPolicy(e.target.value)}>
     <option value="freeze-ledger-v2">v2 · priced against calls the market priced alike (from 20 Dec)</option>

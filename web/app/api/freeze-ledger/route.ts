@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import * as auth from '../../../lib/operatorAuth';
-import {projectFreezeLedger,window,policyParam} from '../../../lib/freezeLedger';
+import {projectFreezeLedger,window,policyParam,EXTRA_EDGE_MIN,FIRST_EXTRA_TARGET,type FlDecision,type FlResolution} from '../../../lib/freezeLedger';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=30;
@@ -46,7 +46,7 @@ export async function GET(request:Request){
  if(!client)return NextResponse.json({error:'FreezeLedger reader is not configured.'},{status:503,headers});
  try{
   const [decisions,book,balances,reports,accuracy]=await Promise.all([
-   everyRow((from,to)=>client.from('freeze_ledger_decisions').select('decision_id,city_key,target_date,station,freeze_at,decided_at,status,reason,model,bucket,side,edge,edge_yes,edge_no,calibration_version,calibration_promoted,observation_note,selection,calibration,quotes')
+   everyRow((from,to)=>client.from('freeze_ledger_decisions').select('decision_id,city_key,target_date,station,freeze_at,decided_at,status,reason,model,bucket,side,edge,edge_yes,edge_no,calibration_version,calibration_promoted,observation_note,selection,calibration,quotes,band_id,batch:detail->>decided_at')
     .eq('policy_version',FREEZE_LEDGER_POLICY).gte('target_date',span.from).lte('target_date',span.to)
     .order('target_date',{ascending:false}).order('city_key').order('decision_id').range(from,to)),
    client.from('v_freeze_ledger_book').select('*').eq('policy_version',FREEZE_LEDGER_POLICY).gte('target_date',span.from).lte('target_date',span.to)
@@ -57,9 +57,17 @@ export async function GET(request:Request){
   ]);
   const failed=[decisions,book,balances,reports,accuracy].find(r=>r.error);
   if(failed)return NextResponse.json({error:'FreezeLedger could not be read. Nothing was substituted.'},{status:503,headers});
+  // the venue's verdict for the bands a secondary or tertiary pick could be on; entries settle from the book
+  const wanted=[...new Set((decisions.rows as FlDecision[]).filter(d=>d.side&&Number(d.edge)>=EXTRA_EDGE_MIN&&d.target_date>=FIRST_EXTRA_TARGET&&d.band_id).map(d=>d.band_id as string))];
+  const resolutions:FlResolution[]=[];
+  for(let i=0;i<wanted.length;i+=100){
+   const got=await client.from('v_venue_band_resolution').select('band_id,resolution_state,winning_token').in('band_id',wanted.slice(i,i+100));
+   if(got.error)return NextResponse.json({error:'FreezeLedger could not be read. Nothing was substituted.'},{status:503,headers});
+   resolutions.push(...(got.data??[]) as FlResolution[]);
+  }
   const truncated=decisions.truncated||(book.data??[]).length>=BOOK_ROWS;
   return NextResponse.json({...projectFreezeLedger({from:span.from,to:span.to,decisions:decisions.rows as never[],book:book.data??[],
-   balances:balances.data??[],reports:reports.data??[],accuracy:accuracy.data??[],capturedAt:new Date().toISOString(),policy:FREEZE_LEDGER_POLICY}),truncated},{headers});
+   balances:balances.data??[],reports:reports.data??[],accuracy:accuracy.data??[],capturedAt:new Date().toISOString(),policy:FREEZE_LEDGER_POLICY,resolutions}),truncated},{headers});
  }catch{
   return NextResponse.json({error:'FreezeLedger could not be read. Nothing was substituted.'},{status:503,headers});
  }

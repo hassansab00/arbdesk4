@@ -231,6 +231,19 @@ YES rule at d1_eve.**
 - The NO side cannot be priced here: the calls recorded no NO ask, and 1 minus
   YES is never a price.
 
+## Secondary and tertiary picks (from trade date 24 Dec)
+
+Hassan, 23 Dec: "alow freeze ledger to make secodnary and tertiary". The page
+marks the main pick (the qualified ledger's first slot, else the fallback pick)
+and adds up to two more: cities that passed every check with an edge of at
+least 6¢ and took no ledger slot, in the order they qualified. A qualified
+slot 2 entry counts as the secondary, so a date has three picks at most. A date
+can have one, two or three. They are read
+from the stored decisions (`extraPicks` in `web/lib/freezeLedger.ts`), draw on
+neither ledger's cash, and do not apply the two-slot independence rule, so
+their outcomes can be correlated with the main pick's. They are not in the
+23:00 and 08:00 report payloads.
+
 ## The conservative probability: `fl-cal-v1`, a candidate, promotion blocked
 
 No approved conservative calibration exists in ArbDesk4. A search on 19 Dec
