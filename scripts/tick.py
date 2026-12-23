@@ -531,7 +531,10 @@ def run(now=None, budget_s=BUDGET_S, dry_run=False):
     # The Candidate gate's statuses (F.7), read beside the tick's own work:
     # the view takes about 3 s and the engine decides near the end. After the
     # stations, so a report this tick wrote counts as fresh (Codex on #330).
-    status_read = engine_shadow.start_status_read()
+    # Strategy decisions can be paused from the workflow (23 Dec): no page
+    # that is kept live reads them.
+    strategies_on = os.environ.get('AD4_STRATEGY_JOBS', 'on') != 'off'
+    status_read = engine_shadow.start_status_read() if strategies_on else None
     cities = get_cities(require_coords=False)
     tz_of = {c["city_key"]: c.get("timezone") for c in cities}
     station_of = {c["city_key"]: c.get("icao") for c in cities}
@@ -771,11 +774,14 @@ def run(now=None, budget_s=BUDGET_S, dry_run=False):
                          (running.get(c) or {}).get("latest_reading_at")) for c, (d, f) in floors.items()}
     engine_deadline = t0 + budget_s - PAIRED_CAPTURE_RESERVE_S
     from common import request_deadline
-    with request_deadline(engine_deadline):
-        detail["engine"] = engine_shadow.record(out, s10_ladders, bands_by_market,
-                                                market_of, unit_of, engine_floors, now,
-                                                deadline=engine_deadline, dry_run=dry_run,
-                                                status_read=status_read)
+    if not strategies_on:
+        detail["engine"] = {"skipped": "strategy jobs paused"}
+    else:
+        with request_deadline(engine_deadline):
+            detail["engine"] = engine_shadow.record(out, s10_ladders, bands_by_market,
+                                                    market_of, unit_of, engine_floors, now,
+                                                    deadline=engine_deadline, dry_run=dry_run,
+                                                    status_read=status_read)
     # Experimental captures only observe the already decided call. The engine
     # keeps their reserve even when one of its requests needs to retry.
     import variant_shadow

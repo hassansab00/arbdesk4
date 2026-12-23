@@ -259,7 +259,12 @@ def main(budget_s=BUDGET_S, now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     on, mode = switched_on()
     if not on:
-        detail = {"summary": f"P0.4_trade_history is {mode} on the Workflows page - not run", "mode": mode}
+        # `since` moves with the clock while switched off: prune_trades refuses
+        # a cutoff past the newest logged mark, and a paused table must still
+        # drain to the archive. previous_run() ignores skipped rows, so a
+        # restart resumes from the last real run.
+        detail = {"summary": f"P0.4_trade_history is {mode} on the Workflows page - not run", "mode": mode,
+                  "since": now.isoformat()}
         log_run("P0.4_trade_history", "skipped", 0, detail)
         print(detail["summary"])
         return {**detail, "status": "skipped"}
