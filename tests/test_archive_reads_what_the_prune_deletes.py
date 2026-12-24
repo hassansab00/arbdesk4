@@ -99,6 +99,8 @@ EXPORT_SOURCE = {
     "model_skill": "v_prunable_model_skill",
     # edge marks older than the 30 days Predictive shows (23 Dec)
     "edge_marks": "v_prunable_edge_marks",
+    "temperature_calls": "v_prunable_temperature_calls",
+    "shared_weather_calls": "v_prunable_shared_weather_calls",
     "job_log": "v_prunable_ingest_log",
     "variant_shadow": "v_prunable_variant_shadow",
     "checkpoint_rows": "v_prunable_prediction_checkpoints",
@@ -236,6 +238,8 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
     defines = {
         "v_prunable_model_skill": "ad4_model_skill_archive.sql",
         "v_prunable_edge_marks": "ad4_edge_marks_archive.sql",
+        "v_prunable_temperature_calls": "ad4_research_records_archive.sql",
+        "v_prunable_shared_weather_calls": "ad4_research_records_archive.sql",
         "v_prunable_ingest_log": "ad4_job_log_stable_cutoff.sql",
         "v_prunable_resolution_evidence": "ad4_74_prune_resolution_evidence.sql",
         "v_prunable_variant_shadow": "ad4_variant_shadow_archive.sql",
