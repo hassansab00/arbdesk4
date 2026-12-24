@@ -64,7 +64,35 @@ export interface FlDay {
   spent: number; potentialProfit: number; potentialLoss: number; realized: number; open: number; recorded: boolean;
   extras: FlExtra[]; mainEntryId: string | null;
 }
+// THE NIGHT PICK (freeze-ledger-night-v1, Hassan 24 Dec): one YES a night, chosen between 20:00 and 22:00 UTC from
+// every city locked by then. Its own record: it draws on neither ledger's cash.
+export const NIGHT_POLICY = 'freeze-ledger-night-v1';
+export interface FlNightRow {
+  pick_id: string; target_date: string; city_key: string; station: string | null; bucket: string | null; side: 'YES';
+  model_prob: Num; market_prob: Num; best_ask: Num; shares: Num; cost: Num; picked_at: string;
+  state: 'open' | 'won' | 'lost'; pnl: Num; settled_at: string | null;
+  detail: { compared?: number; candidates?: number } | null;
+}
+export interface FlNightPick {
+  id: string; date: string; city: string; station: string | null; bucket: string | null; marketProb: number;
+  ask: number; shares: number; cost: number; profitIfWin: number; pickedAt: string; compared: number | null;
+  candidates: number | null; state: 'open' | 'won' | 'lost'; pnl: number | null;
+}
+export interface FlNight { picks: FlNightPick[]; won: number; lost: number; open: number; realized: number }
+export function nightView(rows: FlNightRow[]): FlNight {
+  const picks = rows.map((r): FlNightPick => ({
+    id: r.pick_id, date: r.target_date, city: r.city_key, station: r.station, bucket: r.bucket,
+    marketProb: req(r.market_prob), ask: req(r.best_ask), shares: req(r.shares), cost: req(r.cost),
+    profitIfWin: cents(req(r.shares) - req(r.cost)), pickedAt: r.picked_at, compared: r.detail?.compared ?? null,
+    candidates: r.detail?.candidates ?? null, state: r.state, pnl: n(r.pnl),
+  })).sort((a, b) => b.date.localeCompare(a.date));
+  const count = (s: FlNightPick['state']) => picks.filter(p => p.state === s).length;
+  return { picks, won: count('won'), lost: count('lost'), open: count('open'),
+    realized: cents(picks.reduce((s, p) => s + (p.pnl ?? 0), 0)) };
+}
+
 export interface FlView {
+  night?: FlNight | null;                // null: the night picks could not be read
   policy: string; from: string; to: string; days: FlDay[]; balances: FlBalance[]; reports: FlReport[];
   accuracy: FlAccuracy[]; promoted: boolean; capturedAt: string; truncated?: boolean;
 }

@@ -56,7 +56,7 @@ def schedule(now, sites, targets, decided):
     return due, missed
 
 
-def _ad4_call(rows):
+def first_call(rows):
     """The original d1_eve call: the earliest decided row for the city-day."""
     rows = sorted(rows, key=lambda r: (str(r['decided_at']), str(r['checkpoint_id'])))
     return rows[0] if rows else None
@@ -75,7 +75,7 @@ def candidate(city, target, site, *, ad4_calls, ptw_forecasts, matched, ad4_outc
     if city in policy.RESEARCH_ONLY:
         return base
     if model == 'ad4-d1_eve':
-        call = _ad4_call(ad4_calls.get((city, str(target)), []))
+        call = first_call(ad4_calls.get((city, str(target)), []))
         if not call or not call.get('inputs_ok', True) or not call.get('top_band_id'):
             why = (call or {}).get('block_reason') or 'no call saved'
             return dict(base, block=f'the chosen model (ArbDesk4 d1_eve) made no usable call: {why}')

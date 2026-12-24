@@ -4,7 +4,7 @@ import {operatorFetch} from '../lib/operator';
 import {useQuery} from '../lib/useQuery';
 import {fmtUsd,fmtPct,pnlColor} from '../lib/format';
 import {PrivateSideAccess} from './OriginalSideResults';
-import type {FlView,FlDay,FlCard,FlDecision,FlAccuracy,FlExtra} from '../lib/freezeLedger';
+import type {FlView,FlDay,FlCard,FlDecision,FlAccuracy,FlExtra,FlNight} from '../lib/freezeLedger';
 import {FREEZE_LEDGER_POLICIES} from '../lib/freezeLedger';
 import Explain from './Explain';
 
@@ -47,6 +47,22 @@ function ExtraCard({x}:{x:FlExtra}){
   <p className="mt-1">Edge {(x.edge*100).toFixed(2)}¢ · {x.shares} shares for {fmtUsd(x.cost)} · <span className="text-good">{fmtUsd(x.profitIfWin,{signed:true})}</span> if it wins / <span className="text-bad">{fmtUsd(x.lossIfLose,{signed:true})}</span> if it loses</p>
   <p className="mt-1 text-muted">Qualified {beirut(x.qualifiedAt)}, at the quotes saved then</p>
  </article>;
+}
+
+function NightPicks({night}:{night:FlNight|null|undefined}){
+ return <section className="space-y-2 rounded-lg border border-accent bg-panel p-4 text-xs" aria-label="FreezeLedger night pick">
+  <h3 className="text-sm font-semibold">Night pick · one YES a night, about 10:36pm Beirut</h3>
+  <Explain><p className="text-muted">A second paper version beside the daily pick below. It waits until most cities have locked, keeps the ones where our bucket is also the market&apos;s favourite and YES costs 75¢ or less, and takes the one the market rates most likely. $5 at most, on neither ledger&apos;s cash. Prices are the ones saved at the pick, not live. US cities usually lock too late to be included. In a replay of 27 nights (17 Nov to 23 Dec) it won 21, at 72¢ on average; that is too few nights to show it makes money.</p></Explain>
+  {!night?<p role="alert" className="text-warn">The night picks could not be read.</p>:!night.picks.length?<p className="text-muted">No night pick recorded in these dates yet.</p>:<>
+   <p>{night.won} won · {night.lost} lost · {night.open} open · settled <span className={pnlColor(night.realized)}>{fmtUsd(night.realized,{signed:true})}</span></p>
+   <div className="grid gap-2 md:grid-cols-2">{night.picks.map(p=><article key={p.id} className="rounded-lg border border-border bg-panel2 p-3">
+    <header className="flex flex-wrap items-baseline justify-between gap-2"><h4 className="text-sm font-semibold">{p.city.replace(/_/g,' ')} · <span className="text-good">YES</span> {p.bucket??'—'}</h4><span className={`font-medium uppercase ${STATE_TONE[p.state]}`}>{p.state}</span></header>
+    <p className="mt-1 text-muted">For {p.date} · {p.station??'station —'} · picked {beirut(p.pickedAt)}</p>
+    <p className="mt-1">YES at {(p.ask*100).toFixed(1)}¢ · market chance {fmtPct(p.marketProb)} · {p.shares} shares for {fmtUsd(p.cost)}</p>
+    <p className="mt-1"><span className="text-good">{fmtUsd(p.profitIfWin,{signed:true})}</span> if it wins / <span className="text-bad">{fmtUsd(-p.cost,{signed:true})}</span> if it loses{p.pnl===null?'':<> · settled <span className={pnlColor(p.pnl)}>{fmtUsd(p.pnl,{signed:true})}</span></>}</p>
+    {p.compared!==null&&<p className="mt-1 text-muted">Best of {p.candidates} that fit, from {p.compared} cities locked by then</p>}
+   </article>)}</div></>}
+ </section>;
 }
 
 function DecisionRow({d}:{d:FlDecision}){
@@ -112,6 +128,7 @@ export default function FreezeLedgerView(){
    {data.policy==='freeze-ledger-v1'&&<p role="status" className="text-xs text-warn">v1 is retired: it priced a bucket from the city's top-bucket record at any price, which overstated cheap buckets (Chicago 20 Dec: YES at 19¢). It makes no new decisions; its open entries still settle here.</p>}
    {!data.promoted&&<p role="status" className="text-xs text-warn">The conservative calibration on these cards is {data.policy==='freeze-ledger-v1'?'fl-cal-v1':'fl-cal-v2 (only earlier settled calls whose bucket the market priced in the same band)'}, a candidate. Its promotion is blocked until replay and live settled results support it.</p>}
    <p className="text-xs text-muted">Trade dates {data.from} to {data.to} · read {beirut(data.capturedAt)} · reports: {data.reports.length?data.reports.slice(0,4).map(r=>`${r.kind} ${r.report_date}`).join(' · '):'none saved yet'}</p>
+   <NightPicks night={data.night}/>
    {data.days.map(day=><Day key={day.date} day={day}/>)}
    <section className="space-y-2 rounded-lg border border-border bg-panel p-4"><h2 className="text-sm font-semibold">PolyTherm fitted weather · predictions against settlement</h2>
     <Explain><p className="text-xs text-muted">Hit: the predicted bucket is the venue's winning bucket. Log loss and Brier over the whole ladder, against a uniform ladder. Compared with ArbDesk4's first d1_eve call on the same city and date.</p></Explain>

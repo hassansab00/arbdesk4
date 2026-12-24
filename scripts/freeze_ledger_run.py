@@ -3,6 +3,7 @@
     python scripts/freeze_ledger_run.py decide [--at ISO-UTC] [--dry-run]
     python scripts/freeze_ledger_run.py settle [--dry-run]
     python scripts/freeze_ledger_run.py report [--at ISO-UTC] [--dry-run]
+    python scripts/freeze_ledger_run.py night [--at ISO-UTC] [--dry-run]
 
 `decide` takes every city whose 18:00-local d1_eve freeze fell in the last 75
 minutes: chooses its model on the record, locks the call's bucket, captures the
@@ -11,14 +12,15 @@ decision per city (Qualified, Fallback, Unpriced or Blocked) and the day's
 entries. A city whose window closed with no decision gets a Blocked row saying
 it was missed, at the time it is noticed. `settle` settles open entries from
 the venue's winning token. `report` writes the 23:00 and 08:00 Asia/Beirut
-reports once each.
+reports once each. `night` settles the open night picks and, from 20:00 to 22:00
+UTC, makes the next trade date's one pick (freeze_ledger/night.py).
 """
 import argparse
 import datetime as dt
 import json
 import sys
 
-from freeze_ledger import build, calibration, decide, policy, reports
+from freeze_ledger import build, calibration, decide, night, policy, reports
 
 
 def _now(at=None):
@@ -148,16 +150,68 @@ def cmd_report(store, args):
     return {'written' if not args.dry_run else 'would_write': out}
 
 
+def cmd_night(store, args, capture_book=None, budget=None, clock=None):
+    clock = clock or (lambda: _now(args.at))
+    now = clock()
+    book = store.night_book(night.VERSION)
+    still_open = [p for p in book if p['state'] == 'open']
+    settled = night.settle(still_open, store.band_resolution({p['band_id'] for p in still_open})) if still_open else []
+    if not args.dry_run:
+        for r in settled:
+            store.save_night_settlement(r)
+    out = {'open': len(still_open), 'settled': len(settled), 'rows': settled, 'pick': None}
+    target = night.target_for(now)
+    if target is None:
+        return dict(out, reason='outside 20:00-22:00 UTC')
+    if any(str(p['target_date']) == str(target) for p in book):
+        return dict(out, reason=f'{target} already has its night pick')
+    sites, calls = build.roster(store.cities()), store.ad4_calls([str(target)])
+    markets = {}
+    for m in store.markets([str(target)]):
+        markets.setdefault(m['city_key'], []).append(m)
+    closed = store.market_state([str(target)])
+    single = {city: ms[0] for city, ms in markets.items() if len(ms) == 1 and city in sites}
+    bands = store.bands([m['market_id'] for m in single.values()]) if single else {}
+    quotes = store.night_quotes([str(b['band_id']) for bs in bands.values() for b in bs],
+                                now - dt.timedelta(minutes=night.SNAPSHOT_MINUTES))
+    cities = []
+    for city, site in sorted(sites.items()):
+        m = single.get(city)
+        ladder = bands.get(m['market_id'], []) if m else []
+        cities.append({'city_key': city, 'station': site['icao'], 'market_id': m['market_id'] if m else None,
+                       'call': build.first_call(calls.get((city, str(target)), [])),
+                       'closed': bool(m and closed.get(m['market_id'])),
+                       'band_ids': [str(b['band_id']) for b in ladder], 'quotes': quotes,
+                       'labels': {str(b['band_id']): b.get('band_label') for b in ladder},
+                       'tokens': {str(b['band_id']): b.get('token_yes') for b in ladder}})
+    candidates, passed = night.rank(cities, now)
+    if capture_book is None:
+        from paper_worker import capture_book
+    if budget is None:
+        from original_side_finance import budget_order as budget
+    chosen, bought, tried = night.choose(
+        candidates, lambda c: capture(c['tokens'][c['view']['band_id']], c['view']['band_id'], 'YES', capture_book,
+                                      not args.dry_run), budget, clock)
+    out.update(compared=len(cities), candidates=len(candidates), tried=tried)
+    if chosen is None:
+        return dict(out, reason='no city qualified: ' + (json.dumps(tried) if tried else 'none at or under 75c'))
+    row = night.row(target, chosen, bought, candidates, passed, tried)
+    if not args.dry_run:
+        store.save_night_pick(row)
+    return dict(out, pick=row)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('command', choices=('decide', 'settle', 'report'))
+    p.add_argument('command', choices=('decide', 'settle', 'report', 'night'))
     p.add_argument('--at')
     p.add_argument('--dry-run', action='store_true')
     args = p.parse_args(argv)
     from common import log_run
     from freeze_ledger.store import Store
     store = Store()
-    result = {'decide': cmd_decide, 'settle': cmd_settle, 'report': cmd_report}[args.command](store, args)
+    result = {'decide': cmd_decide, 'settle': cmd_settle, 'report': cmd_report,
+              'night': cmd_night}[args.command](store, args)
     print(json.dumps(result, default=str, indent=1))
     if not args.dry_run:
         log_run('freeze_ledger_' + args.command, 'ok', len(result.get('decisions', result.get('rows', []))) or 0,

@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import * as auth from '../../../lib/operatorAuth';
-import {projectFreezeLedger,window,policyParam,EXTRA_EDGE_MIN,FIRST_EXTRA_TARGET,type FlDecision,type FlResolution} from '../../../lib/freezeLedger';
+import {projectFreezeLedger,window,policyParam,EXTRA_EDGE_MIN,FIRST_EXTRA_TARGET,NIGHT_POLICY,nightView,type FlNightRow,type FlDecision,type FlResolution} from '../../../lib/freezeLedger';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=30;
@@ -45,7 +45,7 @@ export async function GET(request:Request){
  const client=auth.serviceClient();
  if(!client)return NextResponse.json({error:'FreezeLedger reader is not configured.'},{status:503,headers});
  try{
-  const [decisions,book,balances,reports,accuracy]=await Promise.all([
+  const [decisions,book,balances,reports,accuracy,night]=await Promise.all([
    everyRow((from,to)=>client.from('freeze_ledger_decisions').select('decision_id,city_key,target_date,station,freeze_at,decided_at,status,reason,model,bucket,side,edge,edge_yes,edge_no,calibration_version,calibration_promoted,observation_note,selection,calibration,quotes,band_id,batch:detail->>decided_at')
     .eq('policy_version',FREEZE_LEDGER_POLICY).gte('target_date',span.from).lte('target_date',span.to)
     .order('target_date',{ascending:false}).order('city_key').order('decision_id').range(from,to)),
@@ -54,6 +54,8 @@ export async function GET(request:Request){
    client.from('v_freeze_ledger_balance').select('*').eq('policy_version',FREEZE_LEDGER_POLICY),
    client.from('freeze_ledger_reports').select('kind,report_date,trade_date,built_at,payload_sha256').eq('policy_version',FREEZE_LEDGER_POLICY).order('report_date',{ascending:false}).limit(20),
    client.from('v_ptw_accuracy').select('*'),
+   client.from('v_freeze_ledger_night_book').select('pick_id,target_date,city_key,station,bucket,side,model_prob,market_prob,best_ask,shares,cost,picked_at,state,pnl,settled_at,detail')
+    .eq('policy_version',NIGHT_POLICY).gte('target_date',span.from).lte('target_date',span.to).order('target_date',{ascending:false}).limit(60),
   ]);
   const failed=[decisions,book,balances,reports,accuracy].find(r=>r.error);
   if(failed)return NextResponse.json({error:'FreezeLedger could not be read. Nothing was substituted.'},{status:503,headers});
@@ -67,7 +69,8 @@ export async function GET(request:Request){
   }
   const truncated=decisions.truncated||(book.data??[]).length>=BOOK_ROWS;
   return NextResponse.json({...projectFreezeLedger({from:span.from,to:span.to,decisions:decisions.rows as never[],book:book.data??[],
-   balances:balances.data??[],reports:reports.data??[],accuracy:accuracy.data??[],capturedAt:new Date().toISOString(),policy:FREEZE_LEDGER_POLICY,resolutions}),truncated},{headers});
+   balances:balances.data??[],reports:reports.data??[],accuracy:accuracy.data??[],capturedAt:new Date().toISOString(),policy:FREEZE_LEDGER_POLICY,resolutions}),
+   night:night.error?null:nightView((night.data??[]) as FlNightRow[]),truncated},{headers});
  }catch{
   return NextResponse.json({error:'FreezeLedger could not be read. Nothing was substituted.'},{status:503,headers});
  }

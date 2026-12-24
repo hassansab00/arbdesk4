@@ -16,6 +16,30 @@ applied to production that day. The first scheduled tick on the merged code
 The PolyTherm fit has no training history yet, so every city uses ArbDesk4's
 call for now.
 
+## The night pick (`freeze-ledger-night-v1`, 24 Dec)
+
+Hassan, 24 Dec: "Yes build the night pick". The daily pick below goes to the
+first batch that prices anything, so it is nearly always an Asian city chosen
+before most cities have locked. The night pick (`scripts/freeze_ledger/night.py`)
+runs in the same hourly tick, at the first run from 20:00 UTC (the 20:36 one),
+and compares every city whose `d1_eve` call is saved by then:
+
+- our first `d1_eve` bucket must also be the market's favourite;
+- its YES ask must be 75c or less, in the ladder snapshot and again in its own
+  live book, from which the paper fill is taken;
+- the city the market rates most likely wins; one YES a night, $5 at most.
+
+It is recorded in `freeze_ledger_night_picks` and
+`freeze_ledger_night_settlements`, draws on neither ledger's cash, and changes
+nothing in `freeze-ledger-v2`.
+
+Replay with the same code (`tools/freeze_ledger_night_replay.py`, archive
+checkout 4b5040c8, 27 nights with a complete 20:00 UTC snapshot, targets 17 Nov to
+23 Dec): 21 won (77.8%), mean cost 72.15c (snapshot ask + 1c, no fee),
++5.6c a share, 90% interval -8.2c to +17.2c. The 75c limit was chosen on these
+nights (a 65c limit lost), so this does not show a profit. The picks recorded
+from now on are the test.
+
 ## In the hourly tick
 
 `.github/workflows/tick.yml`, straight after `Checkpoints`, one step each,

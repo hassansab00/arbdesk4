@@ -270,6 +270,8 @@ TABLES = {
     "freeze_ledger_entries":         append("entered_at", "entry_id"),
     "freeze_ledger_settlements":     append("settled_at", "entry_id"),
     "freeze_ledger_reports":         append("built_at", "report_id"),
+    "freeze_ledger_night_picks":     append("picked_at", "pick_id"),
+    "freeze_ledger_night_settlements": append("settled_at", "pick_id"),
     "ptw_inputs":                    append("recorded_at", "input_id"),
     "ptw_fits":                      append("recorded_at", "fit_id"),
     "ptw_forecasts":                 append("frozen_at", "forecast_id"),

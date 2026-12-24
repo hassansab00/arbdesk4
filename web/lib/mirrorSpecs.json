@@ -275,6 +275,14 @@
     "kind": "append",
     "time_column": "settled_at"
   },
+  "freeze_ledger_night_picks": {
+    "kind": "append",
+    "time_column": "picked_at"
+  },
+  "freeze_ledger_night_settlements": {
+    "kind": "append",
+    "time_column": "settled_at"
+  },
   "ingest_log": {
     "kind": "append",
     "time_column": "logged_at"
