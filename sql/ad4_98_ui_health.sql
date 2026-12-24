@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 392 of them - and for each MISSING one names the
+-- and function the app reads - 393 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -318,6 +318,7 @@ with expected(rel, owner, used_by) as (values
     ('v_proven_conditions', 'ad4_settlement_history.sql', ''),
     ('v_provisional_settings', 'ad4_39_freshness.sql', '(Provenance)'),
     ('v_prunable_band_day_volume', 'ad4_forecast_history_easy.sql', ''),
+    ('v_prunable_band_price_marks', 'ad4_band_price_marks_window.sql', ''),
     ('v_prunable_band_probabilities', 'ad4_96_prune_band_probabilities.sql', ''),
     ('v_prunable_book_redundancy', 'ad4_79_prune_book_redundancy.sql', ''),
     ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),
@@ -732,6 +733,7 @@ begin
     ('v_proven_conditions', 'ad4_settlement_history.sql', ''),
     ('v_provisional_settings', 'ad4_39_freshness.sql', '(Provenance)'),
     ('v_prunable_band_day_volume', 'ad4_forecast_history_easy.sql', ''),
+    ('v_prunable_band_price_marks', 'ad4_band_price_marks_window.sql', ''),
     ('v_prunable_band_probabilities', 'ad4_96_prune_band_probabilities.sql', ''),
     ('v_prunable_book_redundancy', 'ad4_79_prune_book_redundancy.sql', ''),
     ('v_prunable_books', 'ad4_books_prices_edges_history.sql', ''),

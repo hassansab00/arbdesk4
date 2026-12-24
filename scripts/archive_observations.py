@@ -1521,6 +1521,24 @@ TABLES = {
         "reclaim": False,
         "reclaim_note": "autovacuum truncates a table the prune empties",
     },
+    # Hassan, 24 Dec: the calibration history and reliability chart keep 30 days.
+    "band_price_marks": {
+        "table": "derived_band_price_marks",
+        "read_from": "v_prunable_band_price_marks",
+        "pk": "band_id",
+        "cutoff_col": "for_date",
+        "cutoff_is_date": True,
+        "prune_rpc": "prune_band_price_marks",
+        "tag": "band-price-marks-archive",
+        "pk_is_exported_because": "it is the band the mark belongs to",
+        "columns": ["band_id", "city_key", "for_date", "day_starts_at", "eve_at", "pre_prob_id", "pre_computed_at", "pre_raw_prob", "pre_calibrated_prob", "pre_forecast_max_c", "pre_sigma_c", "pre_confidence", "pre_regime_label", "pre_centre_c", "eve_prob_id", "eve_computed_at", "eve_raw_prob", "eve_calibrated_prob", "priced_at", "priced_rows", "priced_raw_probs", "frozen_at"],
+        "keep_days": 32,
+        "min_keep_days": 32,
+        "needs_feature_cache": False,
+        "bytes_per_row": None,
+        "reclaim": False,
+        "reclaim_note": "routine autovacuum and the dated rewrite rounds",
+    },
     # Hassan, 23 Dec: Predictive may show 30 days; older history is archived.
     "edge_marks": {
         "table": "derived_edge_marks",

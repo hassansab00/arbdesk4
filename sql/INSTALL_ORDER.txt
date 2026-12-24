@@ -412,6 +412,9 @@ ad4_edge_marks_archive.sql
 # ad4_temperature_forward.sql and ad4_shared_weather_forward.sql, whose
 # immutability functions it redefines.
 ad4_research_records_archive.sql
+# The price marks keep 30 days (24 Dec). After ad4_band_price_marks.sql,
+# whose views it restates with the window.
+ad4_band_price_marks_window.sql
 
 # fact_forecast_outcome keeps 46 days; older rows leave through the verified
 # archive, fact_forecast_outcome_compact keeps the columns the whole-history

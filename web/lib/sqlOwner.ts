@@ -307,6 +307,7 @@ export const SQL_OWNER: Record<string, string> = {
   "v_proven_conditions": "ad4_settlement_history.sql",
   "v_provisional_settings": "ad4_39_freshness.sql",
   "v_prunable_band_day_volume": "ad4_forecast_history_easy.sql",
+  "v_prunable_band_price_marks": "ad4_band_price_marks_window.sql",
   "v_prunable_band_probabilities": "ad4_96_prune_band_probabilities.sql",
   "v_prunable_book_redundancy": "ad4_79_prune_book_redundancy.sql",
   "v_prunable_books": "ad4_books_prices_edges_history.sql",

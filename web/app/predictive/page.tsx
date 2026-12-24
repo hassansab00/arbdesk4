@@ -847,7 +847,7 @@ function PredictiveContent() {
           </select>
         </div>
         <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
-          Every settled day for this city: the bucket the desk called <b>before the day
+          Every settled day of the last 30 for this city (older days are archived): the bucket the desk called <b>before the day
           began</b>, and the bucket that actually paid. The call is the last probability the
           desk computed before the city&apos;s local midnight — never one made after the day&apos;s
           high was already on the thermometer. Brier is the multiclass score over the whole
