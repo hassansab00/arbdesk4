@@ -1486,6 +1486,41 @@ TABLES = {
     # count the same rows. prune_band_probabilities freezes them itself before
     # it deletes; `freeze_rpc` does it once before the export too, so the
     # prune's own transaction has little left to copy.
+    # Hassan, 23 Dec: the research panels are archived. Each call leaves with its score.
+    "temperature_calls": {
+        "table": "temperature_calls",
+        "read_from": "v_prunable_temperature_calls",
+        "pk": "call_id",
+        "cutoff_col": "frozen_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_temperature_calls",
+        "tag": "temperature-calls-archive",
+        "pk_is_exported_because": "it is the call's identity, and its score in the same row names it",
+        "columns": ["call_id", "model_sha256", "city_key", "target_date", "market_id", "checkpoint", "decided_at", "frozen_at", "record", "prediction", "comparisons", "score"],
+        "keep_days": 7,
+        "min_keep_days": 7,
+        "needs_feature_cache": False,
+        "bytes_per_row": None,
+        "reclaim": False,
+        "reclaim_note": "autovacuum truncates a table the prune empties",
+    },
+    "shared_weather_calls": {
+        "table": "shared_weather_calls",
+        "read_from": "v_prunable_shared_weather_calls",
+        "pk": "call_id",
+        "cutoff_col": "frozen_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_shared_weather_calls",
+        "tag": "shared-weather-calls-archive",
+        "pk_is_exported_because": "it is the call's identity, and its score in the same row names it",
+        "columns": ["call_id", "model_sha256", "city_key", "target_date", "checkpoint", "source_checkpoint_id", "decided_at", "frozen_at", "probs", "incumbent", "market", "top_band_id", "incumbent_top", "context", "score"],
+        "keep_days": 7,
+        "min_keep_days": 7,
+        "needs_feature_cache": False,
+        "bytes_per_row": None,
+        "reclaim": False,
+        "reclaim_note": "autovacuum truncates a table the prune empties",
+    },
     # Hassan, 23 Dec: Predictive may show 30 days; older history is archived.
     "edge_marks": {
         "table": "derived_edge_marks",

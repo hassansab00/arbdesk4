@@ -268,6 +268,10 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # edge price marks (23 Dec, Hassan: keep 30 days): the market
               # gate reads 30 days and marks are frozen again for 31
               "edge_marks": 32,
+              # the paused research panels' calls (23 Dec): a week, so a
+              # resumed call is scored before it can leave
+              "temperature_calls": 7,
+              "shared_weather_calls": 7,
               # five tables' bulky columns of old rows (26 Dec): every row
               # stays; each keep is the widest window a reader of the column
               # reads (v_run_arrivals 7 days of the clock's detail; the
