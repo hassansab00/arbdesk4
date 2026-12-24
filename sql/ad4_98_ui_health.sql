@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 393 of them - and for each MISSING one names the
+-- and function the app reads - 396 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -111,6 +111,8 @@ with expected(rel, owner, used_by) as (values
     ('focus_sets', 'supabase/migrations/20261006150000_the_focus_set_is_recorded.sql', '/predictive'),
     ('freeze_ledger_decisions', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
     ('freeze_ledger_entries', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
+    ('freeze_ledger_night_picks', 'supabase/migrations/20261231020000_freeze_ledger_night_pick.sql', ''),
+    ('freeze_ledger_night_settlements', 'supabase/migrations/20261231020000_freeze_ledger_night_pick.sql', ''),
     ('freeze_ledger_reports', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
     ('freeze_ledger_settlements', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
     ('ingest_log', 'ad4_00_preflight.sql', '(PaperPipelineStatus), (PipelineStatus)'),
@@ -270,6 +272,7 @@ with expected(rel, owner, used_by) as (values
     ('v_forecast_variables_export', 'ad4_prune_forecast_payloads.sql', ''),
     ('v_freeze_ledger_balance', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
     ('v_freeze_ledger_book', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
+    ('v_freeze_ledger_night_book', 'supabase/migrations/20261231020000_freeze_ledger_night_pick.sql', ''),
     ('v_hit_forecasts', 'ad4_88_hit_tournament.sql', ''),
     ('v_hit_forecasts_live', 'ad4_88_hit_tournament.sql', ''),
     ('v_hit_ladders', 'ad4_88_hit_tournament.sql', ''),
@@ -526,6 +529,8 @@ begin
     ('focus_sets', 'supabase/migrations/20261006150000_the_focus_set_is_recorded.sql', '/predictive'),
     ('freeze_ledger_decisions', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
     ('freeze_ledger_entries', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
+    ('freeze_ledger_night_picks', 'supabase/migrations/20261231020000_freeze_ledger_night_pick.sql', ''),
+    ('freeze_ledger_night_settlements', 'supabase/migrations/20261231020000_freeze_ledger_night_pick.sql', ''),
     ('freeze_ledger_reports', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
     ('freeze_ledger_settlements', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
     ('ingest_log', 'ad4_00_preflight.sql', '(PaperPipelineStatus), (PipelineStatus)'),
@@ -685,6 +690,7 @@ begin
     ('v_forecast_variables_export', 'ad4_prune_forecast_payloads.sql', ''),
     ('v_freeze_ledger_balance', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
     ('v_freeze_ledger_book', 'supabase/migrations/20261224120000_freeze_ledger.sql', ''),
+    ('v_freeze_ledger_night_book', 'supabase/migrations/20261231020000_freeze_ledger_night_pick.sql', ''),
     ('v_hit_forecasts', 'ad4_88_hit_tournament.sql', ''),
     ('v_hit_forecasts_live', 'ad4_88_hit_tournament.sql', ''),
     ('v_hit_ladders', 'ad4_88_hit_tournament.sql', ''),

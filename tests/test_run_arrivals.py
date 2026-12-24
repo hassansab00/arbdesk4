@@ -45,6 +45,7 @@ UPDATED = [(ROOT / "supabase" / "migrations" / name).read_text() for name in (
     "20261013010000_the_tick_has_room_for_wxpredict.sql",       # WXPredict's shadow: tick 5 -> 8 min
     "20261224130000_the_tick_has_room_for_freeze_ledger.sql",   # FreezeLedger and PTW: tick 10 -> 20 min
     "20261226100000_the_tick_has_room_for_all_city_no.sql",     # All-City NO: tick 20 -> 21 min
+    "20261231030000_the_tick_has_room_for_the_night_pick.sql", # FreezeLedger night pick: tick 21 -> 22 min
 )]
 AD4_91 = (ROOT / "sql" / "ad4_91_database_jobs.sql").read_text()
 WORKFLOWS = ROOT / ".github" / "workflows"

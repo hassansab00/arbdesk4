@@ -1,4 +1,6 @@
 """Supabase reads and append-only writes for FreezeLedger (service role)."""
+import datetime as dt
+
 import call_record_history
 from common import insert, rest, rest_all
 
@@ -109,3 +111,27 @@ class Store(PtwStore):
 
     def save_report(self, row):
         insert('freeze_ledger_reports', [row])
+
+    # ---- the night pick (freeze-ledger-night-v1) ----
+    def night_book(self, version):
+        return rest_all('v_freeze_ledger_night_book', {
+            'select': 'pick_id,target_date,city_key,band_id,token_id,shares,cost,state',
+            'policy_version': f'eq.{version}'}, order='pick_id')
+
+    def night_quotes(self, band_ids, since):
+        """{band_id: its newest price snapshot since `since`}: the ladder prices cities are compared at."""
+        out, ids = {}, list(band_ids)
+        for i in range(0, len(ids), 100):
+            for r in rest_all('book_snapshots', [('select', 'snapshot_id,band_id,observed_at,best_bid,best_ask'),
+                                                 ('band_id', _in(ids[i:i + 100])),
+                                                 ('observed_at', f'gte.{since.isoformat()}')], order='snapshot_id'):
+                key, seen = str(r['band_id']), dt.datetime.fromisoformat(str(r['observed_at']).replace('Z', '+00:00'))
+                if key not in out or seen > out[key]['observed_at']:
+                    out[key] = {'best_bid': r['best_bid'], 'best_ask': r['best_ask'], 'observed_at': seen}
+        return out
+
+    def save_night_pick(self, row):
+        insert('freeze_ledger_night_picks', [row])
+
+    def save_night_settlement(self, row):
+        insert('freeze_ledger_night_settlements', [row])
