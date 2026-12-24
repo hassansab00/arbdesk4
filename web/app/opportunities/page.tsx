@@ -228,7 +228,8 @@ export default function OpportunitiesPage() {
               ? adjusted > 0
                 ? `The measured calibration haircut is moving ${adjusted} of ${ranked.length} cards.`
                 : `The calibration haircut is measured and applies to none of these yet — no decile's realised rate is far enough from its stated one to clear its own 95% interval.`
-              : "Calibration reliability has not loaded."}
+              : "Calibration reliability has not loaded."}{" "}
+            The reliability figures use the last 30 days of settled bands; older days are archived.
           </p></Explain>
         {/* WHAT THIS PAGE STANDS ON. A thin page and an unfed page look
             identical, and only one of them is worth investigating. */}

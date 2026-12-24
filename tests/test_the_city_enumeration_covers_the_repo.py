@@ -150,6 +150,7 @@ SQL_RECORD = {
 
     "sql/ad4_80_prune_edge_history.sql",
     "sql/ad4_edge_marks_archive.sql",
+    "sql/ad4_band_price_marks_window.sql",
     "sql/ad4_16_nws.sql", "sql/ad4_17_city_stats.sql", "sql/ad4_19_stats_cache.sql",
     "sql/ad4_21_weather_features.sql", "sql/ad4_23_reasoning.sql",
     "sql/ad4_26_temp_trend.sql", "sql/ad4_28_feature_cache.sql",
@@ -222,6 +223,8 @@ MIGRATION_RECORD = {
     "supabase/migrations/20260929230000_the_marks_the_prune_took_come_back.sql":
         "Historical or diagnostic city lookup",
     "supabase/migrations/20261230010000_old_edge_marks_leave.sql":
+        "Historical or diagnostic city lookup",
+    "supabase/migrations/20261231010000_price_marks_keep_thirty_days.sql":
         "Historical or diagnostic city lookup",
     "supabase/migrations/20260929220000_the_edges_keep_the_prices_the_record_reads.sql":
         "Historical or diagnostic city lookup",

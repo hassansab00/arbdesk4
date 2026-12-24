@@ -86,7 +86,10 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
     create role anon; create role authenticated; create role service_role;
     create schema arbdesk_private;
     create function arbdesk_private.immutable_record() returns trigger language plpgsql set search_path = '' as $$
-      begin raise exception 'Append-only record; write a linked correction instead'; end $$;
+    begin
+      if tg_op = 'DELETE' and current_setting('arbdesk.archiving', true) = tg_table_name then return old; end if;
+      raise exception 'Append-only record; write a linked correction instead';
+    end $$;
     create table public.cities(city_key text primary key, timezone text, display_name text, unit text, status text);
     create table public.markets(market_id uuid primary key, city_key text, resolution_date date);
     create table public.bands(band_id uuid primary key, market_id uuid, band_lo numeric, band_hi numeric,
@@ -533,6 +536,47 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
   assert.equal(await n(`select count(*) as n from public.v_hit_ladders where band_id = '${uid(41)}' and live_prob is not null`), 1);
   // Its pre-day and eve rows are history the mark now holds, and go.
   assert.deepEqual((await offered()).filter((id) => Math.floor(id / 100) === 41), [4103, 4104]);
+
+  // ------------------------------------------- the marks keep 30 days (24 Dec)
+  // price-marks-window: applied over everything above.
+  const WINDOW = src('supabase/migrations/20261231010000_price_marks_keep_thirty_days.sql');
+  for (const r of Object.keys(MOVES)) {
+    await db.exec(`drop table if exists public.w_${r}; create table public.w_${r} as select * from public.${r}`);
+  }
+  // An old banked band: 40 days back, priced the day before, never frozen.
+  await db.exec(`insert into public.markets values ('${mid(8)}', 'london', current_date - 40);
+    insert into public.bands values ('${uid(81)}', '${mid(8)}', null, 20, true, false, 'old');
+    insert into public.band_probabilities (prob_id, band_id, computed_at, raw_prob, sigma_c, forecast_sigma_c, forecast_max_c)
+      values (8101, '${uid(81)}', now() - interval '41 days', 0.4, 1, 1, 20);
+    insert into public.fact_band_outcome values ('${uid(81)}', 'london', current_date - 40, null, null, null, null,
+      now() - interval '41 days', 20.7, true);
+    insert into public.v_verified_weather_outcomes values ('london', current_date - 40, 20.7);`);
+  await db.exec(WINDOW);
+  await db.exec(WINDOW); // re-runnable
+  // Inside the window each reader returns what it did; the old day is in none.
+  for (const r of ['v_calibration_evidence', 'v_city_hit_history_live', 'v_hit_ladders']) {
+    assert.equal(await diff(`public.${r}`, `public.w_${r}`), 0, `window: ${r} changed inside the window`);
+  }
+  assert.equal(await diff('public.v_probability_reliability', 'public.w_v_probability_reliability'), 0);
+  assert.equal(await n(`select count(*) as n from public.v_band_price_marks_due where band_id = '${uid(81)}'`), 0,
+    'a day older than the window is never frozen again');
+  // A mark older than the window: hidden by the readers, taken by the prune.
+  await db.exec(`insert into public.derived_band_price_marks (band_id, city_key, for_date, day_starts_at, eve_at,
+      pre_prob_id, pre_computed_at, pre_raw_prob, priced_rows, priced_raw_probs)
+    values ('${uid(81)}', 'london', current_date - 40, now() - interval '40 days', now() - interval '41 days',
+      8101, now() - interval '41 days', 0.4, 0, '{}')`);
+  assert.equal(await n(`select count(*) as n from public.v_calibration_evidence where band_id = '${uid(81)}'`), 0);
+  const markCount = await n('select count(*) as n from public.derived_band_price_marks');
+  const cut = async (args) => (await db.query(`select public.prune_band_price_marks(${args}) as r`)).rows[0].r;
+  assert.equal((await cut('31')).ok, false, 'the floor holds');
+  assert.equal((await cut('32, false')).ok, false, 'a commit needs the count');
+  assert.equal((await cut('32, false, null, 2')).ok, false, 'a wrong count deletes nothing');
+  assert.equal((await cut('32, false, current_date, 1')).deleted, 1, 'a later cutoff is held at the floor');
+  assert.equal(await n('select count(*) as n from public.derived_band_price_marks'), markCount - 1);
+  await assert.rejects(db.query('delete from public.derived_band_price_marks'), /Append-only|immutable|append/i);
+  assert.equal((await db.query(`select has_table_privilege('anon', 'public.v_prunable_band_price_marks', 'select') as ok`)).rows[0].ok, false);
+  assert.ok((await asRole('anon', 'select count(*) as n from public.v_probability_reliability'))[0].n >= 0);
+  console.log('PASS: price-marks-window: the readers keep 31 days, older marks leave and are not frozen again');
 
   console.log('PASS: band-price-marks: the five whole-history readers return the old rows before any freeze, after the prune that froze the marks and deleted their rows, and for a band banked late; the view offers the old set plus the due bands\' pre-day, eve and priced rows and the due city-days\' published ladder, never a newest row, an edge\'s row, a disagreeing ladder or an unbanked band\'s own rows; ties by prob_id; the marks are written once and refuse an edit; the prune keeps its floor, its verified count and the mirror, and rolls back an unmarked freeze or a different delete; options kept, anon reads the same; service role only; re-runnable');
 })().catch((e) => { console.error(e); process.exit(1); });

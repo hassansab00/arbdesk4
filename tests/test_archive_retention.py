@@ -268,6 +268,8 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # edge price marks (23 Dec, Hassan: keep 30 days): the market
               # gate reads 30 days and marks are frozen again for 31
               "edge_marks": 32,
+              # band price marks (24 Dec, Hassan: 30 days): the readers take 31
+              "band_price_marks": 32,
               # the paused research panels' calls (23 Dec): a week, so a
               # resumed call is scored before it can leave
               "temperature_calls": 7,
