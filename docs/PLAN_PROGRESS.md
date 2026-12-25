@@ -4087,3 +4087,8 @@ Hassan, 25 Dec: "Apply smarter where necessary".
 - Replay on 23 settled dates: 2nd and 3rd 17 of 46 before, 34 of 43 with it; the daily pick 7 of 23 before, 20 of 23 with
   it. Profit is not proven: both ranges include zero. Details: `docs/ALL_CITY_NO.md`.
 - First live picks under it: not yet seen.
+
+### The two trade pages retry a failed read (25 Dec 2026)
+`/api/all-city-no` failed on the first read after a quiet spell twice on 25 Dec (11:48Z and 18:45Z), then answered; 36
+reads straight after all worked. The database's message was dropped, so the cause is **not known**. Both pages now
+retry once and log that message (`web/lib/readAgain.ts`). A second failure is still an error, with nothing substituted.

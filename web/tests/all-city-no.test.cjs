@@ -140,3 +140,16 @@ test('the ledger-wide read carries each booking time and zone, so the counts cov
  const v=await (await withClient(fake,()=>route.GET(request()))).json();
  assert.equal(v.record.inTime.entries,1);
 });
+
+test('a read that fails once is tried again and logged with the database\'s own message; twice is still a 503',async()=>{
+ const {readAgain,check}=require('../.route-test/lib/readAgain.js');
+ const said=[],real={error:console.error,warn:console.warn};console.error=m=>said.push(m);console.warn=m=>said.push(m);
+ try{
+  let n=0;
+  const once=async()=>{n++;check({book:{error:null},picks:{error:n===1?{code:'57014',message:'canceling statement'}:null}});return 'rows';};
+  assert.equal(await readAgain('/api/x',once,0),'rows');assert.equal(n,2);
+  assert.match(said[0],/picks: 57014 canceling statement/);
+  let m=0;await assert.rejects(readAgain('/api/x',async()=>{m++;check({book:{error:{message:'down'}}});},0),/book: down/);
+  assert.equal(m,2,'two reads, never more');
+ }finally{Object.assign(console,real);}
+});
