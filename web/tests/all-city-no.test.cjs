@@ -108,3 +108,30 @@ test('picks are labelled main, secondary and tertiary, tomorrow is always listed
  // after Beirut midnight the next day is listed, empty until a city qualifies
  assert.deepEqual(lib.projectAllCityNo([],'2026-12-22T22:30:00Z').pickDays,[{date:'2026-12-24',picks:[],decided:false}]);
 });
+
+test('a position booked after the city\'s own day began is a retrospective simulation, counted apart',()=>{
+ const entry=(zone)=>({calls:47,passing:12,missing_cities:[],entry:{zone}});
+ const v=lib.projectAllCityNo([
+  // the live 25 Dec Tokyo record: booked 12:37 in Tokyo on the trade date, its pick 19:39 the evening before
+  row('2026-12-25',{city_key:'tokyo',decided_at:'2026-12-25T03:37:39Z',detail:entry('Asia/Tokyo')}),
+  row('2026-12-26',{city_key:'busan',decided_at:'2026-12-25T09:39:00Z',state:'won',pnl:'2.5',detail:{...entry('Asia/Seoul'),booked:'as_qualified'}}),
+  row('2026-12-19',{state:'won',pnl:'6.14337',decided_at:'2026-12-20T22:38:05Z',detail:entry('Europe/Istanbul')}),
+ ],'2026-12-26T06:00:00Z',undefined,[],[{target_date:'2026-12-25',rank:1,city_key:'tokyo',bucket:'10°C',shares:'9.14',all_in:'4.99967',
+  p_no:'0.68',edge:'0.13',quote_pair_at:'2026-12-24T09:38:13Z',recorded_at:'2026-12-24T10:39:18Z',detail:{zone:'Asia/Tokyo'},state:'open',pnl:null}]);
+ const [busan,tokyo]=v.days;
+ assert.equal(tokyo.bookedInTime,false);assert.equal(tokyo.pickInTime,true);assert.equal(tokyo.pickRecordedAt,'2026-12-24T10:39:18Z');
+ assert.equal(busan.bookedInTime,true);assert.equal(busan.bookedAsQualified,true);assert.equal(busan.pickRecordedAt,null);
+ assert.deepEqual(v.record.inTime,{entries:1,won:1,lost:0,open:0,realized:2.5});
+ assert.deepEqual(v.record.retrospective,{entries:2,won:1,lost:0,open:1,realized:6.14337});
+ assert.deepEqual(v.record.mainPicksInTime,{entries:1,won:0,lost:0,open:1,realized:0});
+ // no zone, no claim; and the city's own midnight decides, not Beirut's or UTC's
+ assert.equal(lib.beforeDay('2026-12-24T10:00:00Z',null,'2026-12-25'),false);
+ assert.equal(lib.beforeDay('2026-12-24T14:59:59Z','Asia/Tokyo','2026-12-25'),true);
+ assert.equal(lib.beforeDay('2026-12-24T15:00:00Z','Asia/Tokyo','2026-12-25'),false);
+});
+
+test('the ledger-wide read carries each booking time and zone, so the counts cover every date',async()=>{
+ const fake=fakeClient([row('2026-12-25',{decided_at:'2026-12-24T10:00:00Z',city_zone:'Asia/Tokyo',detail:undefined})]);
+ const v=await (await withClient(fake,()=>route.GET(request()))).json();
+ assert.equal(v.record.inTime.entries,1);
+});

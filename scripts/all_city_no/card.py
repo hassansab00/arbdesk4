@@ -17,7 +17,7 @@ import json
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from . import policy
+from . import ledger, policy
 
 ZONE = 'Asia/Beirut'
 AT = (8, 0)
@@ -95,6 +95,9 @@ def build(report_date, book, now, since=None):
         'calls': detail.get('calls'), 'passing': detail.get('passing'),
         'reject_breakdown': detail.get('reject_breakdown'), 'missing_cities': detail.get('missing_cities'),
         'state': d.get('state'), 'decided_at': _s(d.get('decided_at')),
+        # False: written after the city's target day began, so a retrospective simulation, not a prospective trade
+        'booked_before_day': (ledger.booked_before_day(d.get('decided_at'), entry.get('zone'), report_date)
+                              if d['status'] == 'entered' else None),
     }
     settled = [{'target_date': str(r['target_date']), 'city_key': r.get('city_key'), 'bucket': r.get('bucket'),
                 'state': r.get('state'), 'payout': _s(r.get('payout')), 'pnl': _s(r.get('pnl')),

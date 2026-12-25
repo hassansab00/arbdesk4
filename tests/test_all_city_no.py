@@ -677,3 +677,101 @@ def test_the_runner_records_picks_before_the_date_is_decided_and_never_for_a_dec
     assert _runner().run_picks(dry, at, dry_run=True) and dry.saved == []
     decided = PickStore(inputs, [{'target_date': '2026-12-23'}])
     assert _runner().run_picks(decided, at, dry_run=False) == []
+
+
+def test_a_decided_date_keeps_filling_its_second_and_third_places_but_never_gains_a_main_pick():
+    calls, quotes, books = _cities(('istanbul', 0), ('london', 15), ('tokyo', 30))
+    at = dt.datetime(2026, 12, 22, 16, tzinfo=UTC)
+    store = PickStore({'2026-12-23': (calls[:1], quotes, books, 'read')})
+    _runner().run_picks(store, at, dry_run=False)
+    store._decided, store._inputs = [{'target_date': '2026-12-23'}], {'2026-12-23': (calls, quotes, books, 'read')}
+    _runner().run_picks(store, at, dry_run=False)
+    assert [r['rank'] for r in store.saved] == [1, 2, 3] and store.saved[0]['city_key'] == 'istanbul'
+
+
+# --------------------------------------------------------------------------- booked before the day (25 Dec)
+def test_a_record_counts_as_before_the_day_only_until_the_citys_own_midnight():
+    """Hassan, 25 Dec: Tokyo was booked at 03:37:39Z on the trade date, 12:37 there."""
+    check = ledger.booked_before_day
+    assert not check('2026-12-25T03:37:39.004578+00:00', 'Asia/Tokyo', '2026-12-25')
+    assert check('2026-12-24T10:39:18.941155+00:00', 'Asia/Tokyo', '2026-12-25')
+    assert check('2026-12-24T14:59:59Z', 'Asia/Tokyo', '2026-12-25')
+    assert not check('2026-12-24T15:00:00Z', 'Asia/Tokyo', '2026-12-25')
+    assert check('2026-12-25T03:37:39Z', 'America/Los_Angeles', '2026-12-25')      # 19:37 the evening before
+    assert not check('2026-12-24T10:39:18Z', None, '2026-12-25')
+
+
+def test_the_entry_is_booked_the_evening_before_and_is_the_one_the_whole_day_would_choose():
+    """Whatever has arrived when the first city qualifies, waiting for every other city picks the same entry."""
+    spec = [('denver', 0), ('istanbul', 40), ('london', 300), ('tokyo', 3600), ('helsinki', 7200)]
+    calls, quotes, books = _cities(*spec)
+    calls[0]['identity']['station'] = None                      # the first city to lock is refused
+    whole = evaluate.decide('2026-12-23', calls, quotes, books)['entry']
+    assert whole['city_key'] == 'istanbul'
+
+    class Growing(FakeStore):
+        def decisions(self):
+            return [{'decision_id': 'd-22', 'target_date': '2026-12-22', 'status': 'no_entry'}] + super().decisions()
+
+    booked = []
+    for seen in range(1, len(calls) + 1):
+        store = Growing({'2026-12-23': (calls[:seen], quotes, books, 'read')})
+        out = _runner().run_decide(store, dt.datetime(2026, 12, 22, 15, 41, tzinfo=UTC), dry_run=False)
+        booked.append([(r['city_key'], r['shares'], r['all_in'], r['entered_at']) for r in store.rows])
+        if store.rows:
+            assert out[-1]['booked'] == store.rows[0]['detail']['booked'] == 'as_qualified'
+            assert store.rows[0]['evidence_complete'] is False
+            assert _runner().run_decide(store, dt.datetime(2026, 12, 22, 16, 36, tzinfo=UTC), dry_run=False) == []
+    assert booked[0] == [], 'nothing qualified yet: the date stays open, no early "no entry"'
+    want = (whole['city_key'], str(whole['shares']), str(whole['all_in']), whole['clock'])
+    assert booked[1:] == [[want]] * (len(calls) - 1)
+
+
+def test_a_day_nothing_qualified_for_is_closed_only_after_every_city():
+    c = call(target='2026-12-19')
+    quotes, books = pair(c, no_asks=[('0.90', '100')])
+    store = FakeStore({'2026-12-19': ([c], quotes, books, 'read')})
+    assert _runner().run_decide(store, dt.datetime(2026, 12, 18, 16, tzinfo=UTC), dry_run=False) == []
+    out = _runner().run_decide(store, dt.datetime(2026, 12, 19, 4, tzinfo=UTC), dry_run=False)
+    assert [(o['status'], o['booked']) for o in out] == [('no_entry', 'at_close')]
+
+
+def test_the_close_logs_the_whole_days_counts_once():
+    c = call()
+    quotes, books = pair(c)
+    store = FakeStore({'2026-12-19': ([c], quotes, books, 'read')})
+    due = ledger.due_at(dt.date(2026, 12, 19), ZONES)
+    got = _runner().run_close(store, due + dt.timedelta(minutes=19))
+    assert (got['target_date'], got['calls'], got['passing'], got['first_qualifier']) == ('2026-12-19', 1, 1, 'istanbul')
+    assert _runner().run_close(store, due - dt.timedelta(minutes=1)) is None
+    assert _runner().run_close(store, due + dt.timedelta(hours=1)) is None
+
+
+def test_the_card_says_whether_the_position_was_booked_before_the_day():
+    from all_city_no import card
+    now = dt.datetime(2026, 12, 21, 6, 36, tzinfo=UTC)
+    for at, want in (('2026-12-20T20:59:00+00:00', True), ('2026-12-20T21:00:00+00:00', False)):   # Istanbul midnight
+        row = card.build('2026-12-21', [_book_row('2026-12-21', decided_at=at)], now)
+        assert row['payload']['decision']['booked_before_day'] is want
+
+
+def test_the_early_capture_saves_prices_only_and_never_settles_or_orders(monkeypatch):
+    import original_side_paper as side
+    asked, logged = [], []
+    monkeypatch.setattr(side, 'rpc', lambda name, args=None: asked.append(name) or
+                        {'calls': [{'checkpoint_id': 'a'}, {'checkpoint_id': 'b'}], 'accounts': [{'x': 1}]})
+    monkeypatch.setattr(side, 'observe', lambda row: ({'eligibility': 'eligible'},
+                                                      side.Counter(YES_captured=1, NO_captured=1)))
+    monkeypatch.setattr(side, 'log_run', lambda *a: logged.append(a))
+    got = side.capture()
+    assert asked == ['original_side_runtime'] and got['counts']['YES_captured'] == got['counts']['NO_captured'] == 2
+    assert logged[0][:3] == ('original_side_capture', 'ok', 4)
+
+
+def test_the_tick_captures_prices_before_the_forecasts_and_books_after_them():
+    import yaml
+    doc = yaml.safe_load((pathlib.Path(__file__).resolve().parents[1] / '.github/workflows/tick.yml').read_text())
+    steps = next(iter(doc['jobs'].values()))['steps']
+    at = {s.get('id') or s.get('name'): i for i, s in enumerate(steps)}
+    assert at['side_capture'] == at['Checkpoints'] + 1 < at['ptw_fit'] < at['acn_run']
+    assert '--capture-only' in steps[at['side_capture']]['run']

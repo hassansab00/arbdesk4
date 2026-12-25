@@ -130,6 +130,8 @@ Hassan approved this on 20 Dec ("Yes proceed").
 **The hourly step** (`scripts/all_city_no_run.py`, tick step `acn_run`,
 timeout 1 minute):
 
+- Since 25 Dec the entry is booked in the hour its first city qualifies; see "Booked before the day" below.
+  The next points describe the close, which now writes only the dates nothing qualified for.
 - It decides each target date once, oldest first, starting at 19 Dec.
 - A date is due once the latest registry city's 18:00 freeze on the day before
   has passed by 1 h 17 min. That allows for the hourly freeze, the 120 s window
@@ -240,3 +242,28 @@ Hassan, 21 Dec: "turn on all city no writes and proceed to build what's left".
   (above).
 - **Importing old Dot receipts as labelled history:** the same reason. Nothing
   was fabricated in their place.
+
+## Booked before the day (25 Dec)
+
+Hassan, 25 Dec: Tokyo's position for 25 Dec was written at 05:37 Beirut that day, "after 11°C was already
+observed. So it must be treated as a retrospective simulation, not a prospective trade."
+
+**What was wrong.** The entry was written only once every city had locked, about 03:37Z on the trade date. Its
+quotes were real and captured the evening before, but the position was not. In the live book of 25 Dec all seven
+positions (19 to 25 Dec) were written after the chosen city's own trade date had begun. The separate main pick was
+recorded before the day for 24 Dec (Busan) and 25 Dec (Tokyo), and after it had begun for 23 Dec (Tokyo).
+
+**What changed.**
+
+- The entry is booked in the hourly run in which its first city qualifies. The choice is the same: the rule takes the
+  earliest quote pair to pass, and a pair received later cannot have an earlier clock. A test compares the two at
+  every stage of arrival.
+- "No entry" still waits for every city.
+- `scripts/original_side_paper.py --capture-only` runs straight after the checkpoints, so the pair is saved before the
+  forecasts and the same run can use it. It had been running after them, up to 160 s after the checkpoints ended
+  (00:36Z, 25 Dec), and cities were refused for quotes over 120 s old. More cities can now pass that check, so the
+  chosen city can differ from the one the old timing would have given. The rule itself is unchanged.
+- The page and the 08:00 card mark each position "booked before the city's day" or "retrospective simulation", by the
+  city's own midnight, and count the two apart. No stored row was changed.
+- An entry booked early holds only the cities in by then (`evidence_complete` false, `detail.booked`
+  `as_qualified`). The whole day's counts go to the run log (`closed`) at the hour the last city closes.

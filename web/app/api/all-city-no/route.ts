@@ -41,7 +41,7 @@ export async function GET(request:Request){
   const [book,whole,cards,picks]=await Promise.all([
    client.from('v_all_city_no_book').select('decision_id,target_date,status,reason,evidence_complete,city_key,bucket,shares,all_in,p_no,edge,entered_at,cash_before,decided_at,state,payout,pnl,verified_at,detail')
     .eq('strategy_id',ACN_STRATEGY).order('target_date',{ascending:false}).limit(ROWS),
-   everyRow((from,to)=>client.from('v_all_city_no_book').select('decision_id,target_date,status,all_in,state,pnl')
+   everyRow((from,to)=>client.from('v_all_city_no_book').select('decision_id,target_date,status,all_in,state,pnl,decided_at,city_zone:detail->entry->>zone')
     .eq('strategy_id',ACN_STRATEGY).order('target_date',{ascending:false}).range(from,to)),
    // the 08:00 Beirut cards (docs/ALL_CITY_NO.md): which dates have one, when, and its digest
    client.from('all_city_no_cards').select('report_date,written_at,payload_sha256')
