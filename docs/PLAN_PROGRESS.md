@@ -4092,3 +4092,13 @@ Hassan, 25 Dec: "Apply smarter where necessary".
 `/api/all-city-no` failed on the first read after a quiet spell twice on 25 Dec (11:48Z and 18:45Z), then answered; 36
 reads straight after all worked. The database's message was dropped, so the cause is **not known**. Both pages now
 retry once and log that message (`web/lib/readAgain.ts`). A second failure is still an error, with nothing substituted.
+
+### Smaller files without removing a row (25 Dec 2026)
+Hassan, 25 Dec: the migration "needs to be done before dec 28 so keep moving". Live size that evening: 619.1 MiB; the
+last rewrite round's receipt read 589.2 (25 Dec 10:27Z). The free plan's 500 MB is about 477 MiB.
+
+- `sql/ad4_shrink_without_removing.sql` (migration `20261231080000`): the settlement tallies drop their second copy of the
+  condition id, `bands`' token index becomes a hash, two unused indexes go, the validation table is vacuumed after each
+  run, and `pg_catalog` (35.5 MiB, in no earlier round) is rewritten twice.
+- The migration compares the three settlement views before and after, both ways, and rolls back on one row.
+- Space freed: not measured until the rewrite receipts of 26 Dec.

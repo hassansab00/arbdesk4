@@ -266,5 +266,51 @@ const id = n => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
   assert.equal((await one(`select public.request_reclaim('s10_shadow_checkpoints') r`)).r.ok, true);
   await assert.rejects(db.query(`select public.request_reclaim('resolution_verdict_tallies')`));
   assert.equal((await one(`select cadence_minutes c from job_sla where job='archive_verdicts'`)).c, 1440);
+
+  // THE TALLIES WITHOUT THEIR SECOND COPY OF THE CONDITION
+  // (sql/ad4_shrink_without_removing.sql, 25 Dec): the same answers, the same
+  // prune, the same refusals and the same reads for the browser.
+  const shrink = read('sql/ad4_shrink_without_removing.sql');
+  assert.equal(read('supabase/migrations/20261231080000_shrink_without_removing.sql'), shrink);
+  const tallies = 'select band_id, settled_yes, captured_ats from resolution_verdict_tallies order by 1,2';
+  const kept0 = (await db.query(tallies)).rows;
+  // a tally whose condition is not its band's stops it whole
+  await db.exec(`update resolution_verdict_tallies set condition_id='wrong' where band_id='${id(60)}'`);
+  await assert.rejects(db.exec(shrink), /not its band/);
+  await db.exec('rollback').catch(() => {});
+  await db.exec(`update resolution_verdict_tallies set condition_id='c60' where band_id='${id(60)}'`);
+  await db.exec(`create index idx_bands_token on public.bands using btree (token_yes)`);
+  await same('before the column goes');
+  await db.exec(shrink); await db.exec(shrink);
+  assert.deepEqual((await db.query(tallies)).rows, kept0);
+  assert.equal(Number((await one(`select count(*) n from information_schema.columns
+    where table_name='resolution_verdict_tallies' and column_name='condition_id'`)).n), 0);
+  assert.match((await one(`select indexdef d from pg_indexes where indexname='idx_bands_token'`)).d, /USING hash \(token_yes\)/);
+  assert.equal((await db.query(`select 1 from bands where token_yes in ('y10','y20')`)).rows.length, 2);
+  await same('without the column');
+  await db.exec(`insert into resolution_verdicts select * from full_ledger on conflict do nothing`);
+  await same('a restore offers them back without the column');
+  await ofBand(3, 0, 'y30', 25, 25); await ofBand(1, 1, 'n11', 26, 26); await ofBand(6, 0, 'y60', 27, 27);
+  await same('new verdicts without the column');
+  assert.match((await prune('14,true')).error, /mirror/);   // the verdict held above
+  await db.exec(`set session_replication_role=replica;
+    update resolution_verdicts set recorded_at=captured_at where condition_id='c30';
+    set session_replication_role=origin`);
+  const due = Number((await prune('14,true')).would_delete);
+  assert.ok(due >= 4);
+  const last = await prune(`14,false,null,${due}`);
+  assert.equal(last.ok, true, JSON.stringify(last)); assert.equal(Number(last.deleted), due);
+  await same('a prune without the column');
+  for (const role of ['anon', 'authenticated']) {
+    await db.exec(`set role ${role}`);
+    assert.ok((await db.query('select * from v_venue_band_resolution')).rows.length >= 11);
+    assert.equal((await db.query('select * from v_venue_market_resolution')).rows.length, 6);
+    await assert.rejects(db.query('select tallied_at from resolution_verdict_tallies'));
+    await assert.rejects(db.query('select * from v_proven_conditions'));
+    await db.exec('reset role');
+  }
+  await db.exec('set role service_role');
+  assert.ok((await db.query('select * from v_proven_conditions')).rows.length > 0);
+  await db.exec('reset role');
   console.log('settlement-history: ok');
 })().catch(e => { console.error(e); process.exit(1); });
