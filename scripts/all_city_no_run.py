@@ -1,8 +1,9 @@
-"""All-City NO price filter: decide each due target date once, then settle confirmed entries (paper only).
+"""All-City NO price filter: book each target date once, then settle confirmed entries (paper only).
 
     python scripts/all_city_no_run.py [--at ISO] [--dry-run]
 
-Decides every target date whose d1_eve freezes have passed for every registry city, oldest first,
+Books a target date's entry in the hour its first city qualifies, the evening before; a date nothing
+qualified for is closed with its reason once every registry city's d1_eve freeze has passed. Both come
 from the original-side receipts (public.all_city_no_inputs) and the ledger's own cash. One
 immutable decision per date; the database refuses a second one, an earlier date after a later
 one, and an entry its cash does not cover. A date with no calls in the database is not decided:
@@ -55,24 +56,75 @@ def run_decide(store, now, dry_run, writes_on=False):
             decided = store.decisions()
         else:
             decided = decided + [dict(row, decision_id=f'dry-run-{target}')]
-        out.append({'target_date': str(target), 'written': not dry_run, 'status': row['status'],
-                    'reason': row['reason'], 'city_key': row.get('city_key'), 'shares': row.get('shares'),
-                    'all_in': row.get('all_in'), 'edge': row.get('edge'), 'cash_before': row['cash_before'],
-                    'evidence_complete': row['evidence_complete'], 'calls': decision['calls'],
-                    'passing': decision['passing']})
+        out.append(_decided(row, decision, dry_run))
+    else:
+        out.extend(_book_qualified(store, now, decided, dry_run, writes_on))
     return out
 
 
+def _decided(row, decision, dry_run):
+    return {'target_date': row['target_date'], 'written': not dry_run, 'status': row['status'],
+            'booked': row['detail']['booked'],
+            'reason': row['reason'], 'city_key': row.get('city_key'), 'shares': row.get('shares'),
+            'all_in': row.get('all_in'), 'edge': row.get('edge'), 'cash_before': row['cash_before'],
+            'evidence_complete': row['evidence_complete'], 'calls': decision['calls'],
+            'passing': decision['passing']}
+
+
+def _book_qualified(store, now, decided, dry_run, writes_on):
+    """Book the next date's entry now if a city has qualified, without waiting for the other cities.
+
+    Until 25 Dec the entry was written only after every city's freeze, about 05:37 Beirut on the trade date,
+    when Asian cities had already observed most of the day (Hassan: "a discrepancy we need to fix"). The entry
+    is the same one: it is the earliest quote pair to pass, and a pair received later has a later clock, so no
+    later city can come before it. "No entry" does need every city, so that still waits for the close."""
+    last = max((dt.date.fromisoformat(str(d['target_date'])) for d in decided), default=None)
+    target = last + dt.timedelta(days=1) if last else ledger.FIRST_TARGET
+    if target > now.astimezone(dt.timezone.utc).date() + dt.timedelta(days=1):
+        return []
+    calls, quotes, books, read_at = store.inputs(target)
+    firsts = evaluate.first_calls(calls, str(target))
+    if not any(c['status'] == 'passing' for c in evaluate.candidates_for(firsts, quotes, books)):
+        return []
+    if writes_on and not dry_run:
+        run_settle(store, dry_run=False, writes_on=True)
+    entries, paid = ledger.ledger_inputs(decided, store.settlements())
+    decision = evaluate.decide(str(target), calls, quotes, books, entries, paid,
+                               evidence_complete=set(policy.PRIORS) - policy.EXCLUDED <= set(firsts))
+    if not decision['entry']:
+        return []                                       # short of cash: the close records why
+    row = ledger.decision_row(decision, read_at, booked='as_qualified')
+    if not dry_run:
+        store.save_decision(row)
+    return [_decided(row, decision, dry_run)]
+
+
+def run_close(store, now):
+    """The whole day's counts for the date whose last city closed in the past hour, for the run log: an entry
+    booked as it qualified holds only the cities in by then."""
+    zones, today = store.zones(), now.astimezone(dt.timezone.utc).date()
+    target = next((d for d in (today, today + dt.timedelta(days=1))
+                   if dt.timedelta(0) <= now - ledger.due_at(d, zones) < dt.timedelta(hours=1)), None)
+    if target is None:
+        return None
+    calls, quotes, books, _ = store.inputs(target)
+    d = evaluate.decide(str(target), calls, quotes, books)
+    return {'target_date': str(target), 'calls': d['calls'], 'priced': d['priced'], 'passing': d['passing'],
+            'reject_breakdown': d['reject_breakdown'],
+            'first_qualifier': d['ordering'][0][1] if d['ordering'] else None}
+
+
 def run_picks(store, now, dry_run):
-    """Record each undecided date's picks as its cities qualify (picks.py). A date gets calls from the day
-    before, so the window runs from the day after the last decision to tomorrow (UTC)."""
+    """Record each date's picks as its cities qualify (picks.py). A date gets calls from the day before, so
+    the window runs to tomorrow (UTC). It starts at the last decided date: that entry is booked as soon as it
+    qualifies, and its second and third places can still fill. A decided date without a main pick gets none."""
     decided = store.decisions()
     last = max((dt.date.fromisoformat(str(d['target_date'])) for d in decided), default=None)
-    target = max(policy.FIRST_PICK_TARGET, last + dt.timedelta(days=1) if last else policy.FIRST_PICK_TARGET)
+    target = max(policy.FIRST_PICK_TARGET, last or policy.FIRST_PICK_TARGET)
     stored, out = store.picks(), []
     while target <= now.astimezone(dt.timezone.utc).date() + dt.timedelta(days=1):
         existing = [p for p in stored if str(p['target_date']) == str(target)]
-        if len(existing) < policy.MAX_PICKS:
+        if len(existing) < policy.MAX_PICKS and (existing or not last or target > last):
             calls, quotes, books, _ = store.inputs(target)
             rows = picks.new_picks(target, calls, quotes, books, existing)
             if rows and not dry_run:
@@ -132,19 +184,20 @@ def main(argv=None):
     from all_city_no.store import Store
     store = Store()
     writes_on = os.environ.get('ACN_SETTLEMENT_WRITES') == 'on'
-    # picks first: they are recorded as cities qualify, hours before the date is decided
+    # picks first: rank 1 is the same city the decision books next
     result = {'strategy_id': policy.STRATEGY_ID, 'version': policy.VERSION,
               'picks': run_picks(store, _now(args.at), args.dry_run),
               'decisions': run_decide(store, _now(args.at), args.dry_run, writes_on),
               'settlement': run_settle(store, args.dry_run, writes_on)}
     result['pick_settlement'] = run_pick_settle(store, args.dry_run, writes_on)
+    result['closed'] = run_close(store, _now(args.at))
     result['card'] = run_card(store, _now(args.at), args.dry_run)
     print(json.dumps(result, default=str, indent=1))
     if not args.dry_run:
         log_run(JOB, 'ok', sum(1 for d in result['decisions'] if d['written']),
                 {'picks': result['picks'], 'pick_settlement': result['pick_settlement'],
                  'decisions': result['decisions'], 'settlement': {k: v for k, v in result['settlement'].items()},
-                 'card': result['card']})
+                 'closed': result['closed'], 'card': result['card']})
     return 0
 
 

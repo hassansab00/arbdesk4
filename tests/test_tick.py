@@ -503,9 +503,9 @@ def test_the_tick_is_one_job_with_no_matrix():
     assert len(jobs) == 1, "each job bills its own whole minutes"
     job = next(iter(jobs.values()))
     assert "strategy" not in job and "matrix" not in json.dumps(job)
-    assert job["timeout-minutes"] == 22, ("includes bounded finalization, collector backstops, WXPredict shadow, "
+    assert job["timeout-minutes"] == 23, ("includes bounded finalization, collector backstops, WXPredict shadow, "
                                           "the FreezeLedger / PolyTherm fitted weather steps (19 Dec) and "
-                                          "All-City NO (20 Dec) and the night pick (24 Dec)")
+                                          "All-City NO (20 Dec) the night pick (24 Dec) and prices first (25 Dec)")
     assert doc["concurrency"] == {"group": "tick", "cancel-in-progress": False}
 
 
@@ -560,8 +560,8 @@ def test_the_deadline_covers_the_budget_inside_the_job_timeout():
     # FreezeLedger and PolyTherm fitted weather (19 Dec) run in sequence, each with a timeout of its own
     # All-City NO (20 Dec) runs after them with a timeout of its own
     fl = [s for s in job["steps"] if s.get("id") in ("ptw_fit", "ptw_infer", "fl_decide", "ptw_score",
-                                                     "fl_settle", "fl_report", "fl_night", "acn_run")]
-    assert len(fl) == 8
+                                                     "fl_settle", "fl_report", "fl_night", "acn_run", "side_capture")]
+    assert len(fl) == 9
     assert (4 + deadline_s + backstop_s + 6 + 60 + int(wx["timeout-minutes"]) * 60
             + sum(int(s["timeout-minutes"]) * 60 for s in fl)) <= int(job["timeout-minutes"]) * 60
 

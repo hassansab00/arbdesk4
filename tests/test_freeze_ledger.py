@@ -593,7 +593,9 @@ def test_the_tick_runs_ptw_then_freezeledger_right_after_the_checkpoints():
     order = ['ptw_fit', 'ptw_infer', 'fl_decide', 'ptw_score', 'fl_settle', 'fl_report']
     at = [ids.index(i) for i in order]
     assert at == sorted(at) and at == list(range(at[0], at[0] + 6)), 'in this order, one after another'
-    assert at[0] == names.index('Checkpoints') + 1, 'decided inside the d1_eve window, before the slower stages'
+    # 25 Dec: only the 45 s prices-first step comes between (All-City NO refuses a quote over 120 s old)
+    assert ids[at[0] - 1] == 'side_capture' and int(steps[at[0] - 1]['run'].split('timeout ')[1].split()[0]) <= 45
+    assert at[0] == names.index('Checkpoints') + 2, 'decided inside the d1_eve window, before the slower stages'
     commands = {'ptw_fit': 'ptw_run.py fit', 'ptw_infer': 'ptw_run.py infer', 'fl_decide': 'freeze_ledger_run.py decide',
                 'ptw_score': 'ptw_run.py score', 'fl_settle': 'freeze_ledger_run.py settle',
                 'fl_report': 'freeze_ledger_run.py report'}

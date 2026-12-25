@@ -41,6 +41,16 @@ def due_dates(now, zones, last_decided):
     return out
 
 
+def booked_before_day(booked_at, zone, target):
+    """Whether a record was written before the target date began in the city's own zone. One written later is
+    a retrospective simulation, whatever time its quotes carry (Hassan, 25 Dec). No zone: not shown, so False."""
+    if not booked_at or not zone:
+        return False
+    at = booked_at if isinstance(booked_at, dt.datetime) else dt.datetime.fromisoformat(
+        str(booked_at).replace('Z', '+00:00'))
+    return at.astimezone(ZoneInfo(zone)).date() < dt.date.fromisoformat(str(target))
+
+
 def _num(x):
     return None if x is None else str(x)
 
@@ -52,8 +62,9 @@ def _compact(c):
     return {k: (_num(v) if isinstance(v, Decimal) else v) for k, v in c.items() if k in keep}
 
 
-def decision_row(decision, read_at):
-    """The all_city_no_decisions row for evaluate.decide()'s result."""
+def decision_row(decision, read_at, booked='at_close'):
+    """The all_city_no_decisions row for evaluate.decide()'s result. `booked`: 'as_qualified' when written in the
+    hour its city qualified, 'at_close' when written after every city's freeze."""
     e = decision['entry']
     selectable = set(policy.PRIORS) - policy.EXCLUDED
     detail = {
@@ -62,7 +73,7 @@ def decision_row(decision, read_at):
         'ordering': [list(o) for o in decision['ordering']],
         'missing_cities': sorted(selectable - {c['city_key'] for c in decision['candidates']}),
         'candidates': [_compact(c) for c in decision['candidates']],
-        'inputs_read_at': str(read_at), 'quotes_are': 'historical checkpoint quotes, not live',
+        'inputs_read_at': str(read_at), 'booked': booked, 'quotes_are': 'historical checkpoint quotes, not live',
         'prior': {'strength': policy.PRIOR_STRENGTH, 'pooled_no': str(policy.POOLED_NO_RATE)},
     }
     if e:

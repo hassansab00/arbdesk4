@@ -4070,3 +4070,11 @@ Hassan, 25 Dec: "Yes move them, get it under 500 by 31 Dec".
 - Settled paired YES/NO records are sealed by day (at least 9 days old) instead of by whole ISO week; every other
   sealing and retirement check is unchanged. `sealed_before` records the day bound.
 - Sizes are from the live size query of 25 Dec. What each step frees is not measured until the archive run of 26 Dec.
+
+### All-City NO books its position the evening before (25 Dec 2026)
+Hassan, 25 Dec: the late 25 Dec Tokyo position "must be treated as a retrospective simulation ... This is a discrepancy
+we need to fix".
+
+- The entry is booked in the hour its first city qualifies; prices are captured straight after the checkpoints.
+- Positions booked after the city's own day began are marked and counted apart; stored rows are unchanged.
+- Details: `docs/ALL_CITY_NO.md`, "Booked before the day". First live booking under it: not yet seen.

@@ -136,6 +136,34 @@ def _bounded_settle(rows,deadline):
         return counts
 
 
+def capture(*, budget_s=35):
+    """Only the direct YES and NO prices of the calls just saved, straight after the checkpoints.
+
+    A quote more than 120 s after its freeze is refused by All-City NO. Behind the forecast steps this capture
+    began up to 160 s after the checkpoints ended (00:36Z, 25 Dec), and cities were refused for it. The full
+    pass still runs later in the tick; a side captured here is not asked again."""
+    started = time.monotonic()
+    counts, failures = Counter(), Counter()
+    with request_deadline(started+budget_s):
+        rows = rpc('original_side_runtime', {'p_limit': 100}).get('calls', [])
+        deadline = started+budget_s-3
+        pool = ThreadPoolExecutor(max_workers=6)
+        futures = [pool.submit(_bounded_observe, row, deadline) for row in rows]
+        done, pending = wait(futures, timeout=max(0, deadline-time.monotonic()))
+        for future in pending:future.cancel()
+        pool.shutdown(wait=False, cancel_futures=True)
+        counts['deferred_calls'] += len(pending)
+        for future in done:
+            try:counts.update(future.result()[1])
+            except Exception as exc:failures[type(exc).__name__] += 1
+    detail = dict(version=VERSION, stage='capture', calls=len(rows), counts=dict(counts), failures=dict(failures),
+        seconds=round(time.monotonic()-started, 2), paper_only=True)
+    if rows:
+        log_run('original_side_capture', 'attention' if failures or counts['deferred_calls'] else 'ok',
+            counts['YES_captured']+counts['NO_captured'], detail)
+    return detail
+
+
 def run(*, budget_s=BUDGET_S):
     started = time.monotonic()
     counts, failures = Counter(), Counter()
@@ -233,4 +261,5 @@ def run(*, budget_s=BUDGET_S):
 
 
 if __name__ == '__main__':
-    print(run())
+    import sys
+    print(capture() if '--capture-only' in sys.argv[1:] else run())

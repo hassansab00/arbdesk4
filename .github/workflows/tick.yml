@@ -74,7 +74,8 @@ jobs:
     # steps below carry 10 minutes of step timeouts between them (Hassan
     # approved the wiring, 19 Dec). Their run time is NOT MEASURED yet; the
     # timeouts are upper bounds. Dispatch cadence is unchanged.
-    timeout-minutes: 22
+    # 23 from 25 Dec: the prices-first step has a minute of its own.
+    timeout-minutes: 23
     steps:
       # THE DEADLINE. Every step after the fixed ones may use only the time
       # left before it: 220 s after this step. Until 9 Oct it was 48 s, to
@@ -203,6 +204,15 @@ jobs:
           TICK_AT: ${{ github.event.inputs.at }}
           LIVE_CAPTURE_IEM: ${{ runner.temp }}/iem_answer.txt
         run: .venv/bin/python scripts/private_model_runner.py scripts/tick.py
+      - name: Original predicted bucket YES and NO, prices first
+        # Straight after the checkpoints (25 Dec): All-City NO refuses a quote more than 120 s after its
+        # freeze, and behind the forecast steps this began up to 160 s after the checkpoints ended. Prices
+        # only; the full pass runs below and does not ask again for what is saved here.
+        id: side_capture
+        if: ${{ !cancelled() && github.event.inputs.dry_run != 'true' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        run: timeout 45 .venv/bin/python scripts/original_side_paper.py --capture-only
       # FREEZELEDGER AND POLYTHERM FITTED WEATHER (19 Dec, approved by Hassan).
       # Paper only: nothing here places an order. Straight after the
       # checkpoints, so a city whose 18:00-local d1_eve freeze fell in the last
@@ -312,8 +322,9 @@ jobs:
           args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
           timeout 50 .venv/bin/python scripts/freeze_ledger_run.py night "${args[@]}"
       - name: All-City NO price filter, paper decision and settlement
-        # Paper only (docs/ALL_CITY_NO.md). Decides each target date once, after every registry city's
-        # d1_eve freeze and quote window has passed, from the original-side receipts; settles from the
+        # Paper only (docs/ALL_CITY_NO.md). Books each target date once, in the hour its first city
+        # qualifies on the prices captured above (a date without one is closed after every registry city's
+        # d1_eve freeze); settles from the
         # venue's confirmed winning token. Settlement writes are on (Hassan, 21 Dec: "turn on all city no
         # writes"); setting the repository variable ACN_SETTLEMENT_WRITES to anything but `on` turns them off.
         id: acn_run
@@ -450,7 +461,7 @@ jobs:
       # Complete independent capture and settlement work before reporting a
       # research failure. continue-on-error above must not hide a failed run.
       - name: Report research stage failures
-        if: ${{ !cancelled() && (steps.shared_weather.outcome == 'failure' || steps.temperature_research.outcome == 'failure' || steps.ptw_fit.outcome == 'failure' || steps.ptw_infer.outcome == 'failure' || steps.fl_decide.outcome == 'failure' || steps.ptw_score.outcome == 'failure' || steps.fl_settle.outcome == 'failure' || steps.fl_report.outcome == 'failure' || steps.fl_night.outcome == 'failure' || steps.acn_run.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.shared_weather.outcome == 'failure' || steps.temperature_research.outcome == 'failure' || steps.ptw_fit.outcome == 'failure' || steps.ptw_infer.outcome == 'failure' || steps.fl_decide.outcome == 'failure' || steps.ptw_score.outcome == 'failure' || steps.fl_settle.outcome == 'failure' || steps.fl_report.outcome == 'failure' || steps.fl_night.outcome == 'failure' || steps.side_capture.outcome == 'failure' || steps.acn_run.outcome == 'failure') }}
         run: |
           echo "::error::A research stage failed; inspect Shared weather forward test, Temperature research forward capture and the FreezeLedger / PolyTherm fitted weather steps."
           exit 1
