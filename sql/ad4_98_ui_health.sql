@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 396 of them - and for each MISSING one names the
+-- and function the app reads - 398 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -338,6 +338,7 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_forecast_latest', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_forecast_outcomes', 'ad4_forecast_outcome_totals.sql', ''),
     ('v_prunable_forecast_skill', 'ad4_forecast_history_easy.sql', ''),
+    ('v_prunable_guarded_payload_receipts', 'ad4_archive_receipts_leave.sql', ''),
     ('v_prunable_hit_forecasts', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_ingest_log', 'ad4_ingest_log_archive.sql', ''),
     ('v_prunable_job_log_details', 'ad4_payload_strips.sql', ''),
@@ -346,9 +347,10 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_model_predictions', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_model_skill', 'ad4_model_skill_archive.sql', ''),
     ('v_prunable_mos_payloads', 'ad4_payload_strips.sql', ''),
-    ('v_prunable_paper_activity_payloads', 'ad4_guarded_payload_strips.sql', ''),
-    ('v_prunable_paper_order_payloads', 'ad4_paper_ledger_history.sql', ''),
+    ('v_prunable_paper_activity_payloads', 'ad4_archive_receipts_leave.sql', ''),
+    ('v_prunable_paper_order_payloads', 'ad4_archive_receipts_leave.sql', ''),
     ('v_prunable_paper_plan_payloads', 'ad4_paper_ledger_history.sql', ''),
+    ('v_prunable_payload_receipts', 'ad4_archive_receipts_leave.sql', ''),
     ('v_prunable_prediction_checkpoints', 'ad4_checkpoint_archive.sql', ''),
     ('v_prunable_resolution_attempts', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_resolution_evidence', 'ad4_74_prune_resolution_evidence.sql', ''),
@@ -756,6 +758,7 @@ begin
     ('v_prunable_forecast_latest', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_forecast_outcomes', 'ad4_forecast_outcome_totals.sql', ''),
     ('v_prunable_forecast_skill', 'ad4_forecast_history_easy.sql', ''),
+    ('v_prunable_guarded_payload_receipts', 'ad4_archive_receipts_leave.sql', ''),
     ('v_prunable_hit_forecasts', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_ingest_log', 'ad4_ingest_log_archive.sql', ''),
     ('v_prunable_job_log_details', 'ad4_payload_strips.sql', ''),
@@ -764,9 +767,10 @@ begin
     ('v_prunable_model_predictions', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_model_skill', 'ad4_model_skill_archive.sql', ''),
     ('v_prunable_mos_payloads', 'ad4_payload_strips.sql', ''),
-    ('v_prunable_paper_activity_payloads', 'ad4_guarded_payload_strips.sql', ''),
-    ('v_prunable_paper_order_payloads', 'ad4_paper_ledger_history.sql', ''),
+    ('v_prunable_paper_activity_payloads', 'ad4_archive_receipts_leave.sql', ''),
+    ('v_prunable_paper_order_payloads', 'ad4_archive_receipts_leave.sql', ''),
     ('v_prunable_paper_plan_payloads', 'ad4_paper_ledger_history.sql', ''),
+    ('v_prunable_payload_receipts', 'ad4_archive_receipts_leave.sql', ''),
     ('v_prunable_prediction_checkpoints', 'ad4_checkpoint_archive.sql', ''),
     ('v_prunable_resolution_attempts', 'ad4_forecast_history_easy.sql', ''),
     ('v_prunable_resolution_evidence', 'ad4_74_prune_resolution_evidence.sql', ''),

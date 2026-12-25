@@ -10,6 +10,7 @@ const {PGlite}=require('@electric-sql/pglite');
 const root=path.resolve(__dirname,'../..');
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');
 const MIG=read('supabase/migrations/20261213230000_original_side_sealed_registry.sql');
+const BY_DAY=read('supabase/migrations/20261231050000_original_sides_seal_by_day.sql');
 // The real table shapes and their RLS/immutability loop, as the feature's own
 // migration creates them (everything before its functions).
 const TABLES=read('supabase/migrations/20261111214539_original_call_side_evidence.sql').split('-- Numeric finance is shared')[0];
@@ -210,6 +211,27 @@ const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
 
   assert.deepEqual(await capacity(),capBefore,'capacity output unchanged after registering a part');
   assert.deepEqual(await counts(),rowsBefore,'no row of any original_side table was added or removed');
+
+  // By day (20261231050000): a day at least 9 days old leaves before its week is whole; a younger day of that week never does.
+  await db.exec(BY_DAY);await db.exec(BY_DAY);
+  const label=async id=>(await one(`select to_char(target_date,'IYYY-"W"IW') p from arbdesk_private.original_side_calls where call_id=$1`,[id])).p;
+  const today=(await one('select current_date::text d')).d;
+  const K=await seed('k',today,-9,'filled',['verified_binary']),L=await seed('l',today,-8,'filled',['verified_binary']);
+  const M=await seed('m',today,-9,'working',['verified_binary']);
+  await assert.rejects(()=>q('select public.plan_original_side_seal_v1(current_date-7,10)'),/seal_window_too_recent/);
+  const day=(await one(`select public.plan_original_side_seal_v1(current_date-8,10) p`)).p;
+  // F's week of 7 days ago may already hold a day old enough, depending on the weekday this runs
+  const old=await q(`select call_id::text id from arbdesk_private.original_side_calls where call_id=any($1::uuid[]) and target_date<current_date-8
+   and date_trunc('week',target_date)=(select min(date_trunc('week',target_date)) from arbdesk_private.original_side_calls where call_id=any($1::uuid[]) and target_date<current_date-8)
+   order by target_date,call_id`,[[F,K]]);
+  assert.deepEqual(day.calls,old.map(x=>x.id),'the settled day leaves; the younger day and the open order stay');
+  assert.equal(day.period,await label(day.calls[0]));assert.ok(day.before<=(await one('select (current_date-8)::text d')).d);
+  for(const id of [L,M,C,D,E,G])await assert.rejects(async()=>register(fresh({calls:[id],period:await label(id),part_number:9})),/call_not_sealable/);
+  const kp=fresh({calls:day.calls,period:day.period,part_number:day.part_number,tables:day.tables});
+  assert.equal((await register(kp)).r.duplicate,false);assert.equal((await register(kp)).r.duplicate,true);
+  assert.equal((await register(part)).r.duplicate,true,'a part sealed by whole week still registers again unchanged');
+  assert.ok((await one(`select max(sealed_before)<=current_date-8 ok from arbdesk_private.private_original_side_sealed_parts`)).ok);
+  for(const role of ['anon','authenticated'])await assert.rejects(()=>as(role,()=>q('select public.plan_original_side_seal_v1(current_date-8,10)')),/permission denied/);
   console.log('original-side sealed registry: capacity and existing definitions unchanged, eligibility, outside-recomputed digests, refusals, idempotent retry, append-only service grants passed');
  }finally{await db.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

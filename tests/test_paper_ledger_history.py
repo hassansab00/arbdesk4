@@ -130,7 +130,10 @@ def test_no_reader_reads_venue_metadata():
                "tests/database/paper-ledger-history.cjs", "scripts/archive_observations.py", "sql/INSTALL_ORDER.txt",
                # the activity rows' copy of the key, archived by the next change (26 Dec)
                "sql/ad4_guarded_payload_strips.sql", "supabase/migrations/20261227130000_guarded_payload_strips.sql",
-               "tests/test_guarded_payload_strips.py", "tests/database/guarded-payload-strips.cjs"}
+               "tests/test_guarded_payload_strips.py", "tests/database/guarded-payload-strips.cjs",
+               # 25 Dec: the same views without the newest-100 condition
+               "sql/ad4_archive_receipts_leave.sql", "supabase/migrations/20261231040000_archive_receipts_leave.sql",
+               "tests/database/archive-receipts.cjs", "tests/test_archive_receipts_leave.py"}
     found = set()
     for top in ("scripts", "sql", "supabase", "web", "tools", "n8n", "tests"):
         for path in (ROOT / top).rglob("*"):
