@@ -267,3 +267,27 @@ recorded before the day for 24 Dec (Busan) and 25 Dec (Tokyo), and after it had 
   city's own midnight, and count the two apart. No stored row was changed.
 - An entry booked early holds only the cities in by then (`evidence_complete` false, `detail.booked`
   `as_qualified`). The whole day's counts go to the run log (`closed`) at the hour the last city closes.
+
+## The second and third picks read today's price (from trade date 27 Dec)
+
+Hassan, 25 Dec: "Apply smarter where necessary". **The main pick is not changed.** The second and third were losing, so
+from 27 Dec they use `scripts/market_bar.py` (`market-bar-v1`): the next cities, by quote clock, whose NO is at least
+75% likely from the YES ask of the same quote pair and costs at most 90¢ a share and at most its own chance of winning.
+FreezeLedger's daily pick uses the same bar.
+
+**Evidence** (`tools/market_bar_replay.py`, run 25 Dec on the archive's captured books: 23 settled dates, 17 Nov to 24 Dec,
+the price fit remade for each date on earlier settlements only):
+
+| Pick | Before | With the bar |
+| --- | --- | --- |
+| All-City NO main | 17 of 23, +24.9¢ a share | the same, unchanged |
+| All-City NO 2nd and 3rd | 17 of 46, −10.6¢ a share (90%: −22.3 to +1.5) | 34 of 43, −2.8¢ (−13.2 to +7.1) |
+| FreezeLedger daily pick | 7 of 23, −25.9¢ a share (−42.2 to −8.4) | 20 of 23, +4.5¢ (−7.8 to +14.1) |
+
+- **It wins more often. A profit is not shown:** both new ranges include zero. A win pays little and a loss costs most
+  of the stake.
+- The 75% bar was picked after comparing 0.70 to 0.85 on these same dates, so the picks recorded live from 27 Dec are
+  the test. The page counts them apart from the earlier rule's.
+- The chance is never a price: every cost is a direct ask with its fee. The fit is fixed; a refit is a new version.
+- `20261231070000_picks_may_use_the_market_bar.sql` lets that version alone record an edge under 6¢, and refuses it at
+  rank 1, before 27 Dec or under 75%.

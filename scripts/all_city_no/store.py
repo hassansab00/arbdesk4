@@ -40,7 +40,7 @@ class Store:
 
     def picks(self):
         return rest_all('all_city_no_picks', {
-            'select': 'pick_id,target_date,rank,city_key,band_id,token_yes,token_no,shares,all_in',
+            'select': 'pick_id,target_date,rank,city_key,band_id,token_yes,token_no,shares,all_in,quote_pair_at',
             'strategy_id': f'eq.{policy.STRATEGY_ID}'}, order='pick_id')
 
     def save_picks(self, rows):

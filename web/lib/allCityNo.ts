@@ -48,7 +48,8 @@ export interface AcnTally { entries: number; won: number; lost: number; open: nu
 export interface AcnView {
   // positions booked before the city's day, positions booked after it began, and main picks recorded before it
   record: { inTime: AcnTally; retrospective: AcnTally; mainPicksInTime: AcnTally };
-  pickDays: AcnPickDay[]; extras: AcnExtras;
+  // extras: the secondary and tertiary picks to 26 Dec; extrasBar: those from 27 Dec, chosen by scripts/market_bar.py
+  pickDays: AcnPickDay[]; extras: AcnExtras; extrasBar: AcnExtras;
   strategy: string; days: AcnDay[]; capturedAt: string; truncated?: boolean;
   balance: { start: number; available: number; openCost: number; realized: number; entries: number; won: number; lost: number; open: number };
 }
@@ -99,8 +100,9 @@ const LABELS = ['Main', 'Secondary', 'Tertiary'] as const;
 const nextDate = (date: string) => new Date(Date.parse(date + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
 const beirutDate = (at: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Beirut' }).format(new Date(at));
 
+const FIRST_BAR_TARGET = '2026-12-27';
 // The picks by target date, newest first. Tomorrow (Beirut) is always listed, with no picks until a city qualifies.
-export function projectPicks(rows: AcnPickRow[], decidedDates: Set<string>, capturedAt: string): { pickDays: AcnPickDay[]; extras: AcnExtras } {
+export function projectPicks(rows: AcnPickRow[], decidedDates: Set<string>, capturedAt: string): { pickDays: AcnPickDay[]; extras: AcnExtras; extrasBar: AcnExtras } {
   const by = new Map<string, AcnPick[]>([[nextDate(beirutDate(capturedAt)), []]]);
   for (const r of rows) {
     const list = by.get(r.target_date) ?? [];
@@ -114,11 +116,12 @@ export function projectPicks(rows: AcnPickRow[], decidedDates: Set<string>, capt
   }
   const pickDays = [...by].map(([date, picks]) => ({ date, picks: picks.sort((a, b) => a.rank - b.rank), decided: decidedDates.has(date) }))
     .sort((a, b) => b.date.localeCompare(a.date));
-  const extra = pickDays.flatMap(d => d.picks).filter(p => p.rank > 1);
-  return { pickDays, extras: {
+  const total = (extra: AcnPick[]): AcnExtras => ({
     picks: extra.length, won: extra.filter(p => p.state === 'won').length, lost: extra.filter(p => p.state === 'lost').length,
-    open: extra.filter(p => p.state === 'open').length, realized: round5(extra.reduce((s, p) => s + (p.pnl ?? 0), 0)),
-  } };
+    open: extra.filter(p => p.state === 'open').length, realized: round5(extra.reduce((t, p) => t + (p.pnl ?? 0), 0)),
+  });
+  const extras = (bar: boolean) => total(pickDays.filter(d => (d.date >= FIRST_BAR_TARGET) === bar).flatMap(d => d.picks).filter(p => p.rank > 1));
+  return { pickDays, extras: extras(false), extrasBar: extras(true) };
 }
 
 // `ledger`: every decision ever made (narrow columns), for the balance; `rows`: the cards shown, which may be

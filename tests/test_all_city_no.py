@@ -269,8 +269,12 @@ def test_the_port_cannot_reach_an_order_route():
     # common: the service-role REST helpers (rest, rest_all, insert, upsert, rpc) the store reads and
     # writes the paper ledger with; it holds no order, signing or exchange route.
     # hashlib: the daily card's payload digest (card.py); standard library, no network.
+    # market_bar: a fixed formula on the YES ask; it imports only datetime and math (checked below).
     allowed = {'datetime', 'decimal', 'json', 'zoneinfo', 'hashlib', 'original_side_finance', 'all_city_no',
-               'common', '.'}
+               'common', 'market_bar', '.'}
+    bar = ast.parse((pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'market_bar.py').read_text())
+    assert {a.name for n in ast.walk(bar) if isinstance(n, ast.Import) for a in n.names} == {'datetime', 'math'}
+    assert not [n for n in ast.walk(bar) if isinstance(n, ast.ImportFrom)]
     root = pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'all_city_no'
     for path in root.glob('*.py'):
         for node in ast.walk(ast.parse(path.read_text())):
@@ -647,6 +651,43 @@ def test_a_recorded_pick_is_kept_and_only_the_free_places_are_filled():
     assert [r['rank'] for r in first + more] == [1, 2, 3]
     assert len({r['city_key'] for r in first + more}) == 3
     assert picks.new_picks('2026-12-23', calls, quotes, books, first + more) == []
+
+
+def test_from_27_dec_the_second_and_third_picks_clear_the_market_bar_and_the_main_pick_is_unchanged(monkeypatch):
+    import market_bar
+    from all_city_no import picks
+    monkeypatch.setattr(market_bar, 'FIRST_TARGET', dt.date(2026, 12, 23))
+    calls, quotes, books = _cities(('istanbul', 0), ('london', 15), ('tokyo', 30), ('helsinki', 45), ('miami', 60))
+    main = evaluate.decide('2026-12-23', calls, quotes, books)['entry']
+
+    def price(city, yes, no):
+        for side, ask in (('YES', yes), ('NO', no)):
+            books[f'call-{city}-{side}']['raw_book']['asks'] = [{'price': ask, 'size': '500'}]
+    price('london', '0.40', '0.61')                 # passes the old check, 62% likely: no longer taken
+    price('tokyo', '0.17', '0.84')
+    price('helsinki', '0.05', '0.96')               # likely enough, over 90c
+    price('miami', '0.20', '0.81')
+    out = picks.new_picks('2026-12-23', calls, quotes, books, [])
+    assert [(r['rank'], r['city_key'], r['version']) for r in out] == [
+        (1, main['city_key'], policy.VERSION), (2, 'tokyo', 'market-bar-v1'), (3, 'miami', 'market-bar-v1')]
+    second = out[1]
+    assert float(second['p_no']) == market_bar.chance('NO', '0.17') and Decimal(second['edge']) > 0
+    assert Decimal(second['edge']) == Decimal(second['p_no']) - Decimal(second['all_in']) / Decimal(second['shares'])
+    assert second['detail']['yes_ask'] == '0.17' and second['detail']['city_rate_p_no']
+    # a later run gives the same picks, and never reaches back to a price from an earlier hour
+    assert picks.new_picks('2026-12-23', calls, quotes, books, out[:1]) == out[1:]
+    late = dict(out[0], quote_pair_at='2026-12-22T23:00:00+00:00')
+    assert picks.new_picks('2026-12-23', calls, quotes, books, [late]) == []
+
+
+def test_without_a_main_pick_the_other_places_wait(monkeypatch):
+    import market_bar
+    from all_city_no import picks
+    monkeypatch.setattr(market_bar, 'FIRST_TARGET', dt.date(2026, 12, 23))
+    calls, quotes, books = _cities(('tokyo', 0))
+    for side, ask in (('YES', '0.17'), ('NO', '0.84')):
+        books[f'call-tokyo-{side}']['raw_book']['asks'] = [{'price': ask, 'size': '500'}]
+    assert picks.new_picks('2026-12-23', calls, quotes, books, []) == []
 
 
 class PickStore:

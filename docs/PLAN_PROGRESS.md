@@ -4078,3 +4078,12 @@ we need to fix".
 - The entry is booked in the hour its first city qualifies; prices are captured straight after the checkpoints.
 - Positions booked after the city's own day began are marked and counted apart; stored rows are unchanged.
 - Details: `docs/ALL_CITY_NO.md`, "Booked before the day". First live booking under it: not yet seen.
+
+### The weak picks read today's price (25 Dec 2026)
+Hassan, 25 Dec: "Apply smarter where necessary".
+
+- All-City NO's main pick is unchanged. Its second and third picks and FreezeLedger's daily, secondary and tertiary
+  picks use `market-bar-v1` from trade date 27 Dec.
+- Replay on 23 settled dates: 2nd and 3rd 17 of 46 before, 34 of 43 with it; the daily pick 7 of 23 before, 20 of 23 with
+  it. Profit is not proven: both ranges include zero. Details: `docs/ALL_CITY_NO.md`.
+- First live picks under it: not yet seen.

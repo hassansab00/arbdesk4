@@ -156,6 +156,20 @@ const cards=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261
    values($1,'won','no',1,11.14,$2::numeric,now())`,[p1,o.pnl||'6.14337']);
  await assert.rejects(paid({pnl:'6.14'}),/all_city_no_settlement_arithmetic/);await paid();
  assert.deepEqual((await q(`select rank,state from v_all_city_no_picks order by rank`)).map(r=>r.rank+r.state),['1won','2open','3open']);
+ // market-bar-v1: ranks 2 and 3 from 27 Dec, 75% likely at least, never above their own chance; the 6c floor stays for the rest
+ const barSql=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261231070000_picks_may_use_the_market_bar.sql'),'utf8');
+ await db.exec('reset role');await db.exec(barSql);await db.exec(barSql);await db.exec('set role service_role');
+ const bar=(rank,city,o={})=>q(`insert into all_city_no_picks(strategy_id,version,target_date,rank,city_key,call_id,band_id,
+   token_yes,token_no,shares,all_in,p_no,edge,quote_pair_at,detail)
+   values('ALL_CITY_NO_PRICE_FILTER_PAPER',$5,$1::date,$2,$3,gen_random_uuid(),'b','yes','no',5.9,4.99663,$6::numeric,$4::numeric,now(),'{}')`,
+   [o.date||'2026-12-27',rank,city,o.edge||'0.01',o.version||'market-bar-v1',o.p||'0.86']);
+ await assert.rejects(bar(1,'a'),/edge_check/,'never the main pick');
+ await assert.rejects(bar(1,'a',{version:'v',edge:'0.0599'}),/edge_check/);
+ await bar(1,'a',{version:'v',edge:'0.2'});
+ await assert.rejects(bar(2,'b',{edge:'-0.001'}),/edge_check/);await assert.rejects(bar(2,'b',{p:'0.7499'}),/edge_check/);
+ await bar(2,'b');await bar(3,'c',{edge:'0'});
+ await bar(1,'a',{date:'2026-12-26',version:'v',edge:'0.2'});
+ await assert.rejects(bar(2,'b',{date:'2026-12-26'}),/edge_check/,'not before 27 Dec');
  await db.exec('reset role;set role anon');
  await assert.rejects(q('select * from v_all_city_no_picks'),/permission denied/);
  await db.exec('reset role');

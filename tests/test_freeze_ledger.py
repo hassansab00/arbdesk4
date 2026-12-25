@@ -267,6 +267,57 @@ def test_the_fallback_names_a_pick_even_when_nothing_qualifies():
     assert [e['ledger'] for e in entries] == ['fallback']
 
 
+def barred(city, yes, no, **over):
+    c = cand(city, yes=yes, no=no, **over)
+    return dict(c, call={'band_id': 'b32', 'ask': float(yes)})
+
+
+def test_from_27_dec_the_daily_pick_is_the_likeliest_side_past_the_market_bar(monkeypatch):
+    import market_bar
+    cands = [barred('singapore', '0.40', '0.61', p_yes=0.10, p_no=0.80),   # the best old edge, 62% likely
+             barred('kuala_lumpur', '0.15', '0.86', p_yes=0.10, p_no=0.80),
+             barred('tokyo', '0.20', '0.81', p_yes=0.10, p_no=0.80),
+             barred('seoul', '0.04', '0.97', p_yes=0.01, p_no=0.80)]         # likelier still, over 90c
+    _, before = run(cands)
+    assert [e['city_key'] for e in before if e['ledger'] == 'fallback'] == ['singapore']
+    monkeypatch.setattr(market_bar, 'FIRST_TARGET', dt.date(2026, 12, 19))
+    decisions, entries = run(cands)
+    by = {d['city_key']: d for d in decisions}
+    daily = [e for e in entries if e['ledger'] == 'fallback']
+    assert [(e['city_key'], e['side'], e['token_id']) for e in daily] == [('kuala_lumpur', 'NO', 'n-kuala_lumpur')]
+    row = by['kuala_lumpur']
+    assert row['status'] == 'Fallback' and row['side'] == 'NO' and row['calibration']['version'] == 'market-bar-v1'
+    assert row['calibration']['p_no'] == pytest.approx(market_bar.chance('NO', 0.15), abs=2e-6)
+    assert row['calibration']['conservative'] == cands[1]['calibration'] and row['edge'] == daily[0]['edge']
+    assert 'neither side is 75% likely at 0.90 or less' in by['seoul']['reason']
+    assert 'fallback pick went to kuala_lumpur' in by['tokyo']['reason'] and by['tokyo']['market_bar']['side'] == 'NO'
+    assert 'market_bar' not in by['seoul']
+    # the qualified ledger is untouched: the same city, side and money as before
+    qualified = [[e for e in x if e['ledger'] == 'qualified'] for x in (before, entries)]
+    assert qualified[0] == qualified[1] and by['singapore']['calibration'] == cands[0]['calibration']
+
+
+def test_a_day_where_nothing_clears_the_bar_has_no_daily_pick(monkeypatch):
+    import market_bar
+    monkeypatch.setattr(market_bar, 'FIRST_TARGET', dt.date(2026, 12, 19))
+    decisions, entries = run([barred('singapore', '0.42', '0.62')])
+    assert entries == [] and decisions[0]['status'] == 'Blocked'
+    decisions, entries = run([cand('singapore', yes='0.15', no='0.86')])        # no ask on the call: no chance, no pick
+    assert not [e for e in entries if e['ledger'] == 'fallback']
+
+
+def test_the_market_bar_is_fixed_bounded_and_dated():
+    import market_bar
+    assert market_bar.VERSION == 'market-bar-v1' and not market_bar.applies('2026-12-26') and market_bar.applies('2026-12-27')
+    for bad in (None, 'x', 0, 1, 1.2, -0.1):
+        assert market_bar.chance('NO', bad) is None
+    chances = [market_bar.chance('NO', a / 100) for a in range(1, 100)]
+    assert chances == sorted(chances, reverse=True) and 0 < min(chances) and max(chances) < 1
+    assert market_bar.chance('YES', 0.3) + market_bar.chance('NO', 0.3) == pytest.approx(1, abs=2e-6)
+    assert market_bar.clears(0.80, '0.80') and not market_bar.clears(0.80, '0.81')
+    assert not market_bar.clears(0.7499, '0.5') and not market_bar.clears(0.95, '0.9001') and not market_bar.clears(None, '0.5')
+
+
 def test_every_city_gets_exactly_one_decision_with_a_reason():
     decisions, _ = run([cand('wellington'), cand('kuala_lumpur', observed=34.0), cand('singapore', yes='0.20'),
                         cand('tokyo', books={'YES': 'no direct book captured', 'NO': None})])
