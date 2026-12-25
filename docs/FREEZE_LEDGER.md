@@ -472,3 +472,13 @@ from the view.
 - Delivery of the 23:00 and 08:00 reports outside the app. Hassan, 19 Dec:
   "Just report in app". Reports are read at `/freeze-ledger`. No other
   channel is wired, and email workflows stay disabled.
+
+## The daily pick reads today's price (from trade date 27 Dec)
+
+The daily ("fallback") pick took its batch's best edge over the calls the market priced alike, which kept buying what
+the market had marked down. From 27 Dec it is the first batch with a side at least 75% likely from the call's own YES
+ask, at 90¢ a share or less and at most its own chance (`scripts/market_bar.py`), and the likeliest such side. A day
+where nothing clears has no daily pick. The page's secondary and tertiary picks read the same bar
+(`detail.market_bar`). The qualified ledger, the night pick, the money rules and every stored row are unchanged.
+The entry's decision records `market-bar-v1` as its calibration version, with the old one beside it. Evidence and its limits:
+`docs/ALL_CITY_NO.md`, "The second and third picks read today's price".

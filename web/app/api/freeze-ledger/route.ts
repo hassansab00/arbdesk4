@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import * as auth from '../../../lib/operatorAuth';
-import {projectFreezeLedger,window,policyParam,EXTRA_EDGE_MIN,FIRST_EXTRA_TARGET,NIGHT_POLICY,nightView,type FlNightRow,type FlDecision,type FlResolution} from '../../../lib/freezeLedger';
+import {projectFreezeLedger,window,policyParam,extraSide,NIGHT_POLICY,nightView,type FlNightRow,type FlDecision,type FlResolution} from '../../../lib/freezeLedger';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=30;
@@ -46,7 +46,7 @@ export async function GET(request:Request){
  if(!client)return NextResponse.json({error:'FreezeLedger reader is not configured.'},{status:503,headers});
  try{
   const [decisions,book,balances,reports,accuracy,night]=await Promise.all([
-   everyRow((from,to)=>client.from('freeze_ledger_decisions').select('decision_id,city_key,target_date,station,freeze_at,decided_at,status,reason,model,bucket,side,edge,edge_yes,edge_no,calibration_version,calibration_promoted,observation_note,selection,calibration,quotes,band_id,batch:detail->>decided_at')
+   everyRow((from,to)=>client.from('freeze_ledger_decisions').select('decision_id,city_key,target_date,station,freeze_at,decided_at,status,reason,model,bucket,side,edge,edge_yes,edge_no,calibration_version,calibration_promoted,observation_note,selection,calibration,quotes,band_id,batch:detail->>decided_at,bar:detail->market_bar')
     .eq('policy_version',FREEZE_LEDGER_POLICY).gte('target_date',span.from).lte('target_date',span.to)
     .order('target_date',{ascending:false}).order('city_key').order('decision_id').range(from,to)),
    client.from('v_freeze_ledger_book').select('*').eq('policy_version',FREEZE_LEDGER_POLICY).gte('target_date',span.from).lte('target_date',span.to)
@@ -60,7 +60,7 @@ export async function GET(request:Request){
   const failed=[decisions,book,balances,reports,accuracy].find(r=>r.error);
   if(failed)return NextResponse.json({error:'FreezeLedger could not be read. Nothing was substituted.'},{status:503,headers});
   // the venue's verdict for the bands a secondary or tertiary pick could be on; entries settle from the book
-  const wanted=[...new Set((decisions.rows as FlDecision[]).filter(d=>d.side&&Number(d.edge)>=EXTRA_EDGE_MIN&&d.target_date>=FIRST_EXTRA_TARGET&&d.band_id).map(d=>d.band_id as string))];
+  const wanted=[...new Set((decisions.rows as FlDecision[]).filter(d=>d.band_id&&extraSide(d)).map(d=>d.band_id as string))];
   const resolutions:FlResolution[]=[];
   for(let i=0;i<wanted.length;i+=100){
    const got=await client.from('v_venue_band_resolution').select('band_id,resolution_state,winning_token').in('band_id',wanted.slice(i,i+100));

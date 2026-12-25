@@ -25,6 +25,7 @@ export interface FlDecision {
   selection?: Record<string, unknown> | null; calibration?: Record<string, unknown> | null;
   quotes?: Record<string, unknown> | null;
   band_id?: string | null;
+  bar?: { version: string; side: 'YES' | 'NO'; p: Num; edge: Num } | null;   // detail.market_bar
   batch?: string | null;                 // detail.decided_at: the batch instant the run judged every quote at
 }
 export interface FlResolution { band_id: string; resolution_state: string | null; winning_token: string | null }
@@ -34,9 +35,19 @@ export interface FlResolution { band_id: string; resolution_state: string | null
 // decisions; they draw on neither ledger's cash.
 export const FIRST_EXTRA_TARGET = '2026-12-24';
 export const EXTRA_EDGE_MIN = 0.06;
+// From trade date 27 Dec the daily pick and these two use scripts/market_bar.py: a side at least 75% likely from
+// today's market price, at 90c or less. Python records which side cleared; the page never works it out again.
+export const FIRST_BAR_TARGET = '2026-12-27';
+/** The side a secondary or tertiary pick would take in this city, with its edge and order, or null. */
+export function extraSide(d: FlDecision): { side: 'YES' | 'NO'; edge: number; p: number | null } | null {
+  if (d.status === 'Unpriced' || d.target_date < FIRST_EXTRA_TARGET) return null;
+  if (d.target_date >= FIRST_BAR_TARGET) return d.bar ? { side: d.bar.side, edge: req(d.bar.edge), p: req(d.bar.p) } : null;
+  return d.side && req(d.edge) >= EXTRA_EDGE_MIN ? { side: d.side, edge: req(d.edge), p: null } : null;
+}
 export interface FlExtra {
   rank: 'secondary' | 'tertiary'; city: string; station: string | null; side: 'YES' | 'NO'; bucket: string | null;
   edge: number; cost: number; shares: number; profitIfWin: number; lossIfLose: number; qualifiedAt: string;
+  chance: number | null;                 // P(win) from today's market price, from 27 Dec
   state: 'open' | 'won' | 'lost';
 }
 export interface FlBookRow {
@@ -124,16 +135,16 @@ export function extraPicks(date: string, decisions: FlDecision[], entered: Set<s
   resolutions: FlResolution[], slotTwo = false): FlExtra[] {
   if (date < FIRST_EXTRA_TARGET) return [];
   const at = (d: FlDecision) => Date.parse(d.batch ?? d.decided_at);
-  return decisions.filter(d => d.side && d.status !== 'Unpriced' && req(d.edge) >= EXTRA_EDGE_MIN && !entered.has(d.city_key))
-    .sort((a, b) => at(a) - at(b) || req(b.edge) - req(a.edge) || a.city_key.localeCompare(b.city_key))
+  const found = decisions.flatMap(d => { const x = entered.has(d.city_key) ? null : extraSide(d); return x ? [{ d, x }] : []; });
+  return found.sort((a, b) => at(a.d) - at(b.d) || (b.x.p ?? 0) - (a.x.p ?? 0) || b.x.edge - a.x.edge || a.d.city_key.localeCompare(b.d.city_key))
     // three picks at most with the main one: a qualified slot 2 entry is already the secondary
-    .slice(0, slotTwo ? 1 : 2).map((d, i): FlExtra => {
-      const q = ((d.quotes ?? {}) as Record<string, Quote>)[d.side as string] ?? {};
-      const r = resolutions.find(x => x.band_id === d.band_id);
+    .slice(0, slotTwo ? 1 : 2).map(({ d, x }, i): FlExtra => {
+      const q = ((d.quotes ?? {}) as Record<string, Quote>)[x.side] ?? {};
+      const r = resolutions.find(v => v.band_id === d.band_id);
       const settled = r?.resolution_state === 'confirmed' && r.winning_token && q.token_id;
       return {
-        rank: i === 0 && !slotTwo ? 'secondary' : 'tertiary', city: d.city_key, station: d.station, side: d.side as 'YES' | 'NO',
-        bucket: d.bucket, edge: req(d.edge), cost: req(q.cost), shares: req(q.shares),
+        rank: i === 0 && !slotTwo ? 'secondary' : 'tertiary', city: d.city_key, station: d.station, side: x.side, chance: x.p,
+        bucket: d.bucket, edge: x.edge, cost: req(q.cost), shares: req(q.shares),
         profitIfWin: req(q.profit_if_win), lossIfLose: req(q.loss_if_lose), qualifiedAt: d.batch ?? d.decided_at,
         state: settled ? (String(r!.winning_token) === String(q.token_id) ? 'won' : 'lost') : 'open',
       };

@@ -18,7 +18,9 @@ Then the day (target date), per ledger, with what earlier batches already took:
              edge); a later batch can take slot 2 only, $2.50, independent of
              slot 1, and only if slot 1 is a $2.50 entry. $5 a day at most.
   fallback   Hassan's daily pick whatever the edge: the first batch that prices
-             anything takes its best edge, one entry a day.
+             anything takes its best edge, one entry a day. From trade date 27 Dec
+             it is the first batch with a side that clears market_bar.py, and its
+             likeliest such side; a day where nothing clears has no pick.
   Both ledgers: $30 bankroll each, counting open entries at cost.
 Every city gets exactly one decision row: Qualified, Fallback, Unpriced or
 Blocked, with the reason.
@@ -26,6 +28,8 @@ Blocked, with the reason.
 import datetime as dt
 import math
 from decimal import Decimal
+
+import market_bar
 
 from . import policy
 
@@ -156,15 +160,26 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
     by_target = {}
     for e in evaluated:
         by_target.setdefault(str(e['target_date']), []).append(e)
-    outcome = {}
+    outcome, chosen = {}, {}
     for target, group in sorted(by_target.items()):
         priced = sorted((e for e in group if e['status'] == 'Priced'),
                         key=lambda e: (-e['edge'], e['city_key']))
         for ledger in policy.LEDGERS:
             day = taken.setdefault((ledger, target), [])
             pool = [e for e in priced if e['qualifies']] if ledger == 'qualified' else priced
+            barred = ledger == 'fallback' and market_bar.applies(target)
+            if barred:                                  # the day's pick from 27 Dec: the likeliest side past the bar
+                sides = {e['city_key']: s for e in priced for s in (_past_bar(e),) if s}
+                for e in priced:
+                    if e['city_key'] not in sides:
+                        outcome.setdefault(e['city_key'], {})[ledger] = (
+                            f'neither side is {market_bar.MIN_P:.0%} likely at {market_bar.MAX_COST:.2f} or less')
+                pool = sorted((e for e in priced if e['city_key'] in sides),
+                              key=lambda e: (-sides[e['city_key']]['p'], e['city_key']))
             notes = outcome
             for e in pool:
+                if barred:
+                    e = dict(e, side=sides[e['city_key']]['side'], edge=sides[e['city_key']]['edge'])
                 why = _slot_for(ledger, e, day, sites, correlation, batch_at)
                 if isinstance(why, str):
                     notes.setdefault(e['city_key'], {}).setdefault(ledger, why)
@@ -187,9 +202,11 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
                 day.append(entry)
                 history.setdefault(ledger, []).append({'cost': entry['cost'], 'pnl': None})
                 notes.setdefault(e['city_key'], {})[ledger] = 'entered'
+                if barred:
+                    chosen[(e['city_key'], target)] = sides[e['city_key']]
                 if ledger == 'fallback':
                     for other in pool:
-                        if other is not e:
+                        if other['city_key'] != e['city_key']:
                             notes.setdefault(other['city_key'], {}).setdefault(
                                 ledger, f'the day\'s fallback pick went to {e["city_key"]}')
                     break
@@ -201,10 +218,23 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
             continue
         took = outcome.get(e['city_key'], {})
         row['edge'] = str(e['edge'])
+        s = _past_bar(e) if market_bar.applies(e['target_date']) else None
+        if s:                                           # what the page's secondary and tertiary picks read
+            row['market_bar'] = {'version': market_bar.VERSION, 'side': s['side'], 'p': s['p'], 'edge': str(s['edge'])}
         if took.get('qualified') == 'entered':
             row.update(status='Qualified', reason=f'edge {e["edge"]:.4f} >= {policy.EDGE_MIN}; entered in the '
-                                                  f'qualified ledger' + ('; also the fallback pick'
-                                                                         if took.get('fallback') == 'entered' else ''))
+                                                  f'qualified ledger'
+                                                  + ('' if took.get('fallback') != 'entered' else '; also the fallback pick'
+                                                     if not s else f'; also the day\'s pick, on {s["side"]}: {s["p"]:.0%} '
+                                                                   f'likely from today\'s market price'))
+        elif took.get('fallback') == 'entered' and (e['city_key'], str(e['target_date'])) in chosen:
+            s = chosen[(e['city_key'], str(e['target_date']))]
+            row.update(status='Fallback', side=s['side'], edge=str(s['edge']),
+                       calibration={'version': market_bar.VERSION, 'promoted': False, 'p_yes': s['p_yes'],
+                                    'p_no': round(1 - s['p_yes'], 6), 'ask': s['ask'], 'conservative': e['calibration']},
+                       reason=f'the day\'s pick: {s["side"]} is the likeliest side of its batch, {s["p"]:.0%} from '
+                              f'today\'s market price, at {s["cost"]:.4f} a share'
+                              + (f'; qualified: {took["qualified"]}' if took.get('qualified') else ''))
         elif took.get('fallback') == 'entered':
             row.update(status='Fallback', reason=f'the day\'s fallback pick: best edge of its batch ({e["edge"]:.4f})'
                                                  + ('' if e['qualifies'] else f', below {policy.EDGE_MIN}')
@@ -217,6 +247,18 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
             row.update(status='Blocked', reason='priced, not entered: ' + '; '.join(parts))
         decisions.append(row)
     return decisions, entries
+
+
+def _past_bar(e):
+    """The likelier side of a priced city if it clears market_bar, else None."""
+    ask = (e.get('call') or {}).get('ask')
+    found = []
+    for side in ('YES', 'NO'):
+        q, p = e['quotes'][side], market_bar.chance(side, ask)
+        if q['ok'] and market_bar.clears(p, q['cost_per_share']):
+            found.append({'side': side, 'p': p, 'p_yes': market_bar.chance('YES', ask), 'ask': float(ask),
+                          'cost': Decimal(q['cost_per_share']), 'edge': Decimal(str(p)) - Decimal(q['cost_per_share'])})
+    return max(found, key=lambda s: s['p']) if found else None
 
 
 def _slot_for(ledger, e, day, sites, correlation, batch_at):

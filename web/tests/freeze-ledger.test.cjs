@@ -147,3 +147,16 @@ test('the night pick is its own record, and a failed read says so without hiding
  const response=await withClient(broken,()=>route.GET(request('/api/freeze-ledger?days=3',true)));
  assert.equal(response.status,200);const b=await response.json();assert.equal(b.night,null);assert.equal(b.days.length,3);
 });
+
+test('from 27 Dec secondary and tertiary are the likeliest sides past the market bar, as Python recorded them',()=>{
+ const d=(city,batch,bar,extra={})=>decision(city,'2026-12-27','Blocked',{side:'YES',edge:0.3,batch,bar,band_id:'b-'+city,
+  quotes:{YES:{token_id:'y'},NO:{token_id:'n-'+city,cost:'4.4',shares:'5',profit_if_win:'0.6',loss_if_lose:'-4.4'}},...extra});
+ const b=(p)=>({version:'market-bar-v1',side:'NO',p,edge:'0.01'});
+ const rows=[d('oslo','2026-12-26T09:00:00Z',b(0.8)),d('paris','2026-12-26T09:00:00Z',b(0.88)),d('rome','2026-12-26T08:00:00Z',null),
+  d('lima','2026-12-26T23:00:00Z',b(0.89)),d('tokyo','2026-12-26T08:00:00Z',b(0.9))];
+ const extras=lib.extraPicks('2026-12-27',rows,new Set(['tokyo']),[{band_id:'b-paris',resolution_state:'confirmed',winning_token:'n-paris'}]);
+ assert.deepEqual(extras.map(x=>[x.rank,x.city,x.side,x.chance,x.cost,x.state]),
+  [['secondary','paris','NO',0.88,4.4,'won'],['tertiary','oslo','NO',0.8,4.4,'open']]);
+ assert.equal(lib.extraSide({...rows[2]}),null,'the old edge no longer makes a pick');
+ assert.equal(lib.extraSide({...rows[2],target_date:'2026-12-26'}).side,'YES','26 Dec keeps its rule');
+});

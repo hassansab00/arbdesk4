@@ -103,7 +103,12 @@ test('picks are labelled main, secondary and tertiary, tomorrow is always listed
  const v=lib.projectAllCityNo([],'2026-12-22T21:30:00Z',[],[],[pick(2,'tokyo',{state:'won',pnl:'6.14337'}),pick(1,'wellington'),pick(3,'busan')]);
  assert.deepEqual(v.pickDays.map(d=>d.date),['2026-12-23']);
  assert.deepEqual(v.pickDays[0].picks.map(p=>[p.label,p.city]),[['Main','wellington'],['Secondary','tokyo'],['Tertiary','busan']]);
- assert.equal(v.extras.realized,6.14337);
+ assert.equal(v.extras.realized,6.14337);assert.equal(v.extrasBar.picks,0);
+ // from 27 Dec the second and third picks follow another rule and are counted apart
+ const w=lib.projectAllCityNo([],'2026-12-27T21:30:00Z',[],[],[pick(2,'tokyo',{state:'won',pnl:'6.14337'}),
+  pick(1,'oslo',{target_date:'2026-12-27'}),pick(2,'paris',{target_date:'2026-12-27',state:'lost',pnl:'-4.99663'})]);
+ assert.deepEqual(w.extras,{picks:1,won:1,lost:0,open:0,realized:6.14337});
+ assert.deepEqual(w.extrasBar,{picks:1,won:0,lost:1,open:0,realized:-4.99663});
  assert.equal(v.balance.available,30);
  // after Beirut midnight the next day is listed, empty until a city qualifies
  assert.deepEqual(lib.projectAllCityNo([],'2026-12-22T22:30:00Z').pickDays,[{date:'2026-12-24',picks:[],decided:false}]);
