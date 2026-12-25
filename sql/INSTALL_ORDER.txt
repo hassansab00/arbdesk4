@@ -416,6 +416,11 @@ ad4_research_records_archive.sql
 # whose views it restates with the window.
 ad4_band_price_marks_window.sql
 
+# The archive's own receipts leave, and the paper desk's newest rows give up
+# the venue details its page never shows (25 Dec). After ad4_payload_strips.sql,
+# ad4_guarded_payload_strips.sql and ad4_paper_ledger_history.sql, whose tables
+# and two views it uses, and ad4_70 (the append-only guard's exemption).
+ad4_archive_receipts_leave.sql
 # fact_forecast_outcome keeps 46 days; older rows leave through the verified
 # archive, fact_forecast_outcome_compact keeps the columns the whole-history
 # readers read of each, and those readers (ad4_18, ad4_31/20260913100000,

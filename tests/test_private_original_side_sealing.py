@@ -100,16 +100,16 @@ class SealingSource(Source):
         if name == 'plan_original_side_seal_v1':
             before = dt.date.fromisoformat(args['p_before'])
             assert before <= TODAY - dt.timedelta(days=8) and 1 <= args['p_limit'] <= 500
-            open_calls = [c for c in self.sealable if c not in self.sealed_calls()
-                          and self.week(c) + dt.timedelta(days=7) <= before]
+            dates = {c['call_id']: c['target_date'] for c in self.data['original_side_calls']}
+            # by day since 20261231050000: a day old enough leaves before its week is whole
+            open_calls = [c for c in self.sealable if c not in self.sealed_calls() and dates[c] < str(before)]
             if not open_calls:
                 return dict(before=str(before), period=None, calls=[], tables={}, live_retirement_allowed=False)
             week = min(self.week(c) for c in open_calls)
-            dates = {c['call_id']: c['target_date'] for c in self.data['original_side_calls']}
             calls = sorted((c for c in open_calls if self.week(c) == week), key=lambda c: (dates[c], c))[:args['p_limit']]
             label = sides.iso_period(str(week))
             number = 1 + max([p['part_number'] for p in self.parts.values() if p['period'] == label], default=0)
-            return dict(before=str(week + dt.timedelta(days=7)), period=label, part_number=number, calls=calls,
+            return dict(before=str(min(week + dt.timedelta(days=7), before)), period=label, part_number=number, calls=calls,
                         tables=self.members(calls), live_retirement_allowed=False)
         if name == 'register_original_side_sealed_v1':
             if self.register_failures:

@@ -772,7 +772,8 @@ def _register(entry):
 
 
 def _plan(before, data):
-    """The oldest sealable week's next part, halved until it fits the reader."""
+    """The oldest week's next part of days old enough to seal, halved until it
+    fits the reader."""
     limit = SEAL_CALL_LIMIT
     while True:
         try:

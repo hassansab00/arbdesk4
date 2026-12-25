@@ -4058,3 +4058,15 @@ on the live database.
 
 Space freed: not measured. Rows offered on the first night: not measured
 (the dry run's `would_delete` and `marks_to_freeze` say).
+
+### Receipts, the paper desk's venue details and the paired records leave sooner (25 Dec 2026)
+Hassan, 25 Dec: "Yes move them, get it under 500 by 31 Dec".
+
+- `payload_receipts` and `guarded_payload_receipts` (new archive datasets) move `archived_payload_parts` (13.3 MiB) and
+  `archived_guarded_payload_parts` (3.2 MiB) out once a receipt is a whole UTC day old. The archived payload files
+  already hold the same sha256s; `archived_more_payload_parts` stays because `scripts/checkpoint_history.py` reads it.
+- `paper_order_payloads` and `paper_activity_payloads` no longer hold back a desk's newest 100 rows: the page never
+  shows the keys that move. Plans keep the rule, because the page prints their evidence. Day Max orders stay whole.
+- Settled paired YES/NO records are sealed by day (at least 9 days old) instead of by whole ISO week; every other
+  sealing and retirement check is unchanged. `sealed_before` records the day bound.
+- Sizes are from the live size query of 25 Dec. What each step frees is not measured until the archive run of 26 Dec.

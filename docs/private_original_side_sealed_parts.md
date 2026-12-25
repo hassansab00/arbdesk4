@@ -22,7 +22,9 @@ archive repository, immutable. Decoded, it is one JSON object:
 ```
 
 - `period` is the calls' ISO week, `to_char(target_date,'IYYY-"W"IW')`. Every
-  call's `target_date` falls in that week. `part` numbers the parts of a week
+  call's `target_date` falls in that week. Since
+  25 Dec 2026 a day at least 9 days old is sealed before its week is whole
+  (20261231050000); its later days follow in later parts. `part` numbers the parts of a week
   from 1. `calls` lists 1 to 500 distinct lower-case call ids.
 - `rows` and `manifest` have exactly the eleven member tables of
   `original_side_seal_members()`: calls, quotes, evaluations, books, decisions,
