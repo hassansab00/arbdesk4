@@ -421,6 +421,12 @@ ad4_band_price_marks_window.sql
 # ad4_guarded_payload_strips.sql and ad4_paper_ledger_history.sql, whose tables
 # and two views it uses, and ad4_70 (the append-only guard's exemption).
 ad4_archive_receipts_leave.sql
+# Smaller files, no row removed: the tallies' second copy of the condition id,
+# a hash index on bands' token, two unused indexes, and the database's own
+# tables rewritten (25 Dec). After ad4_settlement_history.sql, whose tallies,
+# views and prune it re-states, ad4_18 (fact_band_prob) and
+# ad4_paper_engine_columns.sql (idx_signals_dedupe).
+ad4_shrink_without_removing.sql
 # fact_forecast_outcome keeps 46 days; older rows leave through the verified
 # archive, fact_forecast_outcome_compact keeps the columns the whole-history
 # readers read of each, and those readers (ad4_18, ad4_31/20260913100000,

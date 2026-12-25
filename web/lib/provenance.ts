@@ -1921,7 +1921,10 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "fact_band_outcome"
   ],
   "v_proven_conditions": [
-    "resolution_verdicts"
+    "bands",
+    "resolution_verdicts",
+    "paper_resolution_evidence",
+    "markets"
   ],
   "v_provisional_settings": [
     "live_capture"
