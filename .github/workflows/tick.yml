@@ -264,8 +264,9 @@ jobs:
           TICK_AT: ${{ github.event.inputs.at }}
         run: |
           # The three model families are asked side by side and no request
-          # starts after 45 s (INFER_BUDGET_S, each request 25 s at most); a family cut short is saved
-          # as a recorded refusal. 20 Dec, 12:38Z and 15:38Z: asked one
+          # starts after 45 s (INFER_BUDGET_S, each request 6 s at most and
+          # asked again); a family cut short is saved as a recorded refusal,
+          # and the cycles `ahead` saved are used. 20 Dec, 12:38Z and 15:38Z: asked one
           # family after another, the step was killed at 100 s and saved
           # nothing for the hour's freeze, which cannot be asked again later.
           args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
@@ -340,6 +341,22 @@ jobs:
           timeout 50 .venv/bin/python scripts/all_city_no_run.py "${args[@]}"
       # PAUSED 23 Dec (Hassan: archive the research panels). Set the repository
       # variable AD4_STRATEGY_JOBS to 'on' to resume.
+      - name: PolyTherm fitted weather, cycles for the next freezes
+        id: ptw_ahead
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          TICK_AT: ${{ github.event.inputs.at }}
+        run: |
+          # 22-26 Dec: Open-Meteo left every request of some runs unanswered,
+          # and those cities had no forecast. Each city's cycles are now also
+          # asked for in the runs before its freeze (no request after 40 s) and
+          # used only if the freeze's own request fails. After All-City NO, so
+          # it cannot age that step's quotes.
+          args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
+          timeout 70 .venv/bin/python scripts/ptw_run.py ahead "${args[@]}"
       - name: Shared weather forward test
         id: shared_weather
         if: ${{ vars.AD4_STRATEGY_JOBS == 'on' && !cancelled() && github.event.inputs.dry_run != 'true' }}
@@ -461,7 +478,7 @@ jobs:
       # Complete independent capture and settlement work before reporting a
       # research failure. continue-on-error above must not hide a failed run.
       - name: Report research stage failures
-        if: ${{ !cancelled() && (steps.shared_weather.outcome == 'failure' || steps.temperature_research.outcome == 'failure' || steps.ptw_fit.outcome == 'failure' || steps.ptw_infer.outcome == 'failure' || steps.fl_decide.outcome == 'failure' || steps.ptw_score.outcome == 'failure' || steps.fl_settle.outcome == 'failure' || steps.fl_report.outcome == 'failure' || steps.fl_night.outcome == 'failure' || steps.side_capture.outcome == 'failure' || steps.acn_run.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.shared_weather.outcome == 'failure' || steps.temperature_research.outcome == 'failure' || steps.ptw_fit.outcome == 'failure' || steps.ptw_infer.outcome == 'failure' || steps.ptw_ahead.outcome == 'failure' || steps.fl_decide.outcome == 'failure' || steps.ptw_score.outcome == 'failure' || steps.fl_settle.outcome == 'failure' || steps.fl_report.outcome == 'failure' || steps.fl_night.outcome == 'failure' || steps.side_capture.outcome == 'failure' || steps.acn_run.outcome == 'failure') }}
         run: |
           echo "::error::A research stage failed; inspect Shared weather forward test, Temperature research forward capture and the FreezeLedger / PolyTherm fitted weather steps."
           exit 1

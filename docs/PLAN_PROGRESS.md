@@ -4170,3 +4170,17 @@ Hassan, 25 Dec: "it needs to be done before dec 28 so keep moving".
 - `focus_polls` (new archive dataset): `focus_obs_polls` older than 2 days. The reports themselves stay. The study is
   set to manual on its own switch; set `P2.11_focus_obs` to auto to resume it.
 - Sizes before: 7.1 and 5.6 MiB. Space freed: not measured until the archive run and rewrites of 27 Dec.
+
+## PolyTherm makes a call for every city (26 Dec 2026)
+
+Outside the plan, at Hassan's request (26 Dec: "fix polyterm skipping cities, it should cover all 47").
+
+- **Measured cause 1, unanswered requests.** From the archived receipts of 20 to 25 Dec: 156 of 474 forecast requests to Open-Meteo's single-runs API were never answered. Of all 5,439 answered requests, half took 0.15 s and 99% under 4.6 s. `infer` waited 25 s for each and started nothing after 45 s, so two hangs used up the hour and the city had no forecast.
+- **Measured cause 2, Lucknow.** Its clock is UTC+5:30. The engine looked for weather stamped 18:30Z and the API stamps whole hours only, so all 43 of Lucknow's saved inputs were refused.
+- **Fix:**
+  - A request is given 6 s and asked again, up to 3 times, before an older cycle is asked. Nothing starts after 45 s, as before, so the step now ends sooner and cannot age the quotes All-City NO reads after it.
+  - `ptw_run.py ahead` (each tick, after All-City NO) saves the cycles of the cities freezing in the next 190 minutes as purpose `forecast_ahead` (`20270101090000_ptw_cycles_before_the_freeze.sql`). `infer` uses them only when its own request lacks a family. `captured_at` and the forecast's `input_id` say which was used.
+  - The engine's local day is the whole UTC hours inside it (private archive; new manifest pin). Zones on the hour are unchanged.
+  - The catch-up refills training days whose freeze missed a family, and asks Lucknow's days again. Training takes a complete input before an incomplete one.
+- Past missed calls stay missed: a freeze is never backdated.
+- **Not verified yet:** coverage on the next scheduled runs.

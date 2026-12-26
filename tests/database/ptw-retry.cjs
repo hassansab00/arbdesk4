@@ -5,6 +5,7 @@ const fs=require('fs'),path=require('path'),assert=require('node:assert/strict')
 const dir=path.join(__dirname,'../../supabase/migrations');
 const base=fs.readFileSync(path.join(dir,'20261224100000_ptw_fitted_weather.sql'),'utf8');
 const retry=fs.readFileSync(path.join(dir,'20261225090000_ptw_retry_after_refusal.sql'),'utf8');
+const ahead=fs.readFileSync(path.join(dir,'20270101090000_ptw_cycles_before_the_freeze.sql'),'utf8');
 
 (async()=>{
  const db=new PGlite();const q=async(s,p)=>(await db.query(s,p)).rows;
@@ -49,6 +50,18 @@ const retry=fs.readFileSync(path.join(dir,'20261225090000_ptw_retry_after_refusa
   values('v','m',$1,'2026-12-21T00:00:00Z'::timestamptz+make_interval(hours=>$2),'refused','Insufficient','{a}',1,1,'[]','h',$2)`,[target,hour]);
  for(let n=1;n<=24;n++)await fitOn('2026-12-23',n,n);
  await assert.rejects(fitOn('2026-12-23',25,25),/ptw_fits_attempt_bounds/,'at most 24 attempts');
+
+ // Cycles saved before the freeze (20270101090000).
+ await assert.rejects(inp('2026-12-14',1,false,'forecast_ahead'),/check constraint/,'not a purpose before the migration');
+ await db.exec('reset role');await db.exec(ahead);const after=await q(schemaSQL);await db.exec(ahead);
+ assert.deepEqual(await q(schemaSQL),after,'the ahead migration is idempotent');
+ await db.exec('set role service_role');
+ await inp('2026-12-14',1,false,'forecast_ahead');await inp('2026-12-14',2,true,'forecast_ahead');
+ await assert.rejects(inp('2026-12-14',3,true,'forecast_ahead'),/a retry follows an incomplete attempt/,'never retried once complete');
+ await inp('2026-12-14',1,false,'forecast');
+ await assert.rejects(inp('2026-12-14',2,true,'forecast'),/a forecast input is not retried/);
+ await assert.rejects(inp('2026-12-14',1,true,'other'),/check constraint/);
+ await inp('2026-12-13',1,false);await inp('2026-12-13',2,true);
 
  await db.exec('reset role');
  for(const t of ['ptw_fits','ptw_inputs'])await assert.rejects(q(`update ${t} set attempt=9`),/Append-only/);

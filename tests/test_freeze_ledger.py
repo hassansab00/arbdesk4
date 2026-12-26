@@ -660,8 +660,10 @@ def test_the_tick_runs_ptw_then_freezeledger_right_after_the_checkpoints():
             assert "dry_run != 'true'" in s['if'], 'score writes, so a rehearsal skips it'
         else:
             assert '--dry-run' in s['run'] and s['env']['TICK_DRY_RUN'] == '${{ github.event.inputs.dry_run }}'
+    # 26 Dec: cycles for later freezes wait until All-City NO has read its quotes
+    assert ids.index('ptw_ahead') > ids.index('acn_run') and '--dry-run' in steps[ids.index('ptw_ahead')]['run']
     report = next(s for s in steps if s.get('name') == 'Report research stage failures')
-    for sid in order:
+    for sid in order + ['ptw_ahead']:
         assert f"steps.{sid}.outcome == 'failure'" in report['if'], 'a failed stage is reported, not hidden'
 
 

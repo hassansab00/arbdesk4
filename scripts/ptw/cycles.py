@@ -65,7 +65,7 @@ OUT_OF_TIME = 'out of time: the run\'s deadline passed before this cycle was ask
 
 
 def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None, monotonic=time.monotonic,
-              stop_on_transient=False, on_deadline='raise'):
+              stop_on_transient=False, on_deadline='raise', tries=1, sleep=time.sleep):
     """stations: [(city_key, lat, lon, zone)]. Returns (selected, receipts).
 
     selected: {city_key: {family: packet}}; receipts: one per station, family
@@ -82,6 +82,10 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None
     still pending in a family gets one refused receipt (OUT_OF_TIME, the cycle
     it would have asked next) and the family stops there, so what was received
     is kept and the miss is recorded. The station-day is then incomplete.
+    `tries` (the forward run): a cycle whose request failed for a transient
+    reason is asked again, up to this many times in all, before an older cycle
+    is. A cycle the API answered is never asked twice. A refusal that came back
+    at once (a rate limit) is given a short pause first.
     """
     clock = clock or (lambda: dt.datetime.now(dt.timezone.utc))
     selected = {s[0]: {} for s in stations}
@@ -89,9 +93,12 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None
     for family, order in (cycles or engine.CYCLES).items():
         pending = {s[0]: s for s in stations}
         needed = engine.variables(family)
-        for hour in order:
+        ask_again = False   # the last request failed for a transient reason
+        for hour, nth in ((h, n) for h in order for n in range(max(1, tries))):
             if not pending:
                 break
+            if nth and not ask_again:
+                continue   # the API answered for this cycle; go on to the older one
             roster = list(pending.values())
             run = engine.run_string(day, hour)
             query = dict(latitude=','.join(str(s[1]) for s in roster), longitude=','.join(str(s[2]) for s in roster),
@@ -111,6 +118,7 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None
             except Exception as error:  # a network failure is a refused cycle, recorded
                 result = {'error': True, 'reason': type(error).__name__}
             received_at = clock()
+            ask_again = False
             if isinstance(result, dict) and result.get('error'):
                 packets = [result] * len(roster)   # one failed request refuses every station in it, recorded
             else:
@@ -135,13 +143,17 @@ def fetch_day(engine, stations, day, get, clock=None, cycles=None, deadline=None
                     receipt['refusal'] = str(packet.get('reason') or packet.get('status'))[:200]
                     if isinstance(packet.get('status'), int):
                         receipt['status'] = packet['status']
+                    ask_again = ask_again or transient(receipt)
                     if stop_on_transient and transient(receipt):
                         del pending[city]   # not offered an older cycle; asked again later
                 receipts.append(receipt)
+            if ask_again and nth + 1 < tries and 'Timeout' not in str(packets[0].get('reason')):
+                sleep(nth + 1)
     return selected, receipts
 
 
-def fetch_day_by_family(engine, stations, day, get, clock=None, deadline=None, monotonic=time.monotonic):
+def fetch_day_by_family(engine, stations, day, get, clock=None, deadline=None, monotonic=time.monotonic,
+                        tries=1, sleep=time.sleep):
     """fetch_day with each family's cycles asked in its own thread, stopping (not raising) at `deadline`.
 
     The forward run (20 Dec, 12:38Z and 15:38Z): the families one after the
@@ -154,7 +166,7 @@ def fetch_day_by_family(engine, stations, day, get, clock=None, deadline=None, m
     families = list(engine.CYCLES.items())
     with ThreadPoolExecutor(max_workers=len(families)) as pool:
         futures = [pool.submit(fetch_day, engine, stations, day, get, clock=clock, cycles={family: order},
-                               deadline=deadline, monotonic=monotonic, on_deadline='stop')
+                               deadline=deadline, monotonic=monotonic, on_deadline='stop', tries=tries, sleep=sleep)
                    for family, order in families]
         parts = [f.result() for f in futures]
     selected = {s[0]: {} for s in stations}

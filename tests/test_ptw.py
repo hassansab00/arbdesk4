@@ -479,6 +479,11 @@ class MemoryStore:
     def written(self, policy, dates):
         return {(f['city_key'], f['target_date']) for f in self.forecasts}
 
+    def input_for(self, city, target, purpose='forecast'):
+        rows = [r for r in self.saved_inputs
+                if (r['city_key'], r['target_date'], r['purpose']) == (city, str(target), purpose)]
+        return max(rows, key=lambda r: r['attempt']) if rows else None
+
     def save_input(self, row):
         saved = dict(row, input_id=f'saved{len(self.saved_inputs)}')
         self.saved_inputs.append(saved)
@@ -886,3 +891,143 @@ def test_the_catchup_never_trains_on_an_older_cycle_because_of_a_rate_limit():
     assert sum(1 for r in receipts if r['family'] == family) == len(order), 'an unserved run still falls back'
     _, receipts = cycles.fetch_day(fake, station, day, busy)
     assert sum(1 for r in receipts if r['family'] == family) == len(order), 'a forward fetch is unchanged'
+
+
+# --------------------------------------------------------------------------
+# 26 Dec: unanswered requests, cycles saved before the freeze, zones off the hour
+# --------------------------------------------------------------------------
+KL = ('kuala_lumpur', 3.1, 101.7, 'Asia/Kuala_Lumpur')
+GFS = {'gfs_global': (6, 0)}
+
+
+def _runs(receipts):
+    return [(r['initialization_at'][11:13], r['accepted']) for r in receipts]
+
+
+def test_an_unanswered_cycle_is_asked_again_before_an_older_one():
+    answers = iter([TimeoutError(), TimeoutError(), {'ok': True, 'max': 30.0}])
+
+    def get(url):
+        a = next(answers)
+        if isinstance(a, Exception):
+            raise type('ReadTimeout', (Exception,), {})()
+        return a
+    slept = []
+    sel, rec = cycles.fetch_day(fake, [KL], dt.date(2026, 12, 18), get, cycles=GFS, tries=4, sleep=slept.append)
+    assert _runs(rec) == [('06', False), ('06', False), ('06', True)] and sel['kuala_lumpur']
+    assert slept == [], 'a hang has already cost its own wait'
+
+
+def test_a_cycle_the_api_answered_is_never_asked_twice():
+    urls = []
+    cycles.fetch_day(fake, [KL], dt.date(2026, 12, 18), lambda u: urls.append(u) or _refused(u), cycles=GFS, tries=4,
+                     sleep=lambda s: None)
+    assert len(urls) == len(set(urls)) == 2
+
+
+def test_the_retries_of_a_cycle_are_bounded_and_a_rate_limit_waits():
+    slept = []
+    _, rec = cycles.fetch_day(fake, [KL], dt.date(2026, 12, 18), _limited, cycles=GFS, tries=3, sleep=slept.append)
+    assert [h for h, _ in _runs(rec)] == ['06'] * 3 + ['00'] * 3 and slept == [1, 2, 1, 2]
+
+
+def _fitted_store():
+    import argparse
+    import ptw_run
+    store = MemoryStore()
+    ptw_run.cmd_fit(fake, store, argparse.Namespace(target='2026-12-19', at='2026-12-18T04:36:00Z', dry_run=False),
+                    'f' * 64)
+    return store
+
+
+def _at(when, dry_run=False):
+    import argparse
+    return argparse.Namespace(at=when, dry_run=dry_run)
+
+
+def _ok(url):
+    n = url.split('latitude=')[1].split('&')[0].count('%2C') + 1
+    return [{'ok': True, 'max': 32.0}] * n if n > 1 else {'ok': True, 'max': 32.0}
+
+
+def _hangs(url):
+    raise type('ReadTimeout', (Exception,), {})()
+
+
+def test_cycles_saved_before_the_freeze_are_used_when_the_freeze_gets_no_answer():
+    import ptw_run
+    store = _fitted_store()
+    ahead = ptw_run.cmd_ahead(fake, store, _at('2026-12-18T08:36:00Z'), 'f' * 64, get=_ok)
+    assert ahead['complete'] == ahead['rows'] == 1
+    row = store.saved_inputs[0]
+    assert (row['purpose'], row['cycle_policy'], row['attempt']) == ('forecast_ahead', runner.AHEAD, 1)
+    again = ptw_run.cmd_ahead(fake, store, _at('2026-12-18T09:36:00Z'), 'f' * 64, get=_ok)
+    assert again['asked'] == 0, 'a complete input is not asked for again'
+    ptw_run.cmd_infer(fake, store, _at('2026-12-18T10:36:00Z'), 'f' * 64, get=_hangs, sleep=lambda s: None)
+    made = store.forecasts[0]
+    assert made['model'] == 'fitted-weather' and made['input_id'] == row['input_id']
+    assert made['input_cycle_policy'] == runner.AHEAD
+    missed = store.saved_inputs[1]
+    assert missed['purpose'] == 'forecast' and not missed['complete'], 'the miss is still recorded'
+
+
+def test_an_answer_at_the_freeze_is_always_preferred():
+    import ptw_run
+    store = _fitted_store()
+    ptw_run.cmd_ahead(fake, store, _at('2026-12-18T09:36:00Z'), 'f' * 64, get=_ok)
+    ptw_run.cmd_infer(fake, store, _at('2026-12-18T10:36:00Z'), 'f' * 64, get=_ok)
+    assert store.forecasts[0]['input_id'] == 'saved1' and store.forecasts[0]['input_cycle_policy'] == runner.FORWARD
+
+
+def test_ahead_keeps_only_an_input_that_adds_a_family():
+    import ptw_run
+    store = _fitted_store()
+    quiet = dict(sleep=lambda s: None)
+    assert ptw_run.cmd_ahead(fake, store, _at('2026-12-18T07:36:00Z'), 'f' * 64, get=_hangs, **quiet)['rows'] == 0
+    one = lambda u: _ok(u) if 'gfs' in u else _refused(u)   # noqa: E731
+    assert ptw_run.cmd_ahead(fake, store, _at('2026-12-18T08:36:00Z'), 'f' * 64, get=one, **quiet)['rows'] == 1
+    assert ptw_run.cmd_ahead(fake, store, _at('2026-12-18T09:36:00Z'), 'f' * 64, get=one, **quiet)['rows'] == 0
+    assert ptw_run.cmd_ahead(fake, store, _at('2026-12-18T09:37:00Z'), 'f' * 64, get=_ok, **quiet)['complete'] == 1
+    assert [r['attempt'] for r in store.saved_inputs] == [1, 2]
+    assert ptw_run.cmd_ahead(fake, store, _at('2026-12-18T10:36:00Z'), 'f' * 64, get=_ok, **quiet)['upcoming'] == 0
+
+
+def test_ahead_dry_run_writes_nothing():
+    import ptw_run
+    store = _fitted_store()
+    out = ptw_run.cmd_ahead(fake, store, _at('2026-12-18T09:36:00Z', dry_run=True), 'f' * 64, get=_ok)
+    assert out['rows'] == 1 and store.saved_inputs == []
+
+
+def test_best_input_never_trades_a_fuller_freeze_input_for_an_earlier_one():
+    two, one = {'maxima_c': {'a': 1, 'b': 1}, 'complete': False}, {'maxima_c': {'a': 1}, 'complete': False}
+    assert runner.best_input(two, one) is two and runner.best_input(one, two) is two
+    assert runner.best_input(one, dict(one)) is one and runner.best_input(one, None) is one
+
+
+def test_a_day_the_freeze_missed_is_refilled_for_training():
+    import ptw_run
+    row = {'city_key': 'a', 'target_date': '2026-12-10', 'purpose': 'forecast', 'complete': False}
+    assert ptw_run._work([row])[0] == {('a', '2026-12-10'): 1}
+    done = dict(row, purpose='forecast_ahead', complete=True)
+    assert ptw_run._work([row, done])[0] == {}
+    unusable = dict(row, purpose='training_backfill', attempt=1, attempts=[{'accepted': False}])
+    assert ptw_run._work([row, unusable])[0] == {}, 'answered and not usable stays final'
+    assert ptw_run._work([row, unusable], {'a'})[0] == {('a', '2026-12-10'): 2}
+    assert ptw_run._work([dict(unusable, attempt=4)], {'a'})[0] == {}, 'bounded'
+
+
+def test_only_a_zone_off_the_hour_is_off_the_hour():
+    day = dt.date(2026, 12, 27)
+    assert runner.off_the_hour('Asia/Kolkata', day)
+    assert not any(runner.off_the_hour(z, day) for z in ('Asia/Tokyo', 'America/New_York', 'Pacific/Auckland'))
+
+
+def test_a_complete_earlier_input_trains_when_the_freeze_missed(monkeypatch):
+    rows = [{'city_key': 'a', 'target_date': '2026-12-10', 'policy_version': runner.POLICY, 'complete': c,
+             'cycle_policy': p, 'attempt': 1} for c, p in ((False, runner.FORWARD), (True, runner.BACKFILL),
+                                                           (True, runner.AHEAD))]
+    seen = []
+    monkeypatch.setattr(runner, 'weather_of', lambda eng, row: seen.append(row['cycle_policy']))
+    runner.training_rows(fake, rows, {}, '2026-12-20', 1e12, {'a'})
+    assert seen == [runner.AHEAD]

@@ -17,7 +17,7 @@ ENGINE_VERSION = 'polytherm-weather-v1.1-station-weights'
 SOURCE_PIN = '296ee12e130a413f9b80a32375c24ab7de18cb59'
 INTERFACE = 1
 # SHA-256 of engines/polytherm_weather/MANIFEST.json in hassansab00/Arbdesk4-archive-001.
-MANIFEST_SHA256 = '89a13908b85fffe1cd08dfc413dcd8741b51117e513ad4506b219d5f48e012c9'
+MANIFEST_SHA256 = 'dd31f2d84b3e8d6aa498183472ae9a710ce817375af924e31ac672f7a57f713c'
 ROOT_VARIABLE = 'AD4_PTW_ENGINE_ROOT'
 
 
