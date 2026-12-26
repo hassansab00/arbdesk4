@@ -4113,6 +4113,22 @@ price an edge cites and a published ladder without a mark stay. The archive
 dataset (`probabilities`), its count check and its floor are unchanged. Rows
 and bytes freed: not measured until the archive run of 27 Dec 02:36 UTC.
 
+**Settled paired YES/NO records leave from 5 days old instead of 9**
+(`20261231110000_original_sides_seal_from_four_days.sql`; `SEAL_WAIT_DAYS` 4,
+`SEAL_PARTS_PER_RUN` 4). Nothing is collected less. A call still needs a
+verified venue payout more than a day old, terminal and paid orders, and a
+retirement at least 12 hours after its part was registered. The daily
+re-check of days 5 to 7 stops for observation-only calls both venues had
+resolved. Space freed: not measured yet.
+
+**The 30-day views and the two stopped learners.** `scripts/calibration.py` reads
+`v_calibration_evidence` and `scripts/hit_tournament.py` asks `v_hit_ladders` for
+120 days; both views return 31 days since #633. Both steps have been switched
+off in `pipeline_daily.yml` since the WXPredict build (`if: false`), so no price
+was affected. Before either is turned back on it must read the older marks
+from the archive (`data/archive/band_price_marks`, 49,236 rows, 15 Apr to
+20 Nov), as `scripts/forecast_history.py` does for forecasts.
+
 Measured 26 Dec: 574.4 MiB at 06:10 UTC, 549.0 at 06:29, 547.7 at about 08:05
 (the free plan's 500 MB is about 477 MiB). The archive run of 26 Dec 02:36 UTC
 (run 51884870258) finished with every prune's count matching its verified file,
