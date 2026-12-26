@@ -181,7 +181,9 @@ def test_nothing_reads_a_model_versions_config():
     pattern = re.compile(r"model_versions\b[^;]*\bconfig\b|\bmv\.config\b|\bm\.config\b", re.S)
     for top in ("sql", "supabase/migrations"):
         for path in (ROOT / top).glob("*.sql"):
-            if path.name in ("ad4_payload_strips.sql", MIGRATION.name, "ad4_00_preflight.sql"):
+            # the label archive (26 Dec) only asks whether config is empty already
+            if path.name in ("ad4_payload_strips.sql", MIGRATION.name, "ad4_00_preflight.sql",
+                             "ad4_labels_and_polls_leave.sql", "20261231090000_labels_and_polls_leave.sql"):
                 continue
             text = path.read_text()
             if "model_versions" in text:

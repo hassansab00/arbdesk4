@@ -4102,3 +4102,15 @@ last rewrite round's receipt read 589.2 (25 Dec 10:27Z). The free plan's 500 MB 
   run, and `pg_catalog` (35.5 MiB, in no earlier round) is rewritten twice.
 - The migration compares the three settlement views before and after, both ways, and rolls back on one row.
 - Space freed: not measured until the rewrite receipts of 26 Dec.
+
+### Old model labels and the station-poll log leave (26 Dec 2026)
+Hassan, 25 Dec: "it needs to be done before dec 28 so keep moving".
+
+- The migration above ran live on 26 Dec. Database size: 574.4 MiB at 06:10Z before it, 549.0 at 06:29Z (receipt `cat1`).
+  The last-round receipts read 589.2 (25 Dec) and 631.4 (24 Dec). Largest parts: `pg_catalog` 35.5 to 23.5 MiB,
+  `bands` 36.1 to 31.6, the tallies 15.0 to 11.0.
+- `model_labels` (new archive dataset): `forecast` rows of `model_versions` older than 7 days that no price, trade or
+  score names. What names a version is read from the live foreign keys and version columns when the migration runs.
+- `focus_polls` (new archive dataset): `focus_obs_polls` older than 2 days. The reports themselves stay. The study is
+  set to manual on its own switch; set `P2.11_focus_obs` to auto to resume it.
+- Sizes before: 7.1 and 5.6 MiB. Space freed: not measured until the archive run and rewrites of 27 Dec.

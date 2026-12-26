@@ -41,9 +41,9 @@ BY_DAY = sorted(set(MIRRORED) - set(BY_DATE))
 def test_the_datasets_the_mirror_copies_by_day_are_marked():
     assert MIRRORED == ["band_day_volume", "books", "call_record", "capacity", "checkpoint_context_payloads",
                         "checkpoint_rows", "correlation", "day_review_payloads", "evidence_raw_payloads",
-                        "forecast_features", "forecast_latest",
+                        "focus_polls", "forecast_features", "forecast_latest",
                         "forecast_models", "forecast_outcomes", "forecast_skill", "forecast_variables", "hit_forecasts",
-                        "job_log", "job_log_details", "live_capture", "market_rules", "model_configs",
+                        "job_log", "job_log_details", "live_capture", "market_rules", "model_configs", "model_labels",
                         "model_payloads", "model_predictions", "model_skill", "probabilities",
                         "resolution_attempts", "s10_inputs_payloads", "s10_shadow", "signal_payloads",
                         "trades", "variant_shadow", "verdicts"]
@@ -74,6 +74,9 @@ REFUSES_UNMIRRORED = {
     "job_log_details": ("ad4_payload_strips.sql", "logged_at"),
     "signal_payloads": ("ad4_payload_strips.sql", "fired_at"),
     "model_configs": ("ad4_payload_strips.sql", "created_at"),
+    # labels no row names, and the paused study's questions (26 Dec)
+    "model_labels": ("ad4_labels_and_polls_leave.sql", "created_at"),
+    "focus_polls": ("ad4_labels_and_polls_leave.sql", "asked_at"),
     # S10's day-before inputs' bulky jsonb (26 Dec): the rows stay
     "s10_inputs_payloads": ("ad4_guarded_payload_strips.sql", "fetched_at"),
     "capacity": ("ad4_short_windows.sql", "computed_at"),

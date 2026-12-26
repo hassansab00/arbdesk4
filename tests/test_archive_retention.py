@@ -271,6 +271,9 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # band price marks (24 Dec, Hassan: 30 days): the readers take 31
               "band_price_marks": 32,
               # receipts of payloads the archive holds (25 Dec): nothing reads them
+              # labels no row names, and the paused study's questions (26 Dec)
+              "model_labels": 7,
+              "focus_polls": 2,
               "payload_receipts": 1,
               "guarded_payload_receipts": 1,
               # the paused research panels' calls (23 Dec): a week, so a

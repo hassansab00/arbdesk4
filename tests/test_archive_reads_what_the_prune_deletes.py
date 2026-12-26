@@ -100,6 +100,8 @@ EXPORT_SOURCE = {
     # edge marks older than the 30 days Predictive shows (23 Dec)
     "edge_marks": "v_prunable_edge_marks",
     "band_price_marks": "v_prunable_band_price_marks",
+    "model_labels": "v_prunable_model_labels",
+    "focus_polls": "v_prunable_focus_polls",
     "payload_receipts": "v_prunable_payload_receipts",
     "guarded_payload_receipts": "v_prunable_guarded_payload_receipts",
     "temperature_calls": "v_prunable_temperature_calls",
@@ -242,6 +244,8 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_model_skill": "ad4_model_skill_archive.sql",
         "v_prunable_edge_marks": "ad4_edge_marks_archive.sql",
         "v_prunable_band_price_marks": "ad4_band_price_marks_window.sql",
+        "v_prunable_model_labels": "ad4_labels_and_polls_leave.sql",
+        "v_prunable_focus_polls": "ad4_labels_and_polls_leave.sql",
         "v_prunable_payload_receipts": "ad4_archive_receipts_leave.sql",
         "v_prunable_guarded_payload_receipts": "ad4_archive_receipts_leave.sql",
         "v_prunable_temperature_calls": "ad4_research_records_archive.sql",
