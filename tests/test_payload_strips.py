@@ -32,7 +32,7 @@ SQL = (ROOT / "sql" / "ad4_payload_strips.sql").read_text()
 MIGRATION = ROOT / "supabase" / "migrations" / "20261227120000_payload_strips.sql"
 # dataset: (table, view, prune, cutoff column, floor, mirror_first, by date)
 DATASETS = {
-    "job_log_details": ("ingest_log", "v_prunable_job_log_details", "prune_job_log_details", "logged_at", 7, True, False),
+    "job_log_details": ("ingest_log", "v_prunable_job_log_details", "prune_job_log_details", "logged_at", 3, True, False),
     "signal_payloads": ("signals", "v_prunable_signal_payloads", "prune_signal_payloads", "fired_at", 7, True, False),
     "model_configs": ("model_versions", "v_prunable_model_configs", "prune_model_configs", "created_at", 2, True, False),
     "mos_payloads": ("derived_mos_forecast", "v_prunable_mos_payloads", "prune_mos_payloads", "computed_at", 2, False, False),
@@ -41,14 +41,31 @@ DATASETS = {
 }
 
 
+# The job log's view and prune as they stand since 26 Dec (3 days, not 7).
+SOONER = (ROOT / "sql" / "ad4_old_details_leave_sooner.sql").read_text()
+
+
+def _latest(head):
+    return SOONER if head in SOONER else SQL
+
+
 def _view(name):
-    start = SQL.index(f"create or replace view public.{name}")
-    return SQL[start:SQL.index("comment on view", start)]
+    head = f"create or replace view public.{name}\n"
+    sql = _latest(head)
+    start = sql.index(head)
+    return sql[start:sql.index("$view$;", start)]
 
 
 def _fn(name):
-    start = SQL.index(f"create or replace function public.{name}(")
-    return SQL[start:SQL.index("$fn$;", start)]
+    head = f"create or replace function public.{name}("
+    sql = _latest(head)
+    start = sql.index(head)
+    return sql[start:sql.index("$fn$;", start)]
+
+
+def test_the_clock_keeps_its_week_of_detail():
+    """v_run_arrivals reads 7 days of P6.1_clock detail; the keep is 3."""
+    assert "p.job = 'P6.1_clock' and p.logged_at >= b.midnight - interval '8 days'" in _view("v_prunable_job_log_details")
 
 
 def test_the_migration_is_the_reinstall_and_is_installed_once():

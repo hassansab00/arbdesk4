@@ -4135,6 +4135,23 @@ Measured 26 Dec: 574.4 MiB at 06:10 UTC, 549.0 at 06:29, 547.7 at about 08:05
 `payload_receipts` 43,608, `guarded_payload_receipts` 10,248,
 `paper_order_payloads` 555 and `paper_activity_payloads` 240 among them.
 
+### Old plan quotes and job-log details leave sooner; labels prune first (26 Dec 2026)
+
+- **First run after #641** (archive run 51922325803, 26 Dec 08:32 to 08:50 UTC, started by hand).
+  `probabilities` 36,562 rows and `focus_polls` 34,783 rows archived and deleted, counts equal.
+  Paired YES/NO records: three more parts sealed (500, 81 and 47 calls); they can retire from the
+  27 Dec 02:36 UTC run. The database read 542.1 MiB at its start; the space comes back at the rewrites.
+- **It ended red on one dataset.** `model_labels` exported 14,733 rows, then the `probabilities`
+  prune freed 203 more labels, and its prune refused (14,936). No label was deleted. Every such night
+  would have refused, so `model_labels` now prunes before everything else (`PRUNE_FIRST`). The next
+  run re-queues the committed file and exports only the rest (`resume_stranded_by_key`).
+- `sql/ad4_old_details_leave_sooner.sql` (migration `20261231120000`): a finished paper plan's
+  quotes and signal leave at 7 days whatever its rank in its desk (the 100-newest rule kept every
+  plan; the desk page now says where they went), and `ingest_log.detail` leaves at 3 days, not 7
+  (the clock's own rows stay 8 days for `v_run_arrivals`). No row is deleted. Live before:
+  `paper_trade_plans` 6.6 MiB, 4.06 of it out of line; `ingest_log` 13.1 MiB, 5.57 out of line.
+  Space freed: not measured yet.
+
 ### Old model labels and the station-poll log leave (26 Dec 2026)
 Hassan, 25 Dec: "it needs to be done before dec 28 so keep moving".
 

@@ -53,7 +53,7 @@ export default function PaperAutomation({account,refresh}:{account:{account_id:s
     {!plans.data?.length&&<p className="text-sm text-muted">No proposals yet. Proposals appear when an enabled strategy fires and your account is in assisted or automatic mode.</p>}
     {plans.data?.map(p=><div key={p.plan_id} className="space-y-2 border-b border-border pb-3 text-sm"><div>{p.strategy_id} · {p.status}</div><p className="text-muted">{p.reason}</p><p className="text-xs text-muted">Expires {new Date(p.expires_at).toLocaleString()}</p>
       {p.status==='pending_approval'&&<div className="flex gap-2"><button disabled={busy||Date.parse(p.expires_at)<=Date.now()} className={button} onClick={()=>act(()=>paperAction('approve_plan',{p_plan:p.plan_id,p_approve:true}),true)}>Approve paper plan</button><button disabled={busy} className={button} onClick={()=>act(()=>paperAction('approve_plan',{p_plan:p.plan_id,p_approve:false}))}>Reject</button></div>}
-      <details><summary className="cursor-pointer text-muted">Legs and evidence</summary><pre className="overflow-auto text-xs">{JSON.stringify({legs:p.legs,evidence:p.evidence},null,2)}</pre></details></div>)}
+      <details><summary className="cursor-pointer text-muted">Legs and evidence</summary><p className="text-xs text-muted">Quotes of finished plans older than 7 days are in the private archive.</p><pre className="overflow-auto text-xs">{JSON.stringify({legs:p.legs,evidence:p.evidence},null,2)}</pre></details></div>)}
     {plans.truncated&&<p className="text-xs text-warn">Showing the latest 100 proposals; older history is retained.</p>}
   </div>;
 }

@@ -284,6 +284,25 @@ const LEDGER = `
   assert.equal((await rows('select * from paper_ledger_payloads_archived')).length, 7);
   assert.equal((await one('select public.paper_ledger_receipt() r')).r.parts_archived, 7);
   await db.exec('reset role');
+  // Since 26 Dec (sql/ad4_old_details_leave_sooner.sql) a finished plan's
+  // quotes leave at 7 days whatever its rank: desk B's p6 goes too. The live
+  // plan, the one with an open order and the young one still stay.
+  const SOONER = read('sql/ad4_old_details_leave_sooner.sql');
+  await db.exec(SOONER); await db.exec(SOONER);
+  assert.deepEqual((await rows(`select plan_id from v_prunable_paper_plan_payloads order by plan_id`)).map(r => r.plan_id),
+    [p5, p6].sort());
+  assert.equal((await pp('7,true')).would_delete, 1);
+  const part6 = (await one(`select evidence_moved m from v_prunable_paper_plan_payloads where plan_id=$1`, [p6])).m;
+  assert.equal((await pp('7,false,null,2')).ok, false);
+  assert.equal((await pp('7,false,null,1')).deleted, 1);
+  assert.equal((await one(`select p.evidence || $2::jsonb = b.evidence as same from paper_trade_plans p
+    join before_plans b using(plan_id) where p.plan_id=$1`, [p6, part6])).same, true);
+  await same(`select plan_id,status,reason,legs from paper_trade_plans`, `select plan_id,status,reason,legs from before_plans`);
+  await same(`select * from paper_trade_plans where plan_id in ('${p2}','${p3}','${p5}')`,
+    `select * from before_plans where plan_id in ('${p2}','${p3}','${p5}')`);
+  await db.exec('set role anon');
+  await assert.rejects(db.query('select * from v_prunable_paper_plan_payloads'), /permission denied/);
+  await db.exec('reset role');
   await db.close();
   console.log('paper-ledger-history: ok');
 })().catch(e => { console.error(e); process.exit(1); });

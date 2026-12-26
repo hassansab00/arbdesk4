@@ -334,6 +334,15 @@ def test_the_paper_ledger_payloads_keep_their_floor():
     assert "pending_approval" not in plans
 
 
+def test_the_labels_prune_before_anything_that_frees_one():
+    """26 Dec, run 51922325803: 14,733 labels exported, 14,936 free once the
+    prices naming the other 203 had gone, and the prune refused."""
+    order = pr.prune_order(sorted(ao.TABLES))
+    assert order[0] == "model_labels"
+    assert sorted(order) == sorted(ao.TABLES)
+    assert pr.prune_order(["edges", "probabilities"]) == ["probabilities", "edges"]
+
+
 def test_the_contexts_prune_before_the_whole_rows():
     order = pr.prune_order(sorted(ao.TABLES))
     assert order.index("checkpoint_context_payloads") < order.index("checkpoint_rows")

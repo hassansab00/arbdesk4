@@ -33,9 +33,26 @@ DATASETS = {"paper_order_payloads": ("paper_orders", "v_prunable_paper_order_pay
                                     "prune_paper_plan_payloads", "created_at")}
 
 
+# The plans' view as it stands since 26 Dec: no newest-100 rule.
+SOONER = (ROOT / "sql" / "ad4_old_details_leave_sooner.sql").read_text()
+
+
 def _view(name):
-    start = SQL.index(f"create or replace view public.{name}")
-    return SQL[start:SQL.index("comment on view", start)]
+    head = f"create or replace view public.{name}\n"
+    sql = SOONER if head in SOONER else SQL
+    start = sql.index(head)
+    return sql[start:sql.index("$view$;", start)]
+
+
+def test_the_later_file_is_its_migration_and_the_page_says_where_old_quotes_are():
+    later = ROOT / "supabase" / "migrations" / "20261231120000_old_details_leave_sooner.sql"
+    assert later.read_text() == SOONER
+    page = (ROOT / "web" / "components" / "PaperAutomation.tsx").read_text()
+    assert "Quotes of finished plans older than 7 days are in the private archive." in page
+    plan = _view("v_prunable_paper_plan_payloads")
+    assert "desk_rank" not in plan
+    assert "p.status in ('blocked','rejected','expired','filled','partial','canceled')" in plan
+    assert "o.status in ('queued','working')" in plan
 
 
 def _fn(name):
@@ -79,7 +96,7 @@ def test_the_moved_keys_are_the_ones_the_views_name_and_the_receipt_measures():
     assert "where j.key in ('quotes','signal')" in plan
 
 
-def test_a_row_in_its_desks_newest_hundred_is_never_offered():
+def test_the_paper_ledger_file_kept_each_desks_newest_hundred():
     """The desk page reads select * of a desk's newest 100 orders and plans
     (route.ts and the edge function). If that page grows, the views must."""
     route = (ROOT / "web" / "app" / "api" / "paper-desk" / "route.ts").read_text()
@@ -90,7 +107,9 @@ def test_a_row_in_its_desks_newest_hundred_is_never_offered():
     assert "paper_trade_plans?select=*&account_id=eq.${account}&order=created_at.desc&limit=100" in edge
     for view, clock in (("v_prunable_paper_order_payloads", "requested_at"),
                         ("v_prunable_paper_plan_payloads", "created_at")):
-        body = _view(view)
+        # this file's own text; the plans lost the rule on 26 Dec (SOONER)
+        body = SQL[SQL.index(f"create or replace view public.{view}\n"):]
+        body = body[:body.index("$view$;")]
         assert f"rank() over (partition by x.account_id order by x.{clock} desc)" in body
         assert "desk_rank > 100" in body
         # ranked over every row of the desk before tonight, whatever its status

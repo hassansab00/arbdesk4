@@ -479,6 +479,33 @@ const TABLES = `
   for (const t of views) await db.query(`select * from ${t} limit 1`);
   assert.ok((await one('select public.payload_strips_receipt() r')).r.parts_archived > 0);
   await db.exec('reset role');
+  // Since 26 Dec (sql/ad4_old_details_leave_sooner.sql) a superseded row's
+  // detail leaves after 3 days, but the clock's own rows, which v_run_arrivals
+  // reads for 7, stay 8.
+  const SOONER = read('sql/ad4_old_details_leave_sooner.sql');
+  const c9 = await log('P6.1_clock', 'ok', 9.5, '{"dispatched":[{"file":"a.yml"}]}');
+  const c5 = await log('P6.1_clock', 'ok', 5, '{"dispatched":[{"file":"b.yml"}]}');
+  await log('P6.1_clock', 'ok', 4, '{"dispatched":[]}');
+  const s5 = await log('superseded', 'ok', 5, big);
+  const s2 = await log('superseded', 'ok', 2, big);
+  await log('superseded', 'ok', 1.5, '{"k":3}');
+  await db.exec(SOONER); await db.exec(SOONER);
+  const jd = async args => (await one(`select public.prune_job_log_details(${args}) r`)).r;
+  assert.match((await jd('2,true')).error, /at least 3/);
+  const offered = (await rows(`select log_id from v_prunable_job_log_details
+    where logged_at < now()-interval '3 days'`)).map(r => Number(r.log_id));
+  for (const id of [c9, s5, jYoung]) assert.ok(offered.includes(id), `${id} is offered`);
+  for (const id of [c5, s2, j9, jErr, jArch, jAsset, jSince]) assert.ok(!offered.includes(id), `${id} stays`);
+  const moved5 = (await one(`select detail_moved m from v_prunable_job_log_details where log_id=$1`, [s5])).m;
+  const was5 = (await one(`select detail::text d from ingest_log where log_id=$1`, [s5])).d;
+  assert.equal(moved5, was5);
+  const clockWeek = `select log_id,detail::text d from ingest_log where job='P6.1_clock' and logged_at > now()-interval '7 days'`;
+  await db.exec(`create table clock_week as ${clockWeek}`);
+  assert.equal((await jd('3,true')).would_delete, offered.length);
+  assert.equal((await jd(`3,false,null,${offered.length + 1}`)).ok, false);
+  assert.equal((await jd(`3,false,null,${offered.length}`)).deleted, offered.length);
+  await same(clockWeek, 'select * from clock_week');
+  assert.equal((await one(`select detail::text d from ingest_log where log_id=$1`, [s5])).d, '{}');
   await db.close();
   console.log('payload-strips: ok');
 })().catch(e => { console.error(e); process.exit(1); });
