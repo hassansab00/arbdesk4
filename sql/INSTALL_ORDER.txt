@@ -433,6 +433,9 @@ ad4_labels_and_polls_leave.sql
 # the last price of a band settled over 35 days ago and banked (26 Dec):
 # replaces a view of ad4_band_price_marks.sql, after its window file.
 ad4_old_prices_leave.sql
+# finished paper plans' quotes at 7 days and job-log details at 3 (26 Dec):
+# replaces two views and a prune of the paper ledger and payload strip files.
+ad4_old_details_leave_sooner.sql
 # fact_forecast_outcome keeps 46 days; older rows leave through the verified
 # archive, fact_forecast_outcome_compact keeps the columns the whole-history
 # readers read of each, and those readers (ad4_18, ad4_31/20260913100000,

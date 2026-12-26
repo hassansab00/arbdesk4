@@ -527,15 +527,21 @@ def _publish(root, token, destination, paths, message):
 #   checkpoint_rows deletes calls whose context keys
 #   checkpoint_context_payloads exported (27 Dec)              -> checkpoint_context_
 #                                                                 payloads first
+#   any prune that takes a row naming a model version, and
+#   model_configs, which empties one's config, puts labels into
+#   model_labels' set (26 Dec: 14,733 exported, 14,936 after
+#   probabilities went, refused)                              -> model_labels
+#                                                                before all
+PRUNE_FIRST = ("model_labels",)
 PRUNE_BEFORE = {"ladders": ("books",), "books": ("edges",), "probabilities": ("edges",),
                 "signal_payloads": ("signal_inputs",),
                 "checkpoint_context_payloads": ("checkpoint_rows",)}
 
 
 def prune_order(names):
-    """`names` in name order, except that each dataset in PRUNE_BEFORE comes
-    before the datasets whose prunes would move its set."""
-    order = sorted(names)
+    """`names` in name order, except that PRUNE_FIRST leads and each dataset in
+    PRUNE_BEFORE comes before the datasets whose prunes would move its set."""
+    order = sorted(names, key=lambda n: (n not in PRUNE_FIRST, n))
     moved = True
     while moved:
         moved = False

@@ -408,7 +408,7 @@ TABLES = {
     # seven, or rewritten by its writer), so each file name carries its
     # content.
     #
-    # The job log's detail, 7 days after logged_at: never the newest row of a
+    # The job log's detail, 3 days after logged_at: never the newest row of a
     # job and status, an archive receipt (archived_through, asset), the trade
     # ingest mark (since), a row in the pipeline panel's newest 400, or a row
     # the job_log dataset deletes whole (prunable_after more than 15 days
@@ -425,10 +425,10 @@ TABLES = {
         "tag": "job-log-details-archive",
         "columns": ["log_id", "job", "status", "logged_at", "prunable_after",
                     "detail_sha256", "detail_moved", "detail_moved_sha256"],
-        # 7, wanted and floor: v_run_arrivals reads the clock's last 7 days;
-        # prune_job_log_details refuses under 7.
-        "keep_days": 7,
-        "min_keep_days": 7,
+        # 3, wanted and floor (26 Dec; 7 before): v_run_arrivals reads the
+        # clock's last 7 days, and the view keeps those rows 8 days itself.
+        "keep_days": 3,
+        "min_keep_days": 3,
         "mirror_first": True,
         "needs_feature_cache": False,
         # NOT MEASURED: 16.7 MiB on the 21 Dec storage receipt is the table
