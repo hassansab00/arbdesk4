@@ -50,6 +50,8 @@
     "../components/RegressionAudit.tsx",
     "../lib/freezeLedger.ts",
     "../app/api/freeze-ledger/route.ts",
+    "../lib/polythermDaily.ts",
+    "../app/api/polytherm-daily/route.ts",
     "../lib/allCityNo.ts",
     "../app/api/all-city-no/route.ts"
   ]

@@ -4135,6 +4135,13 @@ Measured 26 Dec: 574.4 MiB at 06:10 UTC, 549.0 at 06:29, 547.7 at about 08:05
 `payload_receipts` 43,608, `guarded_payload_receipts` 10,248,
 `paper_order_payloads` 555 and `paper_activity_payloads` 240 among them.
 
+## Every city gets a day-ahead call, and PolyTherm's daily calls are on Predictive (26 Dec 2026)
+
+- **32 of 47 cities.** City accuracy opened on Day ahead, where 15 Asia-Pacific cities have had no call on any date from 12 Nov to 25 Dec (counted in the private archive's `fact_checkpoint_outcome`). That call is made at 09:00 city time the day before, 01:00 UTC or earlier for them, and P0.2 first stored the market at 04:20 UTC. Evening before had 47 of 47 on every settled date 17 to 23 Dec.
+- `n8n/P0.2_market_discovery.template.json`: from the 15:00 UTC runs on, discovery also asks for the day after tomorrow for cities whose 09:00 comes before the morning run. Polymarket listed 27 Dec at 05:12 UTC on 25 Dec. The live n8n workflow needs the same change; it was not changed by this PR. No missed call is written afterwards.
+- Predictive opens on Evening before, and City accuracy names the cities with no call and why.
+- **PolyTherm stuck at 3 Dec.** The panel read a file exported from an outside runner whose last scheduled call was for 3 Dec. The model ArbDesk4 runs itself (`ad4-ptw-d1eve-v1`, since 20 Dec) was scored but only shown inside FreezeLedger. `/api/polytherm-daily` and `PolythermDaily` now show its calls, winners and reasons for no call, beside ArbDesk4 and the market favourite on the same city-days. The old runner's record stays under History.
+
 ### Old plan quotes and job-log details leave sooner; labels prune first (26 Dec 2026)
 
 - **First run after #641** (archive run 51922325803, 26 Dec 08:32 to 08:50 UTC, started by hand).
