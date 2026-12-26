@@ -29,10 +29,12 @@ from ptw import contract
 POLICY = 'ad4-ptw-d1eve-v1'
 CHECKPOINT = 'd1_eve'
 FREEZE_LOCAL = (-1, 18, 0)        # the same clock as scripts/tick.py FIXED_LOCAL['d1_eve']
+AHEAD_MIN = 190                   # `ahead` asks for a city's cycles from this long before its freeze (three hourly runs)
 GRACE_MIN = 75                    # the same window the checkpoint trigger enforces
 TRAIN_FIRST_LAG = 32              # labels from D-32 ...
 TRAIN_LAST_LAG = 2                # ... through D-2, inclusive (the pinned loader)
 FORWARD = 'available-at-freeze'   # cycles fetched at the city's own freeze
+AHEAD = 'available-before-freeze'  # the same cycle order, fetched up to AHEAD_MIN before the freeze
 BACKFILL = 'polytherm-d1-latest'  # the original D-1 12Z/06Z/00Z order, fetched later (training only)
 
 
@@ -97,6 +99,31 @@ def due(now, stations, target_dates, written):
             if lo < utc <= now and (station[0], str(target)) not in written:
                 out.append((station, str(target), local, utc))
     return out
+
+
+def upcoming(now, stations, target_dates):
+    """The same tuples for freezes in the next AHEAD_MIN minutes."""
+    out = []
+    for station in stations:
+        for target in target_dates:
+            local, utc = freeze_time(target, station[3])
+            if now < utc <= now + dt.timedelta(minutes=AHEAD_MIN):
+                out.append((station, str(target), local, utc))
+    return out
+
+
+def off_the_hour(zone, day):
+    """True when the zone's local midnight is not a whole UTC hour (Lucknow: +5:30)."""
+    return local_day_start(day, zone).minute != 0
+
+
+def best_input(fresh, ahead):
+    """The input a forecast is made from: the one fetched at the freeze unless it lacks a family
+    and the one fetched before the freeze has more of them."""
+    if ahead is None or fresh.get('complete'):
+        return fresh
+    more = (bool(ahead.get('complete')), len(ahead.get('maxima_c') or {})) > (False, len(fresh.get('maxima_c') or {}))
+    return ahead if more else fresh
 
 
 # --------------------------------------------------------------------------
@@ -191,9 +218,10 @@ def training_window(target):
 def training_rows(engine, inputs, label_map, target, cutoff, cities):
     """Rows for target D: D-32..D-2, complete inputs, labels available before the cutoff.
 
-    A forward input (fetched at the freeze) is preferred to a backfilled one
-    for the same city-day, then a complete attempt to an incomplete one, then
-    the latest attempt (20261225090000); the mix is returned with the exclusions.
+    For one city-day a complete input is preferred to an incomplete one, then
+    one fetched at the freeze to one fetched up to three hours before it, then
+    either to a backfilled one, then the latest attempt (20261225090000); the
+    mix is returned with the exclusions.
     """
     first, last = training_window(target)
     best = {}
@@ -202,7 +230,7 @@ def training_rows(engine, inputs, label_map, target, cutoff, cities):
         if not first <= d <= last or row['city_key'] not in cities or row.get('policy_version') != POLICY:
             continue
         key = (row['city_key'], str(d))
-        rank = (0 if row.get('cycle_policy') == FORWARD else 1, 0 if row.get('complete') else 1,
+        rank = (0 if row.get('complete') else 1, {FORWARD: 0, AHEAD: 1}.get(row.get('cycle_policy'), 2),
                 -int(row.get('attempt') or 1))
         if key not in best or rank < best[key][0]:
             best[key] = (rank, row)
