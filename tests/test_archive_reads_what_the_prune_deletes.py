@@ -287,7 +287,7 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_signal_inputs_export":         "ad4_94_prune_signal_inputs.sql",
         "v_forecast_models_export":       "ad4_95_prune_forecast_models.sql",
         # re-stated with the frozen marks (26 Dec)
-        "v_prunable_band_probabilities":  "ad4_band_price_marks.sql",
+        "v_prunable_band_probabilities":  "ad4_old_prices_leave.sql",
         "v_prunable_city_correlation":    "ad4_prune_city_correlation.sql",
         "v_forecast_variables_export":    "ad4_prune_forecast_payloads.sql",
         "v_model_payloads_export":        "ad4_prune_forecast_payloads.sql",

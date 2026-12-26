@@ -578,5 +578,54 @@ const at = (day, hhmm, tz) => `(((current_date + ${day})::timestamp + interval '
   assert.ok((await asRole('anon', 'select count(*) as n from public.v_probability_reliability'))[0].n >= 0);
   console.log('PASS: price-marks-window: the readers keep 31 days, older marks leave and are not frozen again');
 
+  // ------------------------------- a long-settled band's last price (26 Dec)
+  {
+  // old-prices-leave: applied over everything above.
+  const OLD = src('supabase/migrations/20261231100000_old_prices_leave.sql');
+  assert.equal(OLD, src('sql/ad4_old_prices_leave.sql'), 'the migration is sql/ad4_old_prices_leave.sql byte for byte');
+  // Market 9, 40 days back: 91 banked and marked by day, 92 not banked, 93
+  // banked and cited by an edge. Market 10, 34 days back: 101 banked, inside.
+  await db.exec(`insert into public.markets values
+      ('${mid(9)}', 'london', current_date - 40), ('${mid(10)}', 'london', current_date - 34);
+    insert into public.bands values
+      ('${uid(91)}', '${mid(9)}', null, 20, true, false, 'a'), ('${uid(92)}', '${mid(9)}', 20, 21, false, false, 'b'),
+      ('${uid(93)}', '${mid(9)}', 21, null, false, true, 'c'), ('${uid(101)}', '${mid(10)}', null, 20, true, false, 'a');
+    insert into public.band_probabilities (prob_id, band_id, computed_at, raw_prob)
+      values (9101, '${uid(91)}', now() - interval '42 days', 0.4), (9102, '${uid(91)}', now() - interval '41 days', 0.4),
+             (9201, '${uid(92)}', now() - interval '41 days', 0.4), (9301, '${uid(93)}', now() - interval '41 days', 0.2),
+             (10101, '${uid(101)}', now() - interval '35 days', 0.4);
+    insert into public.fact_band_outcome (band_id, city_key, for_date, settled_yes) values
+      ('${uid(91)}', 'london', current_date - 40, true), ('${uid(93)}', 'london', current_date - 40, false),
+      ('${uid(101)}', 'london', current_date - 34, true);`);
+  await db.exec(`insert into public.edges (edge_id, prob_id) values (999301, 9301)`);
+  const offers = async () => (await db.query('select prob_id from public.v_prunable_band_probabilities order by 1')).rows.map((r) => Number(r.prob_id));
+  const before = await offers();
+  for (const id of [9102, 9201, 9301, 10101]) assert.ok(!before.includes(id), `${id} is held by the rule as it was`);
+  for (const r of Object.keys(MOVES)) {
+    await db.exec(`drop table if exists public.w_${r}; create table public.w_${r} as select * from public.${r}`);
+  }
+  await db.exec(OLD);
+  await db.exec(OLD); // re-runnable
+  const after = await offers();
+  assert.deepEqual(before.filter((id) => !after.includes(id)), [], 'nothing offered before is held now');
+  assert.ok(after.includes(9101) && after.includes(9102), 'a long-settled banked band leaves whole');
+  assert.ok(!after.includes(9201), 'a band not banked keeps its price at any age');
+  assert.ok(!after.includes(9301), 'a price an edge cites stays');
+  assert.ok(!after.includes(10101), 'inside 35 days the last price stays');
+  const extra = after.filter((id) => !before.includes(id));
+  assert.equal(await n(`select count(*) as n from public.band_probabilities p join public.bands b using (band_id)
+      join public.markets m using (market_id) where p.prob_id in (${extra.join(',')}) and m.resolution_date >= current_date - 35`), 0,
+    'only markets older than 35 days let more go');
+  const cutP = async (args) => (await asRole('service_role', `select public.prune_band_probabilities(${args}) as r`))[0].r;
+  const count = await n('select count(*) as n from public.v_prunable_band_probabilities where resolution_date < current_date - 3');
+  assert.equal((await cutP(`3, false, null, ${count + 1}`)).ok, false, 'a wrong count deletes nothing');
+  assert.equal((await cutP(`3, false, null, ${count}`)).deleted, count);
+  for (const r of Object.keys(MOVES)) {
+    assert.equal(await diff(`public.${r}`, `public.w_${r}`), 0, `old prices: ${r} changed when they left`);
+  }
+  assert.equal((await db.query(`select has_table_privilege('anon', 'public.v_prunable_band_probabilities', 'select') as ok`)).rows[0].ok, false);
+  console.log('PASS: old-prices-leave: a banked band over 35 days old leaves whole and no reader changes');
+  }
+
   console.log('PASS: band-price-marks: the five whole-history readers return the old rows before any freeze, after the prune that froze the marks and deleted their rows, and for a band banked late; the view offers the old set plus the due bands\' pre-day, eve and priced rows and the due city-days\' published ladder, never a newest row, an edge\'s row, a disagreeing ladder or an unbanked band\'s own rows; ties by prob_id; the marks are written once and refuse an edit; the prune keeps its floor, its verified count and the mirror, and rolls back an unmarked freeze or a different delete; options kept, anon reads the same; service role only; re-runnable');
 })().catch((e) => { console.error(e); process.exit(1); });

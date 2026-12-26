@@ -4103,6 +4103,38 @@ last rewrite round's receipt read 589.2 (25 Dec 10:27Z). The free plan's 500 MB 
 - The migration compares the three settlement views before and after, both ways, and rolls back on one row.
 - Space freed: not measured until the rewrite receipts of 26 Dec.
 
+## The last price of a long-settled band leaves (26 Dec 2026)
+
+`sql/ad4_old_prices_leave.sql` (migration `20261231100000`). `v_prunable_band_probabilities`
+never offered a band's newest row, so 36,562 of 61,301 `band_probabilities` rows
+(24 Dec) were of markets more than 30 days old. A market dated more than 35 days
+ago whose band `fact_band_outcome` holds may now let them go; an unbanked band, a
+price an edge cites and a published ladder without a mark stay. The archive
+dataset (`probabilities`), its count check and its floor are unchanged. Rows
+and bytes freed: not measured until the archive run of 27 Dec 02:36 UTC.
+
+**Settled paired YES/NO records leave from 5 days old instead of 9**
+(`20261231110000_original_sides_seal_from_four_days.sql`; `SEAL_WAIT_DAYS` 4,
+`SEAL_PARTS_PER_RUN` 4). Nothing is collected less. A call still needs a
+verified venue payout more than a day old, terminal and paid orders, and a
+retirement at least 12 hours after its part was registered. The daily
+re-check of days 5 to 7 stops for observation-only calls both venues had
+resolved. Space freed: not measured yet.
+
+**The 30-day views and the two stopped learners.** `scripts/calibration.py` reads
+`v_calibration_evidence` and `scripts/hit_tournament.py` asks `v_hit_ladders` for
+120 days; both views return 31 days since #633. Both steps have been switched
+off in `pipeline_daily.yml` since the WXPredict build (`if: false`), so no price
+was affected. Before either is turned back on it must read the older marks
+from the archive (`data/archive/band_price_marks`, 49,236 rows, 15 Apr to
+20 Nov), as `scripts/forecast_history.py` does for forecasts.
+
+Measured 26 Dec: 574.4 MiB at 06:10 UTC, 549.0 at 06:29, 547.7 at about 08:05
+(the free plan's 500 MB is about 477 MiB). The archive run of 26 Dec 02:36 UTC
+(run 51884870258) finished with every prune's count matching its verified file,
+`payload_receipts` 43,608, `guarded_payload_receipts` 10,248,
+`paper_order_payloads` 555 and `paper_activity_payloads` 240 among them.
+
 ### Old model labels and the station-poll log leave (26 Dec 2026)
 Hassan, 25 Dec: "it needs to be done before dec 28 so keep moving".
 

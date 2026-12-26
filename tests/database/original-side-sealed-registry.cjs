@@ -11,6 +11,7 @@ const root=path.resolve(__dirname,'../..');
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');
 const MIG=read('supabase/migrations/20261213230000_original_side_sealed_registry.sql');
 const BY_DAY=read('supabase/migrations/20261231050000_original_sides_seal_by_day.sql');
+const FOUR=read('supabase/migrations/20261231110000_original_sides_seal_from_four_days.sql');
 // The real table shapes and their RLS/immutability loop, as the feature's own
 // migration creates them (everything before its functions).
 const TABLES=read('supabase/migrations/20261111214539_original_call_side_evidence.sql').split('-- Numeric finance is shared')[0];
@@ -232,6 +233,25 @@ const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
   assert.equal((await register(part)).r.duplicate,true,'a part sealed by whole week still registers again unchanged');
   assert.ok((await one(`select max(sealed_before)<=current_date-8 ok from arbdesk_private.private_original_side_sealed_parts`)).ok);
   for(const role of ['anon','authenticated'])await assert.rejects(()=>as(role,()=>q('select public.plan_original_side_seal_v1(current_date-8,10)')),/permission denied/);
+  // From four days old (20261231110000): the same calls, sooner; every other refusal stands.
+  const beforeFour=await counts();
+  await db.exec(FOUR);await db.exec(FOUR);
+  assert.deepEqual(await counts(),beforeFour,'the migration touches no row');
+  const N=await seed('n',today,-5,'filled',['verified_binary']),O=await seed('o',today,-4,'filled',['verified_binary']);
+  const P=await seed('p',today,-5,'none',['verified_binary','disputed']),R=await seed('r',today,-5,'working',['verified_binary']);
+  await assert.rejects(()=>q('select public.plan_original_side_seal_v1(current_date-3,10)'),/seal_window_too_recent/);
+  assert.deepEqual(await sealable('current_date-3'),[],'a cutoff inside the last 4 days seals nothing');
+  const now=await sealable('current_date-4');
+  assert.ok(now.includes(N)&&now.includes(L),'a settled call five days old may be sealed');
+  for(const [id,why] of [[O,'four days old'],[P,'its newest settlement is disputed'],[R,'an open order'],[C,'an open order'],[D,'unverified'],[E,'open allocation'],[G,'no payout entry']])
+   assert.ok(!now.includes(id),why);
+  for(const id of [O,P,R])await assert.rejects(async()=>register(fresh({calls:[id],period:await label(id),part_number:19})),/call_not_sealable/);
+  const left=new Set();
+  for(let i=0;i<4;i++){const d=(await one(`select public.plan_original_side_seal_v1(current_date-4,10) p`)).p;if(!d.period)break;
+   assert.equal((await register(fresh({calls:d.calls,period:d.period,part_number:d.part_number,tables:d.tables}))).r.duplicate,false);d.calls.forEach(c=>left.add(c));}
+  assert.ok(left.has(N)&&left.has(L));assert.equal((await register(part)).r.duplicate,true,'an older part still registers again unchanged');
+  for(const f of ['arbdesk_private.original_side_sealable(date)','public.plan_original_side_seal_v1(date,integer)','public.register_original_side_sealed_v1(jsonb)'])
+   assert.deepEqual(await one(`select has_function_privilege('anon',$1,'execute') a,has_function_privilege('authenticated',$1,'execute') b,has_function_privilege('service_role',$1,'execute') c`,[f]),{a:false,b:false,c:true},f);
   console.log('original-side sealed registry: capacity and existing definitions unchanged, eligibility, outside-recomputed digests, refusals, idempotent retry, append-only service grants passed');
  }finally{await db.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

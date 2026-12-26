@@ -59,15 +59,16 @@ SEALING_VARIABLE = 'AD4_ORIGINAL_SIDE_SEALING'
 # Design bounds, not measurements: the web reader's limits for one part and
 # for the list (web/lib/privateHistory.ts), the registry's calls per part
 # (register_original_side_sealed_v1), and plan_original_side_seal_v1's
-# refusal of a window newer than eight days.
+# refusal of a window newer than four days.
 PART_COMPRESSED_LIMIT = 8 * 1024 * 1024
 PART_RAW_LIMIT = 32 * 1024 * 1024
 SEALED_ENTRY_LIMIT = 5000
 SEAL_CALL_LIMIT = 500
-SEAL_WAIT_DAYS = 8
+SEAL_WAIT_DAYS = 4
 # Design choice, not a measurement: each part costs one full restore and one
 # commit, so a nightly run seals at most this many and leaves the rest for later.
-SEAL_PARTS_PER_RUN = 2
+# 4 from 26 Dec: moving the wait from 8 days to 4 leaves four more days to seal.
+SEAL_PARTS_PER_RUN = 4
 # Stage D (supabase/migrations/20261218120000_original_side_retire_sealed.sql):
 # a registered part's observation-only calls leave the live tables. Only with
 # sealing on and AD4_PRIVATE_RETIREMENT on; the database refuses a part

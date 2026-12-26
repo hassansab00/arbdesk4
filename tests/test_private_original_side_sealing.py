@@ -99,7 +99,8 @@ class SealingSource(Source):
             return self.v2_membership()
         if name == 'plan_original_side_seal_v1':
             before = dt.date.fromisoformat(args['p_before'])
-            assert before <= TODAY - dt.timedelta(days=8) and 1 <= args['p_limit'] <= 500
+            # from four days old since 20261231110000
+            assert before <= TODAY - dt.timedelta(days=4) and 1 <= args['p_limit'] <= 500
             dates = {c['call_id']: c['target_date'] for c in self.data['original_side_calls']}
             # by day since 20261231050000: a day old enough leaves before its week is whole
             open_calls = [c for c in self.sealable if c not in self.sealed_calls() and dates[c] < str(before)]
