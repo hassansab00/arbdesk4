@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { useQuery } from '@/lib/useQuery';
 import { DataState } from '@/components/DataState';
 import { fmtDateTime } from '@/lib/time';
-import { HORIZONS, CityReport, rankCities, recentCityScores, evidenceWords, timingView, timingReason, readinessWords } from '@/lib/cityValidation';
+import { HORIZONS, CityReport, rankCities, recentCityScores, citiesWithoutCalls, evidenceWords, timingView, timingReason, readinessWords } from '@/lib/cityValidation';
 import Explain from './Explain';
 
 type Row = { city_key: string; checkpoint: string; scope: string; as_of: string; report: CityReport };
@@ -33,6 +33,7 @@ export default function CityPredictionValidation({ cities, moment, setMoment }: 
   const allTotal = [...allOf.values()].reduce((a,r)=>({hits:a.hits+Number(r.model_hits||0),n:a.n+Number(r.city_days||0)}),{hits:0,n:0});
   const ranked = rankCities((q.data ?? []).map(r=>timingView(r.report,strict)));
   const recent = recentCityScores(ranked);
+  const without = strict || scope !== 'served' || horizon === 'overall' ? null : citiesWithoutCalls(ranked, horizon);
   const asOf = q.data?.map(r=>r.as_of).sort()[0];
   const period = q.data?.[0]?.report;
   const overdue = asOf && Date.now()-Date.parse(asOf)>36*3600000;
@@ -97,6 +98,7 @@ export default function CityPredictionValidation({ cities, moment, setMoment }: 
     <DataState relation="v_city_prediction_validation" loading={q.loading} error={q.error} truncated={q.truncated}
       isEmpty={!q.data?.length} emptyTitle="City validation awaiting its first run"
       emptyBody="The validation job publishes every active city, including cities with no eligible settled calls." onRetry={q.refresh}>
+      {without && <p role="status" className="text-xs text-warn">{without.names.length} of {cities.length} cities have no call here: {without.names.join(', ')}. {without.why}</p>}
       {!!recent.length && <div className="overflow-x-auto rounded border border-border p-3">
         <h3 className="mb-2 text-xs font-semibold">Recent daily results · selected cities and horizon</h3>
         <table className="w-full text-xs"><thead className="text-muted"><tr>

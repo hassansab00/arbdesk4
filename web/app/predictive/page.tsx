@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { useQuery } from "@/lib/useQuery";
 import { readAllRows } from "@/lib/readAll";
 import { DataState } from "@/components/DataState";
-import PolythermModel from "@/components/PolythermModel";
+import PolythermDaily from "@/components/PolythermDaily";
 import PredictiveSectionNav from "@/components/PredictiveSectionNav";
 import PredictiveAccuracyGuide from "@/components/PredictiveAccuracyGuide";
 import PredictionHindsight from "@/components/PredictionHindsight";
@@ -178,7 +178,8 @@ function PredictiveContent() {
      browser only; nothing about it reaches the database. */
   const [scope, setScope] = useState<Scope>("all");
   const [custom, setCustom] = useState<string[]>([]);
-  const [moment, setMoment] = useState<string>("day_ahead");
+  // Evening before first: it is the call Hassan trades, and it covers every city.
+  const [moment, setMoment] = useState<string>("d1_eve");
   useEffect(() => {
     try {
       const saved = JSON.parse(window.localStorage.getItem("predictive.custom") ?? "[]");
@@ -783,7 +784,7 @@ function PredictiveContent() {
         moment={moment} setMoment={setMoment} />
       </div>
 
-      <PolythermModel />
+      <PolythermDaily />
       <div id="predictive-predictors" className="scroll-mt-20" tabIndex={-1}>
         <PredictionLineup cities={selected} />
       </div>

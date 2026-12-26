@@ -1965,6 +1965,61 @@ def test_a_truncating_cap_drops_backfill_and_keeps_today():
         f"the cap ate the live day: {sorted(dates)}"
 
 
+EAST_AND_WEST = [
+    {"city_key": "tokyo", "unit": "C", "icao": "RJTT", "timezone": "Asia/Tokyo"},
+    {"city_key": "wellington", "unit": "C", "icao": "NZWN", "timezone": "Pacific/Auckland"},
+    {"city_key": "karachi", "unit": "C", "icao": "OPKC", "timezone": "Asia/Karachi"},
+    {"city_key": "london", "unit": "C", "icao": "EGLC", "timezone": "Europe/London"},
+    {"city_key": "seattle", "unit": "F", "icao": "KSEA", "timezone": "America/Los_Angeles"},
+    {"city_key": "nowhere", "unit": "C", "icao": "XXXX"},
+]
+
+
+def _p02_days(**config):
+    import datetime
+
+    def m(plan):
+        plan["seed"]["Check schedule"] = {"run": True, "reason": "manual"}
+        plan["seed"]["Load cities"] = EAST_AND_WEST
+        plan["seed"]["Config"] = {
+            **plan["seed"]["Config"],
+            "slug_template": "highest-temperature-in-{city}-on-{month}-{day}-{year}",
+            "event_url_template": "https://gamma-api.polymarket.com/events?slug={slug}",
+            "city_slug_overrides": "{}", "days_ahead": "2", "days_back": "0", **config}
+        plan["run"] = [{"node": "Build requests", "input": "Load cities", "show": 4000}]
+    r = run_with("P0.2_market_discovery.template.json", "plan_P0.2_market_discovery.json", m)
+    assert r["ok"], r
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    return [((datetime.date.fromisoformat(i["for_date"]) - today).days, i["city_key"])
+            for i in r["outputs"]["Build requests"]]
+
+
+def test_the_late_runs_also_ask_for_the_day_after_tomorrow_where_nine_comes_first():
+    """Tokyo's 09:00 day-ahead call is 00:00 UTC and discovery first stored the
+    market at 04:20 UTC, so 15 of 47 cities never had one."""
+    got = _p02_days(early_from_hour_utc="0")
+    assert [c for d, c in got if d == 2] == ["tokyo", "wellington", "karachi"]
+    assert [c for d, c in got if d == 0] == [c for d, c in got if d == 1] \
+        == [c["city_key"] for c in EAST_AND_WEST]
+
+
+def test_the_morning_runs_ask_for_today_and_tomorrow_only():
+    assert {d for d, _ in _p02_days(early_from_hour_utc="24")} == {0, 1}
+
+
+def test_the_early_days_come_before_a_backfill_and_after_the_live_ones():
+    days = [d for d, _ in _p02_days(early_from_hour_utc="0", days_back="1")]
+    assert list(dict.fromkeys(days)) == [0, 1, 2, -1]
+
+
+def test_discovery_reads_the_city_clock_and_starts_early_at_fifteen():
+    nodes = {n["name"]: n["parameters"] for n in json.load(open(os.path.join(
+        ROOT, "n8n", "P0.2_market_discovery.template.json")))["nodes"]}
+    assert "timezone" in nodes["Load cities"]["url"]
+    rows = {r["name"]: r["value"] for r in nodes["Config"]["assignments"]["assignments"]}
+    assert rows["early_from_hour_utc"] == "15"
+
+
 # ------------------------------------------------------------------ P0.3 ---
 # P0.3 logged 'ok' unless more bands failed than were written. On 9 Oct
 # 03:27Z (execution 9899) 63 of 1,188 bands got no row - all 129 failed

@@ -1,5 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
-const {rankCities,recentCityScores,evidenceWords,HORIZONS,timingView,captureDelay,timingReason,readinessWords}=require('../.route-test/lib/cityValidation');
+const {rankCities,recentCityScores,citiesWithoutCalls,evidenceWords,HORIZONS,timingView,captureDelay,timingReason,readinessWords}=require('../.route-test/lib/cityValidation');
 test('ranking retains missing evidence and does not mutate source',()=>{
  const rows=[{display_name:'empty',n:0,hit_rate:null},{display_name:'b',n:20,hit_rate:.5},{display_name:'a',n:30,hit_rate:.5},{display_name:'top',n:2,hit_rate:1}];
  assert.deepEqual(rankCities(rows).map(r=>r.display_name),['top','a','b','empty']);assert.equal(rows[0].display_name,'empty');
@@ -50,4 +50,11 @@ test('readiness distinguishes sample requirements from passed validation',()=>{
  const thin={sample_ready:false,validation_window_days:14,counts:[{name:'older training dates',available:0,required:20,missing:20}]};
  assert.match(readinessWords(thin),/0\/20 \(20 missing\)/);
  assert.match(readinessWords({...thin,sample_ready:true}),/validation must still pass/);
+});
+test('cities with no call are named with the reason, and pending ones are not called missing',()=>{
+ const rows=[{display_name:'Tokyo',n:0,pending:0},{display_name:'Busan',n:0,pending:0},{display_name:'London',n:5,pending:0},{display_name:'Paris',n:0,pending:2}];
+ const day=citiesWithoutCalls(rows,'day_ahead');
+ assert.deepEqual(day.names,['Busan','Tokyo']);assert.match(day.why,/09:00 city time the day before/);
+ assert.doesNotMatch(citiesWithoutCalls(rows,'noon').why,/Asia/);
+ assert.equal(citiesWithoutCalls([rows[2]],'day_ahead'),null);
 });

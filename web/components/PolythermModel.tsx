@@ -38,8 +38,8 @@ export default function PolythermModel(){
   const response=await operatorFetch('/api/polytherm?'+params);const data=await response.json();return response.ok?{data,error:null}:{data:null,error:{message:data.error||'PolyTherm read failed.'}};
  },[date,view,session],300000);
  const data=q.data,saved=data?.rows.filter(r=>r.id).length??0,scored=data?.rows.filter(r=>['hit','miss'].includes(r.settlement.outcome)).length??0;
- return <section id="predictive-polytherm" tabIndex={-1} className="scroll-mt-20 space-y-3 rounded-lg border border-border bg-panel p-4">
-  <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">PolyTherm · daily paper model</h2><button className="text-xs text-accent" onClick={q.refresh}>Refresh PolyTherm</button></div>
+ return <section className="space-y-3 rounded border border-border p-3">
+  <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">PolyTherm · old outside runner</h2><button className="text-xs text-accent" onClick={q.refresh}>Refresh PolyTherm</button></div>
   <Explain><p className="text-xs text-muted">The existing private pipeline fits weather and residual pattern / Markov models, learns mixture weights and calibrates separately. This panel reads its frozen outputs; it does not blend PolyTherm into ArbDesk4’s existing predictions. No orders or fills.</p></Explain>
   <div className="flex flex-wrap items-center gap-3 text-xs"><label>Forecast date <select className="input" aria-label="PolyTherm forecast date" value={date} onChange={e=>setDate(e.target.value)}><option value="">Latest saved date</option>{data?.dates.slice().reverse().map(d=><option key={d}>{d}</option>)}</select></label>
    <label>Call origin <select className="input" aria-label="PolyTherm call origin" value={view} onChange={e=>setView(e.target.value)}><option value="original">Original scheduled calls</option><option value="manual">Separate manual / session updates</option></select></label></div>
