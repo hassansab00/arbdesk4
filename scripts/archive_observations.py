@@ -471,6 +471,50 @@ TABLES = {
         "reclaim": False,
         "reclaim_note": "every row stays, nothing deleted; the space comes back at the table rewrites",
     },
+    # The labels no row names any more, 7 days after they were made (26 Dec).
+    # Before "probabilities" and "band_price_marks": pruning a price can free
+    # its label, and the count must be the one the export saw.
+    "model_labels": {
+        "table": "model_versions",
+        "read_from": "v_prunable_model_labels",
+        "pk": "version_id",
+        "cutoff_col": "created_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_model_labels",
+        "tag": "model-labels-archive",
+        "columns": ["version_id", "kind", "label", "created_at", "record"],
+        "keep_days": 7,
+        "min_keep_days": 7,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        "bytes_per_row": None,
+        "pk_is_exported_because": "archived prices name their label by version_id",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "the dated rewrite rounds and routine autovacuum",
+    },
+    # The station-report study's questions (26 Dec). focus_obs_day() reads one
+    # day; focus_obs_reports, the reports themselves, stay.
+    "focus_polls": {
+        "table": "focus_obs_polls",
+        "read_from": "v_prunable_focus_polls",
+        "pk": "request_id",
+        "cutoff_col": "asked_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_focus_polls",
+        "tag": "focus-polls-archive",
+        "columns": ["request_id", "source", "stations", "asked_at", "answered_at", "status_code", "timed_out",
+                    "error", "n_reports", "n_new", "read_at", "n_asked", "books_error"],
+        "keep_days": 2,
+        "min_keep_days": 2,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        "bytes_per_row": None,
+        "pk_is_exported_because": "focus_obs_reports.first_request_id names the question that first saw a report",
+        "content_addressed": True,
+        "reclaim": False,
+        "reclaim_note": "the dated rewrite rounds and routine autovacuum",
+    },
     # A model version's config, 2 days after it was made. Nothing reads config
     # (the lookup and the views read kind and label, which stay); the mirror
     # copies the table by created_at the night after. Research capture is off

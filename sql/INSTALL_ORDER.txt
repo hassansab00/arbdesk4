@@ -427,6 +427,9 @@ ad4_archive_receipts_leave.sql
 # views and prune it re-states, ad4_18 (fact_band_prob) and
 # ad4_paper_engine_columns.sql (idx_signals_dedupe).
 ad4_shrink_without_removing.sql
+# Old model labels and the station-poll log leave (26 Dec). After every table
+# whose rows name a model version.
+ad4_labels_and_polls_leave.sql
 # fact_forecast_outcome keeps 46 days; older rows leave through the verified
 # archive, fact_forecast_outcome_compact keeps the columns the whole-history
 # readers read of each, and those readers (ad4_18, ad4_31/20260913100000,
