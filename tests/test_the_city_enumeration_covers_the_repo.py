@@ -151,6 +151,7 @@ SQL_RECORD = {
     "sql/ad4_80_prune_edge_history.sql",
     "sql/ad4_edge_marks_archive.sql",
     "sql/ad4_band_price_marks_window.sql",
+    "sql/ad4_old_prices_leave.sql",  # which old prices leave (26 Dec): historical, retired cities included
     "sql/ad4_16_nws.sql", "sql/ad4_17_city_stats.sql", "sql/ad4_19_stats_cache.sql",
     "sql/ad4_21_weather_features.sql", "sql/ad4_23_reasoning.sql",
     "sql/ad4_26_temp_trend.sql", "sql/ad4_28_feature_cache.sql",
@@ -208,6 +209,8 @@ MIGRATION_RECORD = {
     "supabase/migrations/20261223100000_call_record_history.sql":
         "Historical or diagnostic city lookup",
     "supabase/migrations/20261227150000_band_price_marks.sql":
+        "Historical or diagnostic city lookup",
+    "supabase/migrations/20261231100000_old_prices_leave.sql":
         "Historical or diagnostic city lookup",
     "supabase/migrations/20261226120000_forecast_history_3.sql":
         "Historical or diagnostic city lookup",

@@ -430,6 +430,9 @@ ad4_shrink_without_removing.sql
 # Old model labels and the station-poll log leave (26 Dec). After every table
 # whose rows name a model version.
 ad4_labels_and_polls_leave.sql
+# the last price of a band settled over 35 days ago and banked (26 Dec):
+# replaces a view of ad4_band_price_marks.sql, after its window file.
+ad4_old_prices_leave.sql
 # fact_forecast_outcome keeps 46 days; older rows leave through the verified
 # archive, fact_forecast_outcome_compact keeps the columns the whole-history
 # readers read of each, and those readers (ad4_18, ad4_31/20260913100000,
