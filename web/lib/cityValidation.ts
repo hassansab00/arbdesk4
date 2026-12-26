@@ -115,6 +115,15 @@ export function recentCityScores(rows: CityReport[]) {
   return [...dates.values()].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,7)
     .map(d=>({...d, cities: d.cities.size, hit_rate: d.n ? d.hits/d.n : null}));
 }
+/** Selected cities with no settled call at this checkpoint in the window, and why. They are absent, never misses. */
+export function citiesWithoutCalls(rows: CityReport[], horizon: string): { names: string[]; why: string } | null {
+  const names = rows.filter(r=>!r.n && !r.pending).map(r=>r.display_name).sort((a,b)=>a.localeCompare(b));
+  if (!names.length) return null;
+  const why = horizon === 'day_ahead'
+    ? 'This call is made at 09:00 city time the day before. In Asia-Pacific cities that is before the market reached ArbDesk4 (04:20 UTC), so no call could be frozen. Evening before is the call covering every city.'
+    : 'No call was frozen for them at this checkpoint in the window.';
+  return { names, why };
+}
 export function evidenceWords(r: CityReport) {
   const parts: string[] = [];
   if (!r.n) return 'Awaiting eligible settled calls';
