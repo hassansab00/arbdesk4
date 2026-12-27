@@ -13,13 +13,17 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const MIG=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261218120000_original_side_retire_sealed.sql'),'utf8');
 const COPY=fs.readFileSync(path.join(__dirname,'../../sql/ad4_original_side_retire_sealed.sql'),'utf8');
+// The later re-statement: a sealed call is not asked about again, and the
+// attempts recorded after its registration move to a table that keeps them.
+const LATE=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20270102090000_sealed_calls_are_not_asked_again.sql'),'utf8');
+const LATE_COPY=fs.readFileSync(path.join(__dirname,'../../sql/ad4_original_side_late_events.sql'),'utf8');
 // The live append-only trigger, with its archive exemption (sql/ad4_70).
 const IMMUTABLE=fs.readFileSync(path.join(__dirname,'../../sql/ad4_70_archive_exemption.sql'),'utf8')
  .match(/create or replace function arbdesk_private\.immutable_record\(\)[\s\S]*?\$fn\$;/)[0];
 module.exports=async function(db){
  const q=async(s,p)=>(await db.query(s,p)).rows;
  const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
- assert.equal(COPY,MIG,'the sql/ copy is the migration');
+ assert.equal(COPY,MIG,'the sql/ copy is the migration');assert.equal(LATE_COPY,LATE,'the sql/ copy is the migration');
  // Only the documented functions are created or replaced.
  const made=[...MIG.matchAll(/create or replace function\s+([a-z_]+\.[a-z0-9_]+)\s*\(/gi)].map(m=>m[1]).sort();
  assert.deepEqual(made,['arbdesk_private.original_side_observation_only','arbdesk_private.original_side_seal_digests',
@@ -50,7 +54,7 @@ module.exports=async function(db){
  try{
   // The fixture reinstalls 20261111214539 after the migrations; install this
   // again so its re-stated functions are the ones tested.
-  await db.exec(IMMUTABLE);await db.exec(MIG);
+  await db.exec(IMMUTABLE);await db.exec(MIG);await db.exec(LATE);await db.exec(LATE);
   const obsOnly=async ids=>(await q('select arbdesk_private.original_side_observation_only($1::uuid[]) a',[ids]))[0].a;
   // A traded call with a captured book and settlements, and an observation-only call with settlements.
   const traded=(await q(`select c.call_id::text id,q.snapshot_id book from arbdesk_private.original_side_calls c
@@ -98,7 +102,22 @@ module.exports=async function(db){
   const markets=(await q(`select call_id::text,identity->>'market_id' market_id from arbdesk_private.original_side_calls where call_id=any($1) order by call_id`,[[watched,solo]]));
   const ledger=(await q(`select coalesce(jsonb_agg(to_jsonb(l) order by entry_id),'[]') j from arbdesk_private.original_side_ledger l`))[0].j;
 
+  // The venue is asked again after the registration: an attempt about a
+  // retired call and one about the traded call.
+  const attempt=c=>q(`insert into arbdesk_private.original_side_stage_events(call_id,stage,reason) values($1,'settlement_attempt','late-test') returning event_id::text id,to_jsonb(original_side_stage_events) j`,[c]).then(r=>r[0]);
+  const late=[await attempt(watched),await attempt(traded.id)];
+  assert.deepEqual((await v2()).sealed.changed,[P],'the late attempts make the part differ');
+  // Any other late event, or one tied to an account, still refuses.
+  for(const [stage,account] of [['observe',null],['settlement_attempt',watched]]){
+   await db.exec('savepoint other');
+   await q(`insert into arbdesk_private.original_side_stage_events(call_id,account_id,stage,reason) values($1,$2,$3,'late-test')`,[watched,account,stage]);
+   await assert.rejects(()=>retire(P),/sealed_part_changed_since_registration/);
+   await db.exec('rollback to savepoint other');
+  }
   const done=await retire(P);
+  assert.equal(done.late_events,2);
+  assert.deepEqual((await q('select event_id id,event j from arbdesk_private.private_original_side_late_events order by event_id::bigint')),late,'each late attempt is kept whole');
+  assert.equal(await count('original_side_stage_events','event_id',late.map(e=>e.id)),0);
   assert.equal(done.state,'retired');assert.equal(done.retired_calls,2);assert.equal(done.kept_calls,1);
   for(const t of ['original_side_calls','original_side_quotes','original_side_evaluations','original_side_settlements','original_side_stage_events'])
    assert.equal(done.deleted[t],membersOf[t].rows,t+': every member of the retired call leaves');
@@ -134,6 +153,16 @@ module.exports=async function(db){
    .entities.find(e=>e.table==='original_side_evaluations');
   assert.ok(v1.preserved_ids.includes(evaluation.id));
   assert.ok(!after.entities.find(e=>e.table==='original_side_evaluations').preserved_ids.includes(evaluation.id));
+
+  // A sealed call is no longer a settlement candidate; the same call unsealed is.
+  const asked=async()=>(await q('select public.original_side_settlement_candidates(50) c'))[0].c.map(c=>c.call_id);
+  await db.exec('savepoint candidates');
+  await q(`insert into arbdesk_private.original_side_calls select (jsonb_populate_record(c,jsonb_build_object('call_id',v.id,'target_date',current_date-5))).*
+   from arbdesk_private.original_side_calls c,(values('f7777777-0000-4000-8000-000000000001'),('f7777777-0000-4000-8000-000000000002')) v(id) where c.call_id=$1`,[traded.id]);
+  await q('insert into arbdesk_private.private_original_side_sealed_calls(call_id,part_sha256) values($1,$2)',['f7777777-0000-4000-8000-000000000001',P]);
+  const list=await asked();
+  assert.ok(list.includes('f7777777-0000-4000-8000-000000000002')&&!list.includes('f7777777-0000-4000-8000-000000000001'));
+  await db.exec('rollback to savepoint candidates');
 
   // A retry changes nothing.
   const again=await retire(P);

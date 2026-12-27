@@ -10,6 +10,10 @@ const root = path.resolve(__dirname, '../..');
 // rounds still ahead, and a planner called by its own _plan job schedules one
 // VACUUM FULL per table of 1 MiB or more, biggest first, then the size receipt.
 const SQL = fs.readFileSync(path.join(root, 'supabase/migrations/20261227115000_daily_rewrite_rounds.sql'), 'utf8');
+// The last week's round (20270102090000): same slots, job names the 31 Dec
+// cleanup unschedules, tables of 256 KiB or more.
+const FINAL = fs.readFileSync(path.join(root, 'supabase/migrations/20270102090000_sealed_calls_are_not_asked_again.sql'), 'utf8')
+  .match(/create or replace function arbdesk_private\.schedule_final_rewrite_round[\s\S]*?end \$fn\$;/)[0];
 const ROLES = 'create role anon; create role authenticated; create role service_role;';
 
 (async () => {
@@ -65,6 +69,15 @@ const ROLES = 'create role anon; create role authenticated; create role service_
     const again = (await db.query(
       "select arbdesk_private.schedule_rewrite_round('d99', timestamptz '2026-12-22 04:50:00+00') as n")).rows[0].n;
     assert.equal(again, 0);
+    await db.exec(FINAL);
+    await db.exec("insert into cron.job (jobname, schedule, command) values ('ad4_rewrite_fin_r28_plan', '28 5 28 12 *', 'x')");
+    const final = async () => (await db.query(
+      "select arbdesk_private.schedule_final_rewrite_round('r28', timestamptz '2026-12-28 05:28:00+00') as n")).rows[0].n;
+    assert.equal(await final(), 2);
+    assert.equal(await final(), 0, 'a second call adds nothing');
+    assert.deepEqual((await db.query(
+      "select jobname, schedule, command from cron.job where jobname ~ '^ad4_rewrite_fin_r28_([0-9]+|size)$' order by jobid")).rows.map(j => [j.jobname, j.schedule]),
+      [['ad4_rewrite_fin_r28_1', '28 5 28 12 *'], ['ad4_rewrite_fin_r28_2', '50 5 28 12 *'], ['ad4_rewrite_fin_r28_size', '0 6 28 12 *']]);
     await db.close();
   }
   console.log('daily rewrite rounds: nothing without pg_cron; a planner called by its own job schedules the round');

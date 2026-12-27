@@ -304,6 +304,7 @@ NOT_MIRRORED = {
     "arbdesk_private.private_original_side_source_calls": "Private membership of each never-registered first call in exactly one source part, readable or with the projection's error. Append-only, service-only, no pruning; never in public mirrors.",
     "arbdesk_private.private_original_side_retired_parts": "Private record of each sealed part whose observation-only calls left the live original-side tables (hash, commit, counts deleted, kept calls' digests, retired evaluation ids). Append-only, service-only, no pruning; never in public mirrors.",
     "arbdesk_private.private_original_side_retired_calls": "Private list of each call removed from the live original-side tables with its sealed part and market. Append-only, service-only, no pruning; never in public mirrors.",
+    "arbdesk_private.private_original_side_late_events": "Private: each settlement attempt recorded about a call after its part was sealed, whole, moved here when the part retired. Append-only, service-only, no pruning; never in public mirrors.",
     "arbdesk_private.page_cache_refresh_state": "Rebuildable cache invalidation state; no original research or financial facts.",
     "arbdesk_private.clock_startup_checks": "Bounded private operational receipts; no credentials or API bodies; retained without pruning.",
     "arbdesk_private.original_side_resolution_receipts": "Private authoritative side payout packets, shared by exact call links. Included in the service-only private archive; never public mirrors or assets; no pruning.",
