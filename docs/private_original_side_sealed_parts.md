@@ -148,6 +148,11 @@ before the delete, and records the part in
 `private_original_side_retired_calls` (both append-only). A retired part is
 never retired twice. At most 8 parts are retired a night.
 
+Since 27 Dec 2026 (20270102090000) the settlement worker no longer asks about a
+sealed call. Attempts it recorded after a part's registration move whole to
+`private_original_side_late_events` (append-only) before the digest check; any
+other change still refuses the part.
+
 What still reads the same after retirement:
 
 - continuity v2 compares a retired part's kept calls with the digests stored

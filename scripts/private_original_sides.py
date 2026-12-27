@@ -917,9 +917,13 @@ def retire_sealed(root, commit, today=None):
             raise
         return dict(ok=True, state='retirement_unavailable',
                     reason='The stage D retirement function is not in the database; nothing removed')
-    except Exception:
-        # Each part retires in its own transaction: report what did.
+    except Exception as error:
+        # Each part retires in its own transaction: report what did, and which
+        # named refusal stopped it (its name only, never row content).
+        named = re.search(r'\b(sealed_part|retired?|kept)_[a-z_]{3,60}\b', str(error))
         return dict(ok=False, state='stopped', parts=retired, rows_removed=removed, waiting=waiting,
+                    refused=named.group(0) if named else type(error).__name__,
+                    stopped_at=dict(period=entry['period'], part=entry['part']),
                     private_commit=commit, reason='Retirement stopped at a part; the parts listed were retired')
     return dict(ok=True, state='retired' if retired else 'nothing_to_retire', parts=retired,
                 rows_removed=removed, waiting=waiting, private_commit=commit)

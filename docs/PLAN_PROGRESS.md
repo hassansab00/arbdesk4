@@ -3,6 +3,21 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## A sealed call is not asked about again — 27 Dec
+
+The 27 Dec 02:36 UTC archive run retired two sealed parts of settled paired
+YES/NO records (736 calls) and stopped at the third: `original_side_settlement_candidates`
+still asked the venue about sealed calls until day 7, and each attempt writes a
+stage event the part does not hold. Compared row for row at the private commit
+of that run: three parts have 196, 58 and 47 such events more than their sealed
+copy and nothing missing. `20270102090000` leaves sealed calls out of the
+candidates, and the retirement moves those attempts whole to
+`private_original_side_late_events` before its unchanged digest check. A stopped
+retirement now names its refusal and its part. A rewrite round is added on
+28 Dec from 05:50 UTC. Measured 27 Dec 11:12 UTC (rewrite receipt cat2):
+515.9 MiB; the free plan's 500 MB is about 477 MiB. Not verified until the
+28 Dec run: the five waiting parts retire, and the size after the round.
+
 ## Live retirement through the private archive — 11 Dec
 
 Hassan chose the Supabase free plan (11 Dec: "Free plan"). Measured from the
