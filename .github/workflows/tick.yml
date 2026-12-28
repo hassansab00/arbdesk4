@@ -127,7 +127,18 @@ jobs:
         timeout-minutes: 2
         env:
           AD4_PRIVATE_ARCHIVE_TOKEN: ${{ secrets.AD4_PRIVATE_ARCHIVE_TOKEN }}
-        run: PYTHONPATH=scripts:tools .venv/bin/python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models --with-history forecasts,forecast_models,call_record --with-ptw-engine
+        # Asked again when it hangs (28 Dec). It takes 13-17 s; at 02:36Z on
+        # 28 Dec one download hung for the step's whole two minutes, so the
+        # hour's checkpoints and PolyTherm calls were never made (Los Angeles,
+        # San Francisco, Seattle). Three tries of 36 s fit the two minutes, each
+        # into a new directory.
+        run: |
+          for try in 1 2 3; do
+            rm -rf "$AD4_PRIVATE_CAPTURE_ROOT"
+            if PYTHONPATH=scripts:tools timeout -k 2 36 .venv/bin/python scripts/private_capture_prepare.py --private-root "$AD4_PRIVATE_CAPTURE_ROOT" --github-env --with-training --with-models --with-history forecasts,forecast_models,call_record --with-ptw-engine; then exit 0; fi
+            echo "private capture download: try $try did not finish"
+          done
+          exit 1
 
       - name: Trade prints, started beside the other steps (replaces n8n P0.4)
         # IN THE BACKGROUND, NOT LAST (28 Sep). Run last, the trade prints got
