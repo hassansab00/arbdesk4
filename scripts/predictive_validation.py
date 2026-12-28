@@ -284,6 +284,30 @@ def observed_peak_report(rows, horizon):
                 unknown_calls=len(groups['unknown']), pending_calls=len(groups['pending']))
 
 
+# What the Predictive page shows of a call's input (web/lib/cityValidation.ts
+# CaptureCall.forecast_input). The whole input stays with the original call in
+# prediction_checkpoints and its archive.
+INPUT_SHOWN = ('source_model', 'run_at', 'raw_max_c', 'sigma_c')
+WIDTH_SHOWN = ('applied', 'policy', 'reason', 'advance_lead_days')
+
+
+def shown_input(value):
+    """The part of a saved input the report carries (28 Dec).
+
+    610 saved calls of 22-24 Dec averaged 1,634 bytes of input each, 112 of
+    them shown; station_combination alone was 1,026. A report repeats 14 calls,
+    and about 1,128 reports are rewritten every night.
+    """
+    if not isinstance(value, dict):
+        return value
+    out = {key: value[key] for key in INPUT_SHOWN if key in value}
+    if 'uncertainty' in value:
+        width = value['uncertainty']
+        out['uncertainty'] = ({key: width[key] for key in WIDTH_SHOWN if key in width}
+                              if isinstance(width, dict) else width)
+    return out
+
+
 def timing_report(rows, horizon):
     """Preserve every scheduled call and expose all strict exclusions."""
     eligible = [r for r in rows if (r.get('timing') or {}).get('before_expected_peak')]
@@ -306,7 +330,7 @@ def timing_report(rows, horizon):
         recent_calls=[dict(date=r['target_date'], checkpoint=r['checkpoint'],
             hit=r['metrics']['hit'] if r.get('settled') else None,
             observed_timing=r.get('observed_timing'),
-            forecast_input=(r.get('paired_context') or {}).get('forecast_input'),
+            forecast_input=shown_input((r.get('paired_context') or {}).get('forecast_input')),
             **(r.get('timing') or dict(reason='missing_server_receipt', before_expected_peak=False)))
             for r in recent])
 
