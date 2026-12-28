@@ -3,6 +3,25 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## Open picks show where they are heading — 28 Dec
+
+Asked by Hassan. Every open FreezeLedger, night and All-City NO pick card shows
+"Heading for a win", "Leaning to a win", "Too close to call", "Leaning to a loss"
+or "Heading for a loss" with an arrow and the live market's chance
+(`/api/pick-heading`, read again every 2 minutes while the page is open). It is
+display only: nothing is saved, no model reads it, and a pick is still won or
+lost only by the verified venue payout.
+
+## City accuracy reports carry only what the page shows — 28 Dec
+
+The database was 501.7 MiB after the 28 Dec clean-up (receipt round r28) and
+507.7 half an hour later; the free plan is about 477.
+derived_city_prediction_validation was 20.5 of it (13.3 live) and is rewritten
+nightly. Each report repeats its 14 newest calls with the whole saved forecast
+input: 1,634 bytes on average over 610 calls of 22-24 Dec, of which the page
+shows 112. The report now carries those; the whole input stays with the original
+call. What it frees is not measured until the 29 Dec rewrite.
+
 ## The tick asks again when its private download hangs — 28 Dec
 
 At 02:36 UTC on 28 Dec the hourly run's private download hung for the step's

@@ -505,3 +505,24 @@ def test_without_sharing_a_city_and_checkpoint_is_never_split_across_requests(mo
     for n,batch in enumerate(batches):
         for r in batch:where.setdefault(r['city_key'],set()).add(n)
     assert len(batches)>1 and all(len(s)==1 for s in where.values())
+
+
+def test_a_report_carries_only_the_input_the_page_shows():
+    """28 Dec: the whole saved input, 14 times a report, was most of a table rewritten every night."""
+    import re
+    from pathlib import Path
+    whole = {'source_model': 'blend_mos', 'run_at': '2026-12-24T06:00:00+00:00', 'raw_max_c': 8.1, 'sigma_c': 1.2,
+             'station_combination': {'weights': [0.1] * 40}, 'priced_from': 'x', 'city_key': 'busan',
+             'uncertainty': {'applied': True, 'policy': 'p', 'reason': 'r', 'advance_lead_days': 1, 'samples': [1, 2]}}
+    kept = v.shown_input(whole)
+    assert kept == {'source_model': 'blend_mos', 'run_at': '2026-12-24T06:00:00+00:00', 'raw_max_c': 8.1,
+                    'sigma_c': 1.2, 'uncertainty': {'applied': True, 'policy': 'p', 'reason': 'r', 'advance_lead_days': 1}}
+    assert 'station_combination' in whole, 'the saved call itself is not changed'
+    assert v.shown_input(None) is None and v.shown_input({'uncertainty': None}) == {'uncertainty': None}
+    # every field the page's type names, and every one its table reads, is kept
+    root = Path(__file__).resolve().parents[1] / 'web'
+    declared = re.search(r'forecast_input\?: \{(.*?)\n  scheduled_local', (root / 'lib/cityValidation.ts').read_text(), re.S).group(1)
+    names = set(re.findall(r'(\w+)\??:', declared)) - {'uncertainty'}
+    assert names == set(v.INPUT_SHOWN) | set(v.WIDTH_SHOWN)
+    used = set(re.findall(r'forecast_input\??\.(\w+)', (root / 'components/CityPredictionValidation.tsx').read_text()))
+    assert used and used <= set(v.INPUT_SHOWN) | {'uncertainty'}
