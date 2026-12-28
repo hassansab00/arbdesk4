@@ -75,7 +75,8 @@ jobs:
     # approved the wiring, 19 Dec). Their run time is NOT MEASURED yet; the
     # timeouts are upper bounds. Dispatch cadence is unchanged.
     # 23 from 25 Dec: the prices-first step has a minute of its own.
-    timeout-minutes: 23
+    # 24 from 28 Dec: the replacement picks step has a minute of its own.
+    timeout-minutes: 24
     steps:
       # THE DEADLINE. Every step after the fixed ones may use only the time
       # left before it: 220 s after this step. Until 9 Oct it was 48 s, to
@@ -350,6 +351,20 @@ jobs:
         run: |
           args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
           timeout 50 .venv/bin/python scripts/all_city_no_run.py "${args[@]}"
+      - name: Replacement picks for the ones that fell under 20%
+        # pick-replacement-v1 (Hassan, 28 Dec: "test replacement picks on past days and build it"). After every
+        # strategy's picks: settles the open replacements, and adds one paper pick for each open pick whose live
+        # chance fell under 20%, if another city passes the bar. The fallen pick is never changed.
+        id: fl_replace
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          TICK_AT: ${{ github.event.inputs.at }}
+        run: |
+          args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
+          timeout 50 .venv/bin/python scripts/freeze_ledger_run.py replace "${args[@]}"
       # PAUSED 23 Dec (Hassan: archive the research panels). Set the repository
       # variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: PolyTherm fitted weather, cycles for the next freezes
@@ -489,7 +504,7 @@ jobs:
       # Complete independent capture and settlement work before reporting a
       # research failure. continue-on-error above must not hide a failed run.
       - name: Report research stage failures
-        if: ${{ !cancelled() && (steps.shared_weather.outcome == 'failure' || steps.temperature_research.outcome == 'failure' || steps.ptw_fit.outcome == 'failure' || steps.ptw_infer.outcome == 'failure' || steps.ptw_ahead.outcome == 'failure' || steps.fl_decide.outcome == 'failure' || steps.ptw_score.outcome == 'failure' || steps.fl_settle.outcome == 'failure' || steps.fl_report.outcome == 'failure' || steps.fl_night.outcome == 'failure' || steps.side_capture.outcome == 'failure' || steps.acn_run.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.shared_weather.outcome == 'failure' || steps.temperature_research.outcome == 'failure' || steps.ptw_fit.outcome == 'failure' || steps.ptw_infer.outcome == 'failure' || steps.ptw_ahead.outcome == 'failure' || steps.fl_decide.outcome == 'failure' || steps.ptw_score.outcome == 'failure' || steps.fl_settle.outcome == 'failure' || steps.fl_report.outcome == 'failure' || steps.fl_night.outcome == 'failure' || steps.side_capture.outcome == 'failure' || steps.acn_run.outcome == 'failure' || steps.fl_replace.outcome == 'failure') }}
         run: |
           echo "::error::A research stage failed; inspect Shared weather forward test, Temperature research forward capture and the FreezeLedger / PolyTherm fitted weather steps."
           exit 1

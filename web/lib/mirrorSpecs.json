@@ -283,6 +283,14 @@
     "kind": "append",
     "time_column": "settled_at"
   },
+  "pick_replacements": {
+    "kind": "append",
+    "time_column": "picked_at"
+  },
+  "pick_replacement_settlements": {
+    "kind": "append",
+    "time_column": "settled_at"
+  },
   "ingest_log": {
     "kind": "append",
     "time_column": "logged_at"

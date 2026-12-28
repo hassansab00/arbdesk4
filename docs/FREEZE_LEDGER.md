@@ -40,6 +40,29 @@ checkout 4b5040c8, 27 nights with a complete 20:00 UTC snapshot, targets 17 Nov 
 nights (a 65c limit lost), so this does not show a profit. The picks recorded
 from now on are the test.
 
+## Replacement picks (`pick-replacement-v1`, 28 Dec)
+
+Hassan, 28 Dec: "Yes test replacement picks on past days and build it". After
+every strategy's picks, the hourly tick (`freeze_ledger_run.py replace`,
+`scripts/freeze_ledger/replacement.py`) reads the newest saved book of each open
+FreezeLedger, night and All-City NO pick. One under a 20% live chance gets one
+extra paper pick: the likeliest side of our own `d1_eve` bucket in a city of the
+same trade date with no pick yet, if `market_bar` passes it (75% likely, 90c or
+less) and its bid and ask are within 10c, checked again on its live books. The
+fallen pick is not changed and still counts. With nothing good enough, nothing
+is recorded and the next run looks again. From target 29 Dec; $5 at most, on no
+ledger's cash; stored in `pick_replacements` and `pick_replacement_settlements`.
+
+Replay with the same code (`tools/replacement_pick_replay.py`, archive of 28 Dec,
+25 trade dates from 17 Nov): 21 picks fell under 20%, 1 of them still won, 17 had
+a replacement and 15 of those won (cost 81.8c, +6.4c a share, 90% interval -8.6c
+to +18.8c). The first version, without the 10c gap rule, won 13 of 18: four of
+its five losses had a gap of 13c to 43c, where the ask alone overstates the
+chance. The gap rule was therefore found on these days. The wider measure is
+every unpicked city the first hour it passed: 258 of 325 won (79.4%) at 79.3c,
+which is break-even. Expect about that, not 15 of 17. Prices are the snapshot's
+direct ask plus 1c and the fee; depth is not checked.
+
 ## In the hourly tick
 
 `.github/workflows/tick.yml`, straight after `Checkpoints`, one step each,

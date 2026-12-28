@@ -4,6 +4,7 @@
     python scripts/freeze_ledger_run.py settle [--dry-run]
     python scripts/freeze_ledger_run.py report [--at ISO-UTC] [--dry-run]
     python scripts/freeze_ledger_run.py night [--at ISO-UTC] [--dry-run]
+    python scripts/freeze_ledger_run.py replace [--at ISO-UTC] [--dry-run]
 
 `decide` takes every city whose 18:00-local d1_eve freeze fell in the last 75
 minutes: chooses its model on the record, locks the call's bucket, captures the
@@ -13,14 +14,16 @@ entries. A city whose window closed with no decision gets a Blocked row saying
 it was missed, at the time it is noticed. `settle` settles open entries from
 the venue's winning token. `report` writes the 23:00 and 08:00 Asia/Beirut
 reports once each. `night` settles the open night picks and, from 20:00 to 22:00
-UTC, makes the next trade date's one pick (freeze_ledger/night.py).
+UTC, makes the next trade date's one pick (freeze_ledger/night.py). `replace`
+settles the open replacement picks and adds one for each open pick whose live
+chance has fallen under 20% (freeze_ledger/replacement.py).
 """
 import argparse
 import datetime as dt
 import json
 import sys
 
-from freeze_ledger import build, calibration, decide, night, policy, reports
+from freeze_ledger import build, calibration, decide, night, policy, replacement, reports
 
 
 def _now(at=None):
@@ -201,9 +204,81 @@ def cmd_night(store, args, capture_book=None, budget=None, clock=None):
     return dict(out, pick=row)
 
 
+def cmd_replace(store, args, capture_book=None, budget=None, clock=None):
+    clock = clock or (lambda: _now(args.at))
+    now = clock()
+    book = store.replacement_book(replacement.VERSION)
+    still_open = [p for p in book if p['state'] == 'open']
+    settled = night.settle(still_open, store.band_resolution({p['band_id'] for p in still_open})) if still_open else []
+    if not args.dry_run:
+        for r in settled:
+            store.save_replacement_settlement(r)
+    out = {'open': len(still_open), 'settled': len(settled), 'rows': settled, 'fallen': 0, 'picks': [], 'none': {}}
+    dates = [str(now.date() + dt.timedelta(days=k)) for k in (-1, 0, 1)]
+    picks = store.dated_picks(dates)
+    if not picks:
+        return out
+    decided = store.band_resolution({p['band_id'] for p in picks})
+    live = [p for p in picks if (decided.get(str(p['band_id'])) or {}).get('resolution_state') != 'confirmed']
+    since = now - dt.timedelta(minutes=replacement.SNAPSHOT_MINUTES)
+    done = {(str(r['target_date']), r['for_city'], str(r['for_band_id']), r['for_side']) for r in book}
+    lost = replacement.fallen(live, store.night_quotes([str(b) for b in {p['band_id'] for p in live}], since), now, done)
+    out['fallen'] = len(lost)
+    if not lost:
+        return out
+    dates = sorted({p['target_date'] for p in lost})
+    sites, calls, markets = build.roster(store.cities()), store.ad4_calls(dates), {}
+    for m in store.markets(dates):
+        markets.setdefault((m['city_key'], str(m['resolution_date'])), []).append(m)
+    closed = store.market_state(dates)
+    single = {key: ms[0] for key, ms in markets.items() if len(ms) == 1 and key[0] in sites}
+    bands = store.bands([m['market_id'] for m in single.values()]) if single else {}
+    cities = {}
+    for (city, date), m in sorted(single.items()):
+        call = build.first_call(calls.get((city, date), []))
+        top = next((b for b in bands.get(m['market_id'], [])
+                    if call and call.get('inputs_ok', True) and str(b['band_id']) == str(call.get('top_band_id'))), None)
+        if top:
+            cities.setdefault(date, []).append({
+                'city_key': city, 'station': sites[city]['icao'], 'market_id': m['market_id'], 'call': call,
+                'closed': bool(closed.get(m['market_id'])), 'band_id': str(top['band_id']), 'bucket': top.get('band_label'),
+                'tokens': {'YES': top.get('token_yes'), 'NO': top.get('token_no')}})
+    quotes = store.night_quotes([c['band_id'] for cs in cities.values() for c in cs], since)
+    if capture_book is None:
+        from paper_worker import capture_book
+    if budget is None:
+        from original_side_finance import budget_order as budget
+    taken = {}
+    for p in picks + book:
+        taken.setdefault(str(p['target_date']), set()).add(p['city_key'])
+    read = {}                                           # a city's live books are read once a run
+    for pick in lost:
+        date, name = pick['target_date'], f"{pick['city_key']} {pick['target_date']}"
+        candidates = replacement.rank(cities.get(date, []), quotes, taken[date], now)
+        tried = {}
+        for c in candidates[:replacement.TRIES]:
+            key = (date, c['city_key'])
+            if key not in read:
+                read[key] = {s: capture(c['tokens'][s], c['band_id'], s, capture_book, not args.dry_run)
+                             for s in ('YES', 'NO')}
+            bought = replacement.buy(read[key], c['side'], budget, clock())
+            if isinstance(bought, str):
+                tried[c['city_key']] = bought
+                continue
+            made = replacement.row(pick, c, bought, candidates, tried)
+            taken[date].add(c['city_key'])
+            out['picks'].append(made)
+            if not args.dry_run:
+                store.save_replacement_pick(made)
+            break
+        else:
+            out['none'][name] = tried or 'no unpicked city is 75% likely at 90c or less'
+    return out
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('command', choices=('decide', 'settle', 'report', 'night'))
+    p.add_argument('command', choices=('decide', 'settle', 'report', 'night', 'replace'))
     p.add_argument('--at')
     p.add_argument('--dry-run', action='store_true')
     args = p.parse_args(argv)
@@ -211,7 +286,7 @@ def main(argv=None):
     from freeze_ledger.store import Store
     store = Store()
     result = {'decide': cmd_decide, 'settle': cmd_settle, 'report': cmd_report,
-              'night': cmd_night}[args.command](store, args)
+              'night': cmd_night, 'replace': cmd_replace}[args.command](store, args)
     print(json.dumps(result, default=str, indent=1))
     if not args.dry_run:
         log_run('freeze_ledger_' + args.command, 'ok', len(result.get('decisions', result.get('rows', []))) or 0,

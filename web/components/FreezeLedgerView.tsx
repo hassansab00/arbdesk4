@@ -4,7 +4,7 @@ import {operatorFetch} from '../lib/operator';
 import {useQuery} from '../lib/useQuery';
 import {fmtUsd,fmtPct,pnlColor} from '../lib/format';
 import {PrivateSideAccess} from './OriginalSideResults';
-import type {FlView,FlDay,FlCard,FlDecision,FlAccuracy,FlExtra,FlNight} from '../lib/freezeLedger';
+import type {FlView,FlDay,FlCard,FlDecision,FlAccuracy,FlExtra,FlNight,FlReplacements} from '../lib/freezeLedger';
 import {FREEZE_LEDGER_POLICIES} from '../lib/freezeLedger';
 import Explain from './Explain';
 import PickHeading,{useHeadings,type Headings} from './PickHeading';
@@ -72,6 +72,23 @@ function NightPicks({night,live}:{night:FlNight|null|undefined;live:Headings}){
  </section>;
 }
 
+function Replacements({view,live}:{view:FlReplacements|null|undefined;live:Headings}){
+ return <section className="space-y-2 rounded-lg border border-border bg-panel p-4 text-xs" aria-label="Replacement picks">
+  <h3 className="text-sm font-semibold">Replacement picks · when one falls under 20%</h3>
+  <Explain><p className="text-muted">Every hour, each open pick from FreezeLedger, the night pick and All-City NO is checked against the live market. If its chance is under 20%, the likeliest other city of the same trade date is added here, if it is at least 75% likely at 90¢ or less and its buy and sell prices are within 10¢. The losing pick stays on the record and still counts as a loss; this is a new paper pick with its own $5 at most. If a losing pick has none here, no city was good enough yet. On past days, picks like these won about 79% of the time at about 79¢, which is roughly break-even, not a proven profit.</p></Explain>
+  {!view?<p role="alert" className="text-warn">The replacement picks could not be read.</p>:!view.picks.length?<p className="text-muted">None yet. They start with trade date 29 Dec.</p>:<>
+   <p>{view.won} won · {view.lost} lost · {view.open} open · settled <span className={pnlColor(view.realized)}>{fmtUsd(view.realized,{signed:true})}</span></p>
+   <div className="grid gap-2 md:grid-cols-2">{view.picks.map(p=><article key={p.id} className="rounded-lg border border-border bg-panel2 p-3">
+    <header className="flex flex-wrap items-baseline justify-between gap-2"><h4 className="text-sm font-semibold">{p.city.replace(/_/g,' ')} · <span className={p.side==='YES'?'text-good':'text-bad'}>{p.side}</span> {p.bucket??'—'}</h4><span className={`font-medium uppercase ${STATE_TONE[p.state]}`}>{p.state}</span></header>
+    <PickHeading pick={asPick(p.city,p.date,p.side,p.bucket)} open={p.state==='open'} live={live}/>
+    <p className="mt-1"><strong>Replacement for {p.lost.city.replace(/_/g,' ')} {p.lost.side} {p.lost.bucket??''}</strong> <span className="text-muted">({p.lost.strategies.join(', ')}), which had fallen to {fmtPct(p.lost.chance)}</span></p>
+    <p className="mt-1 text-muted">For {p.date} · {p.station??'station —'} · picked {beirut(p.pickedAt)}</p>
+    <p className="mt-1">{p.side} at {(p.ask*100).toFixed(1)}¢ · {fmtPct(p.chance)} likely from the market price then · {p.shares} shares for {fmtUsd(p.cost)}</p>
+    <p className="mt-1"><span className="text-good">{fmtUsd(p.profitIfWin,{signed:true})}</span> if it wins / <span className="text-bad">{fmtUsd(-p.cost,{signed:true})}</span> if it loses{p.pnl===null?'':<> · settled <span className={pnlColor(p.pnl)}>{fmtUsd(p.pnl,{signed:true})}</span></>}</p>
+   </article>)}</div></>}
+ </section>;
+}
+
 function DecisionRow({d}:{d:FlDecision}){
  return <tr className="border-t border-border align-top">
   <th scope="row" className="px-2 py-1 font-medium">{d.city_key.replace(/_/g,' ')}<div className="text-muted">{d.station??''}</div></th>
@@ -118,7 +135,8 @@ export default function FreezeLedgerView(){
  },[days,session,policy],300000);
  const data=q.data;
  const live=useHeadings([...(data?.days??[]).flatMap(d=>[...d.cards,...d.extras].filter(c=>c.state==='open').map(c=>asPick(c.city,d.date,c.side,c.bucket))),
-  ...(data?.night?.picks??[]).filter(p=>p.state==='open').map(p=>asPick(p.city,p.date,'YES',p.bucket))].filter((p):p is HeadingPick=>p!==null));
+  ...(data?.night?.picks??[]).filter(p=>p.state==='open').map(p=>asPick(p.city,p.date,'YES',p.bucket)),
+  ...(data?.replacements?.picks??[]).filter(p=>p.state==='open').map(p=>asPick(p.city,p.date,p.side,p.bucket))].filter((p):p is HeadingPick=>p!==null));
  return <div className="space-y-4">
   <section className="space-y-2 rounded-lg border border-border bg-panel p-4 text-xs">
    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">FreezeLedger · daily paper YES/NO picks at each city's d1_eve</h2><button className="text-accent" onClick={q.refresh}>Refresh</button></div>
@@ -138,6 +156,7 @@ export default function FreezeLedgerView(){
    {!data.promoted&&<p role="status" className="text-xs text-warn">The conservative calibration on these cards is {data.policy==='freeze-ledger-v1'?'fl-cal-v1':'fl-cal-v2 (only earlier settled calls whose bucket the market priced in the same band)'}, a candidate. Its promotion is blocked until replay and live settled results support it.</p>}
    <p className="text-xs text-muted">Trade dates {data.from} to {data.to} · read {beirut(data.capturedAt)} · reports: {data.reports.length?data.reports.slice(0,4).map(r=>`${r.kind} ${r.report_date}`).join(' · '):'none saved yet'}</p>
    <NightPicks night={data.night} live={live}/>
+   <Replacements view={data.replacements} live={live}/>
    {data.days.map(day=><Day key={day.date} day={day} live={live}/>)}
    <section className="space-y-2 rounded-lg border border-border bg-panel p-4"><h2 className="text-sm font-semibold">PolyTherm fitted weather · predictions against settlement</h2>
     <Explain><p className="text-xs text-muted">Hit: the predicted bucket is the venue's winning bucket. Log loss and Brier over the whole ladder, against a uniform ladder. Compared with ArbDesk4's first d1_eve call on the same city and date.</p></Explain>

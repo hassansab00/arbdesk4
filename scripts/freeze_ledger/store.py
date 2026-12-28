@@ -6,6 +6,9 @@ from common import insert, rest, rest_all
 
 from ptw.store import Store as PtwStore, _in
 
+from all_city_no import policy as acn_policy
+
+from . import night, policy, replacement
 from .build import call_ask
 
 DECISION_COLUMNS = ('policy_version', 'calibration_version', 'calibration_promoted', 'city_key', 'target_date',
@@ -122,12 +125,13 @@ class Store(PtwStore):
         """{band_id: its newest price snapshot since `since`}: the ladder prices cities are compared at."""
         out, ids = {}, list(band_ids)
         for i in range(0, len(ids), 100):
-            for r in rest_all('book_snapshots', [('select', 'snapshot_id,band_id,observed_at,best_bid,best_ask'),
+            for r in rest_all('book_snapshots', [('select', 'snapshot_id,band_id,observed_at,best_bid,best_ask,no_best_ask'),
                                                  ('band_id', _in(ids[i:i + 100])),
                                                  ('observed_at', f'gte.{since.isoformat()}')], order='snapshot_id'):
                 key, seen = str(r['band_id']), dt.datetime.fromisoformat(str(r['observed_at']).replace('Z', '+00:00'))
                 if key not in out or seen > out[key]['observed_at']:
-                    out[key] = {'best_bid': r['best_bid'], 'best_ask': r['best_ask'], 'observed_at': seen}
+                    out[key] = {'best_bid': r['best_bid'], 'best_ask': r['best_ask'],
+                                'no_best_ask': r.get('no_best_ask'), 'observed_at': seen}
         return out
 
     def save_night_pick(self, row):
@@ -135,3 +139,31 @@ class Store(PtwStore):
 
     def save_night_settlement(self, row):
         insert('freeze_ledger_night_settlements', [row])
+
+    # ---- replacement picks (pick-replacement-v1) ----
+    def dated_picks(self, dates):
+        """Every pick of these trade dates, from every daily strategy: the ones that can fall, and the cities taken."""
+        when = {'target_date': _in(dates)}
+        entries = rest_all('v_freeze_ledger_book', {'select': 'entry_id,ledger,slot,target_date,city_key,side,band_id,bucket',
+                                                    'policy_version': f'eq.{policy.VERSION}', **when}, order='entry_id')
+        decisions = rest_all('freeze_ledger_decisions', {
+            'select': 'decision_id,target_date,city_key,status,band_id,bucket,decided_at,detail',
+            'policy_version': f'eq.{policy.VERSION}', **when}, order='decision_id')
+        nights = rest_all('v_freeze_ledger_night_book', {'select': 'pick_id,target_date,city_key,side,band_id,bucket',
+                                                         'policy_version': f'eq.{night.VERSION}', **when}, order='pick_id')
+        acn = rest_all('all_city_no_picks', {'select': 'pick_id,target_date,city_key,band_id,bucket',
+                                             'strategy_id': f'eq.{acn_policy.STRATEGY_ID}', **when}, order='pick_id')
+        return ([dict(e, strategy='FreezeLedger') for e in entries] + replacement.ledger_extras(decisions, entries)
+                + [dict(p, strategy='Night pick') for p in nights]
+                + [dict(p, side='NO', strategy='All-City NO') for p in acn])
+
+    def replacement_book(self, version):
+        return rest_all('v_pick_replacement_book', {
+            'select': 'pick_id,target_date,for_city,for_side,for_band_id,city_key,band_id,token_id,shares,cost,state',
+            'policy_version': f'eq.{version}'}, order='pick_id')
+
+    def save_replacement_pick(self, row):
+        insert('pick_replacements', [row])
+
+    def save_replacement_settlement(self, row):
+        insert('pick_replacement_settlements', [row])

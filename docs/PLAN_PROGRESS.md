@@ -3,6 +3,14 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## Replacement picks when one falls under 20% — 28 Dec
+
+Asked by Hassan. An open pick under a 20% live chance gets one extra paper pick
+from another city of the same trade date, beside it and never instead of it
+(docs/FREEZE_LEDGER.md, "Replacement picks"). Replay: 15 of 17 won; the wider
+sample of the same kind of pick won 258 of 325 at 79.3c, break-even. Not yet
+checked on a live run. The hourly job's limit is 24 minutes, one more.
+
 ## Open picks show where they are heading — 28 Dec
 
 Asked by Hassan. Every open FreezeLedger, night and All-City NO pick card shows
