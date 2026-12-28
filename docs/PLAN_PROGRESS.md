@@ -3,6 +3,15 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## Open picks show where they are heading — 28 Dec
+
+Asked by Hassan. Every open FreezeLedger, night and All-City NO pick card shows
+"Heading for a win", "Leaning to a win", "Too close to call", "Leaning to a loss"
+or "Heading for a loss" with an arrow and the live market's chance
+(`/api/pick-heading`, read again every 2 minutes while the page is open). It is
+display only: nothing is saved, no model reads it, and a pick is still won or
+lost only by the verified venue payout.
+
 ## The tick asks again when its private download hangs — 28 Dec
 
 At 02:36 UTC on 28 Dec the hourly run's private download hung for the step's

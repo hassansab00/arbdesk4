@@ -7,18 +7,23 @@ import {PrivateSideAccess} from './OriginalSideResults';
 import type {FlView,FlDay,FlCard,FlDecision,FlAccuracy,FlExtra,FlNight} from '../lib/freezeLedger';
 import {FREEZE_LEDGER_POLICIES} from '../lib/freezeLedger';
 import Explain from './Explain';
+import PickHeading,{useHeadings,type Headings} from './PickHeading';
+import type {HeadingPick} from '../lib/pickHeading';
 
 const beirut=(v:string|null)=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Asia/Beirut',dateStyle:'medium',timeStyle:'short'})+' Beirut':'—';
 const num=(v:unknown)=>v===null||v===undefined||v===''?null:Number(v);
 const STATUS_TONE:Record<string,string>={Qualified:'text-good',Fallback:'text-accent',Unpriced:'text-muted',Blocked:'text-warn'};
 const STATE_TONE:Record<string,string>={open:'text-accent',won:'text-good',lost:'text-bad'};
 
-function TradeCard({c,main}:{c:FlCard;main:boolean}){
+const asPick=(city:string,date:string,side:'YES'|'NO',bucket:string|null):HeadingPick|null=>bucket?{city,date,side,bucket}:null;
+
+function TradeCard({c,main,date,live}:{c:FlCard;main:boolean;date:string;live:Headings}){
  return <article className="rounded-lg border border-border bg-panel2 p-3 text-xs">
   <header className="flex flex-wrap items-baseline justify-between gap-2">
    <h4 className="text-sm font-semibold">{c.city.replace(/_/g,' ')} · <span className={c.side==='YES'?'text-good':'text-bad'}>{c.side}</span> {c.bucket??'—'}</h4>
    <span className={`font-medium uppercase ${STATE_TONE[c.state]}`}>{c.state}</span>
   </header>
+  <PickHeading pick={asPick(c.city,date,c.side,c.bucket)} open={c.state==='open'} live={live}/>
   <p className="mt-1 text-muted">{(main||(c.ledger==='qualified'&&c.slot===2))&&<strong className="mr-1 uppercase text-accent">{main?'Main':'Secondary'} pick ·</strong>}{c.ledger==='qualified'?`Qualified ledger · slot ${c.slot}`:'Fallback ledger'} · {c.station??'station —'} · model {c.model??'—'}</p>
   <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
    <dt className="text-muted">Stake</dt><dd>{fmtUsd(c.stake)}</dd>
@@ -37,19 +42,20 @@ function TradeCard({c,main}:{c:FlCard;main:boolean}){
  </article>;
 }
 
-function ExtraCard({x}:{x:FlExtra}){
+function ExtraCard({x,date,live}:{x:FlExtra;date:string;live:Headings}){
  return <article className="rounded-lg border border-dashed border-border p-3 text-xs">
   <header className="flex flex-wrap items-baseline justify-between gap-2">
    <h4 className="text-sm font-semibold">{x.city.replace(/_/g,' ')} · <span className={x.side==='YES'?'text-good':'text-bad'}>{x.side}</span> {x.bucket??'—'}</h4>
    <span className={`font-medium uppercase ${STATE_TONE[x.state]}`}>{x.state}</span>
   </header>
+  <PickHeading pick={asPick(x.city,date,x.side,x.bucket)} open={x.state==='open'} live={live}/>
   <p className="mt-1 text-muted"><strong className="uppercase">{x.rank} pick</strong> · no ledger cash · {x.station??'station —'}</p>
   <p className="mt-1">{x.chance!==null&&<>{fmtPct(x.chance)} likely from today&apos;s market price · </>}Edge {(x.edge*100).toFixed(2)}¢ · {x.shares} shares for {fmtUsd(x.cost)} · <span className="text-good">{fmtUsd(x.profitIfWin,{signed:true})}</span> if it wins / <span className="text-bad">{fmtUsd(x.lossIfLose,{signed:true})}</span> if it loses</p>
   <p className="mt-1 text-muted">Qualified {beirut(x.qualifiedAt)}, at the quotes saved then</p>
  </article>;
 }
 
-function NightPicks({night}:{night:FlNight|null|undefined}){
+function NightPicks({night,live}:{night:FlNight|null|undefined;live:Headings}){
  return <section className="space-y-2 rounded-lg border border-accent bg-panel p-4 text-xs" aria-label="FreezeLedger night pick">
   <h3 className="text-sm font-semibold">Night pick · one YES a night, about 10:36pm Beirut</h3>
   <Explain><p className="text-muted">A second paper version beside the daily pick below. It waits until most cities have locked, keeps the ones where our bucket is also the market&apos;s favourite and YES costs 75¢ or less, and takes the one the market rates most likely. $5 at most, on neither ledger&apos;s cash. Prices are the ones saved at the pick, not live. US cities usually lock too late to be included. In a replay of 27 nights (17 Nov to 23 Dec) it won 21, at 72¢ on average; that is too few nights to show it makes money.</p></Explain>
@@ -57,6 +63,7 @@ function NightPicks({night}:{night:FlNight|null|undefined}){
    <p>{night.won} won · {night.lost} lost · {night.open} open · settled <span className={pnlColor(night.realized)}>{fmtUsd(night.realized,{signed:true})}</span></p>
    <div className="grid gap-2 md:grid-cols-2">{night.picks.map(p=><article key={p.id} className="rounded-lg border border-border bg-panel2 p-3">
     <header className="flex flex-wrap items-baseline justify-between gap-2"><h4 className="text-sm font-semibold">{p.city.replace(/_/g,' ')} · <span className="text-good">YES</span> {p.bucket??'—'}</h4><span className={`font-medium uppercase ${STATE_TONE[p.state]}`}>{p.state}</span></header>
+    <PickHeading pick={asPick(p.city,p.date,'YES',p.bucket)} open={p.state==='open'} live={live}/>
     <p className="mt-1 text-muted">For {p.date} · {p.station??'station —'} · picked {beirut(p.pickedAt)}</p>
     <p className="mt-1">YES at {(p.ask*100).toFixed(1)}¢ · market chance {fmtPct(p.marketProb)} · {p.shares} shares for {fmtUsd(p.cost)}</p>
     <p className="mt-1"><span className="text-good">{fmtUsd(p.profitIfWin,{signed:true})}</span> if it wins / <span className="text-bad">{fmtUsd(-p.cost,{signed:true})}</span> if it loses{p.pnl===null?'':<> · settled <span className={pnlColor(p.pnl)}>{fmtUsd(p.pnl,{signed:true})}</span></>}</p>
@@ -76,14 +83,14 @@ function DecisionRow({d}:{d:FlDecision}){
  </tr>;
 }
 
-function Day({day}:{day:FlDay}){
+function Day({day,live}:{day:FlDay;live:Headings}){
  return <section className="space-y-2 rounded-lg border border-border bg-panel p-4" aria-label={`Trade date ${day.date}`}>
   <div className="flex flex-wrap items-baseline justify-between gap-2">
    <h3 className="text-sm font-semibold">Trade date {day.date}</h3>
    <p className="text-xs text-muted">{day.recorded?`${day.counts.Qualified} qualified · ${day.counts.Fallback} fallback · ${day.counts.Unpriced} unpriced · ${day.counts.Blocked} blocked`:'No decision rows recorded for this date.'}</p>
   </div>
   {day.cards.length>0&&<p className="text-xs">Spent {fmtUsd(day.spent)} of $5.00 a ledger · open {day.open} · potential <span className="text-good">{fmtUsd(day.potentialProfit,{signed:true})}</span> / <span className="text-bad">{fmtUsd(day.potentialLoss,{signed:true})}</span> · settled <span className={pnlColor(day.realized)}>{fmtUsd(day.realized,{signed:true})}</span></p>}
-  {day.cards.length+day.extras.length>0&&<div className="grid gap-2 md:grid-cols-2">{day.cards.map(c=><TradeCard key={c.entryId} c={c} main={c.entryId===day.mainEntryId}/>)}{day.extras.map(x=><ExtraCard key={x.city} x={x}/>)}</div>}
+  {day.cards.length+day.extras.length>0&&<div className="grid gap-2 md:grid-cols-2">{day.cards.map(c=><TradeCard key={c.entryId} c={c} main={c.entryId===day.mainEntryId} date={day.date} live={live}/>)}{day.extras.map(x=><ExtraCard key={x.city} x={x} date={day.date} live={live}/>)}</div>}
   {day.cards.length===0&&day.recorded&&<p className="text-xs text-muted">No paper entry on this date. Each city's reason is below.</p>}
   {day.decisions.length>0&&<details className="text-xs"><summary className="cursor-pointer">Every city's decision ({day.decisions.length})</summary>
    <div className="overflow-x-auto"><table className="mt-2 w-full min-w-[760px] text-left"><caption className="sr-only">FreezeLedger decisions for {day.date}</caption>
@@ -110,6 +117,8 @@ export default function FreezeLedgerView(){
   return response.ok?{data,error:null}:{data:null,error:{message:data.error||'FreezeLedger read failed.'}};
  },[days,session,policy],300000);
  const data=q.data;
+ const live=useHeadings([...(data?.days??[]).flatMap(d=>[...d.cards,...d.extras].filter(c=>c.state==='open').map(c=>asPick(c.city,d.date,c.side,c.bucket))),
+  ...(data?.night?.picks??[]).filter(p=>p.state==='open').map(p=>asPick(p.city,p.date,'YES',p.bucket))].filter((p):p is HeadingPick=>p!==null));
  return <div className="space-y-4">
   <section className="space-y-2 rounded-lg border border-border bg-panel p-4 text-xs">
    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">FreezeLedger · daily paper YES/NO picks at each city's d1_eve</h2><button className="text-accent" onClick={q.refresh}>Refresh</button></div>
@@ -128,8 +137,8 @@ export default function FreezeLedgerView(){
    {data.policy==='freeze-ledger-v1'&&<p role="status" className="text-xs text-warn">v1 is retired: it priced a bucket from the city's top-bucket record at any price, which overstated cheap buckets (Chicago 20 Dec: YES at 19¢). It makes no new decisions; its open entries still settle here.</p>}
    {!data.promoted&&<p role="status" className="text-xs text-warn">The conservative calibration on these cards is {data.policy==='freeze-ledger-v1'?'fl-cal-v1':'fl-cal-v2 (only earlier settled calls whose bucket the market priced in the same band)'}, a candidate. Its promotion is blocked until replay and live settled results support it.</p>}
    <p className="text-xs text-muted">Trade dates {data.from} to {data.to} · read {beirut(data.capturedAt)} · reports: {data.reports.length?data.reports.slice(0,4).map(r=>`${r.kind} ${r.report_date}`).join(' · '):'none saved yet'}</p>
-   <NightPicks night={data.night}/>
-   {data.days.map(day=><Day key={day.date} day={day}/>)}
+   <NightPicks night={data.night} live={live}/>
+   {data.days.map(day=><Day key={day.date} day={day} live={live}/>)}
    <section className="space-y-2 rounded-lg border border-border bg-panel p-4"><h2 className="text-sm font-semibold">PolyTherm fitted weather · predictions against settlement</h2>
     <Explain><p className="text-xs text-muted">Hit: the predicted bucket is the venue's winning bucket. Log loss and Brier over the whole ladder, against a uniform ladder. Compared with ArbDesk4's first d1_eve call on the same city and date.</p></Explain>
     <Accuracy rows={data.accuracy}/></section>

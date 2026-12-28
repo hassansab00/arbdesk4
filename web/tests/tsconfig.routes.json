@@ -53,6 +53,9 @@
     "../lib/polythermDaily.ts",
     "../app/api/polytherm-daily/route.ts",
     "../lib/allCityNo.ts",
-    "../app/api/all-city-no/route.ts"
+    "../app/api/all-city-no/route.ts",
+    "../lib/pickHeading.ts",
+    "../app/api/pick-heading/route.ts",
+    "../components/PickHeading.tsx"
   ]
 }
