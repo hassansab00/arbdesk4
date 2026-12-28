@@ -3,6 +3,14 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## The tick asks again when its private download hangs — 28 Dec
+
+At 02:36 UTC on 28 Dec the hourly run's private download hung for the step's
+two minutes (13-17 s in the five runs around it). The hour's checkpoints and the
+PolyTherm calls of Los Angeles, San Francisco and Seattle for 28 Dec were never
+made; they are not backdated. The step now makes three tries of 36 s. That day's
+archive run retired the five waiting sealed parts (1,258 calls).
+
 ## A sealed call is not asked about again — 27 Dec
 
 The 27 Dec 02:36 UTC archive run retired two sealed parts of settled paired

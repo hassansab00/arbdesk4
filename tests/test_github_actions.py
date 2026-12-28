@@ -950,3 +950,27 @@ def test_research_failures_are_reported_after_independent_tick_work():
     assert steps.index(settlement) < steps.index(report)
     assert steps[-1]['name'] == 'Trade prints, collected'
     assert '!cancelled()' in settlement['if']
+
+
+def test_the_tick_asks_again_when_the_private_download_hangs(tmp_path):
+    """28 Dec 02:36Z: one hung download cost the hour's calls. Run the step's own text with a stand-in python."""
+    import os
+    import subprocess
+    tick = yaml.safe_load(open(os.path.join(ROOT, ".github/workflows/tick.yml")).read())
+    step = next(s for j in tick["jobs"].values() for s in j["steps"]
+                if s.get("name") == "Prepare verified private weather captures")
+    assert "timeout -k 2 36 " in step["run"] and 3 * (36 + 2) < step["timeout-minutes"] * 60
+    python = tmp_path / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text('#!/bin/bash\n[ -e mount ] && exit 9\nmkdir mount; echo x >> tries\n'
+                      '[ "$(wc -l < tries)" -ge "$GOOD" ] && exit 0\nsleep 30\n')
+    python.chmod(0o755)
+
+    def run(good):
+        (tmp_path / "tries").unlink(missing_ok=True)
+        done = subprocess.run(["bash", "-e", "-c", step["run"].replace("-k 2 36", "-k 1 0.5")], cwd=tmp_path,
+                              env=dict(os.environ, AD4_PRIVATE_CAPTURE_ROOT="mount", GOOD=str(good)))
+        return done.returncode, len((tmp_path / "tries").read_text().split())
+    assert run(1) == (0, 1)
+    assert run(2) == (0, 2)
+    assert run(9) == (1, 3)
