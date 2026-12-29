@@ -4290,3 +4290,7 @@ Outside the plan, at Hassan's request (26 Dec: "fix polyterm skipping cities, it
   met the same refusal. Every dataset's file name now carries its content. `weather_history.archive_files` skipped such a
   name without a word, so 26 Dec's 1,430 archived observations were unread from 19:17 until this merged; it now reads both
   forms and refuses a name without dates. A day exported twice counts once in every reader.
+- **Paired YES/NO prices are recorded at the evening call only** (Hassan, 29 Dec: "Yes evening only, keep going until its under 477"). A call is registered
+  and quoted when it is `d1_eve`, or when a running original-side desk has a slot on it. All-City NO reads only `d1_eve`; FreezeLedger
+  captures its own books. Every other call keeps its prediction and reaches the private archive as a source part before the checkpoint
+  prune. Given up: new direct quote pairs at the other times of day. `sql/ad4_paired_prices_evening_only.sql` = `20270107090000`.
