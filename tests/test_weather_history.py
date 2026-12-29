@@ -317,12 +317,18 @@ def test_regime_reads_the_sixty_days_it_has_been_built_on():
 
 def test_the_archive_names_its_files_as_the_reader_reads_them():
     """archive_files() picks a file by the for_date range in its name; the
-    archive writes `<dataset>-<first>-to-<last>.csv.gz` from the cutoff
+    archive writes `<dataset>-<first>-to-<last>-<sha256>.csv.gz` from the cutoff
     column's values (for_date for both forecast datasets). A new name format
     would hide every file from station correction and regime."""
+    import gzip
+
     import archive_observations as ao
+    # every dataset, not only the two read by for_date: observations and
+    # ladders are read through archive_files too (29 Dec)
+    for name in ao.TABLES:
+        now = ao.archive_asset_name(name, ao.TABLES[name], '2026-08-20', '2026-08-29', gzip.compress(b'x'))
+        for asset in (now, f"{name}-2026-08-20-to-2026-08-29.csv.gz"):
+            m = wh._NAME.search(asset)
+            assert m and m.groups() == ("2026-08-20", "2026-08-29"), asset
     for name in {s["dataset"] for s in wh.SOURCES.values()}:
-        assert ao.archive_asset_name(name, ao.TABLES[name], '2026-08-20', '2026-08-29', b'') == f'{name}-2026-08-20-to-2026-08-29.csv.gz'
         assert ao.TABLES[name]["cutoff_col"] == "for_date"
-        m = wh._NAME.search(f"{name}-2026-08-20-to-2026-08-29.csv.gz")
-        assert m and m.groups() == ("2026-08-20", "2026-08-29"), name

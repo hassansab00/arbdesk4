@@ -4286,3 +4286,7 @@ Outside the plan, at Hassan's request (26 Dec: "fix polyterm skipping cities, it
 - `uq_bands_condition` (6.15 MiB) becomes a hash constraint that refuses the same duplicates. Two indexes nothing needs go
   (1.0 and 0.9 MiB). Sizes are from `pg_stat_user_indexes` on 29 Dec; what is saved is not measured until it has run.
 - Database size at 19:02 UTC on 29 Dec, before any of this evening's cuts ran: 528.7 MiB. The free plan's limit is 500 MB (477 MiB).
+- Archive run 52591895948 (19:02 UTC, on `bdb173fb`): the five datasets went through; `books`, `book_evidence`, `decisions` and `edges`
+  met the same refusal. Every dataset's file name now carries its content. `weather_history.archive_files` skipped such a
+  name without a word, so 26 Dec's 1,430 archived observations were unread from 19:17 until this merged; it now reads both
+  forms and refuses a name without dates. A day exported twice counts once in every reader.

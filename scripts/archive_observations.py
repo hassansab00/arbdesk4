@@ -2037,11 +2037,13 @@ def rest_asset_name(name, spec, lo, hi, blob):
 
 
 def archive_asset_name(name, spec, lo, hi, blob):
-    # Later supersession can put new rows in an already archived date range.
-    stem = f"{name}-{str(lo)[:10]}-to-{str(hi)[:10]}"
-    if spec.get("content_addressed"):
-        stem += "-" + hashlib.sha256(gzip.decompress(blob)).hexdigest()
-    return stem + ".csv.gz"
+    # Every name carries its content, for every dataset: a second run on one day,
+    # or rows that become old enough later, meet a file already written for the
+    # same dates, and an archived file is never overwritten (29 Dec: nine
+    # datasets named by date alone refused). A spec's content_addressed says a
+    # dataset needs it; the name no longer depends on it.
+    digest = hashlib.sha256(gzip.decompress(blob)).hexdigest()
+    return f"{name}-{str(lo)[:10]}-to-{str(hi)[:10]}-{digest}.csv.gz"
 
 
 def read_source(spec):

@@ -99,7 +99,7 @@ def main():
             # The range is in the filename, which is how the archive names them:
             # <dataset>-<from>-to-<to>.csv.gz
             # A remainder (<dataset>-rest-<from>-to-<to>) keeps the same ending.
-            m = re.search(r"(\d{4}-\d{2}-\d{2})-to-(\d{4}-\d{2}-\d{2})\.csv\.gz$", a["name"])
+            m = re.search(r"(\d{4}-\d{2}-\d{2})-to-(\d{4}-\d{2}-\d{2})(?:-[0-9a-f]{64})?\.csv\.gz$", a["name"])
             lo, hi = (m.group(1), m.group(2)) if m else ("", "")
             assets.append({
                 "asset": a["name"], "rows": rows, "gzip_bytes": a["size"],
