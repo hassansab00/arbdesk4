@@ -505,3 +505,24 @@ where nothing clears has no daily pick. The page's secondary and tertiary picks 
 (`detail.market_bar`). The qualified ledger, the night pick, the money rules and every stored row are unchanged.
 The entry's decision records `market-bar-v1` as its calibration version, with the old one beside it. Evidence and its limits:
 `docs/ALL_CITY_NO.md`, "The second and third picks read today's price".
+
+## The daily pick needs our model and the market to agree (from trade date 31 Dec)
+
+Hassan, 29 Dec: "All should be based on our model", then "Do whats most accurate and can give as prepetual wins and
+profit". From trade date 31 Dec the daily, secondary and tertiary picks use `model-market-agree-v1`
+(`scripts/freeze_ledger/agreement.py`): YES on our frozen call's bucket when it is also the market's favourite and the
+call's YES ask is 65¢ to 75¢, bought live at 77¢ a share or less. Up to three a date in the order the cities lock,
+likeliest first within an hour. A day with no such city has no pick. The qualified ledger, the night pick, All-City NO,
+replacement picks and every stored row are unchanged.
+
+Compared on 29 Dec, before choosing (3,852 settled first d1_eve calls, 25 Sep to 27 Dec, every fit walk-forward):
+
+- Our model's own probability added nothing to the price: log loss 0.6689 for the model, 0.5950 for the market, 0.5951
+  for both together (3,418 calls from 5 Oct).
+- Our model deciding alone won 48 of 81 at 66¢ (three a day, 27 dates with both direct books); the market bar won 57
+  of 73 at 82¢, 4¢ a share behind.
+- `tools/agreement_replay.py`: 122 of 166 won on 74 of 85 dates at 69.8¢, +3.7¢ a share (90% interval -1.6¢ to
+  +8.7¢). Older half +5.9¢, newer half +1.5¢. The daily pick alone: 54 of 74, +3.4¢ (-5.0¢ to +11.6¢).
+
+Limits: the prices are the ask saved on the call plus 1¢ and the fee, not fills; the bounds were chosen after comparing
+a few on these dates; the interval includes a loss. The live picks are the test.

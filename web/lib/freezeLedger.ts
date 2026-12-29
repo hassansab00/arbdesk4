@@ -36,7 +36,8 @@ export interface FlResolution { band_id: string; resolution_state: string | null
 export const FIRST_EXTRA_TARGET = '2026-12-24';
 export const EXTRA_EDGE_MIN = 0.06;
 // From trade date 27 Dec the daily pick and these two use scripts/market_bar.py: a side at least 75% likely from
-// today's market price, at 90c or less. Python records which side cleared; the page never works it out again.
+// today's market price, at 90c or less. From 31 Dec they use scripts/freeze_ledger/agreement.py: YES, where our model
+// and the market name the same temperature at 65c to 75c. Python records which side cleared; the page never works it out again.
 export const FIRST_BAR_TARGET = '2026-12-27';
 /** The side a secondary or tertiary pick would take in this city, with its edge and order, or null. */
 export function extraSide(d: FlDecision): { side: 'YES' | 'NO'; edge: number; p: number | null } | null {

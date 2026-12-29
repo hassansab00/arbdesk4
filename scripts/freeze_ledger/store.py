@@ -23,7 +23,7 @@ class Store(PtwStore):
     def ad4_calls(self, dates):
         rows = rest_all('prediction_checkpoints', {
             'select': 'checkpoint_id,city_key,target_date,decided_at,engine_version,top_band_id,top_prob,inputs_ok,'
-                      'block_reason,market', 'checkpoint': 'eq.d1_eve', 'target_date': _in(dates)}, order='checkpoint_id')
+                      'block_reason,market,market_top_band_id', 'checkpoint': 'eq.d1_eve', 'target_date': _in(dates)}, order='checkpoint_id')
         out = {}
         for r in rows:
             out.setdefault((r['city_key'], str(r['target_date'])), []).append(r)

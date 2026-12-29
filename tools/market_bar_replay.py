@@ -25,7 +25,7 @@ import all_city_no_replay
 import freeze_ledger_replay
 import market_bar
 from all_city_no import evaluate, picks, policy
-from freeze_ledger import build, calibration, decide
+from freeze_ledger import agreement, build, calibration, decide
 from freeze_ledger import policy as fl_policy
 from original_side_finance import budget_order
 
@@ -79,6 +79,7 @@ def main(argv=None):
     p.add_argument('--archive', required=True)
     args = p.parse_args(argv)
     policy.ACTIVATED_AT = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)      # the archive's earlier dates too
+    agreement.FIRST_TARGET = dt.date.max                                       # this replays market_bar alone
     calls, quotes, books = all_city_no_replay.load(args.archive)
     calls = {str(c['call_id']): c for c in calls if c.get('checkpoint') == policy.CHECKPOINT}
     by_call = collections.defaultdict(dict)

@@ -306,6 +306,46 @@ def test_a_day_where_nothing_clears_the_bar_has_no_daily_pick(monkeypatch):
     assert not [e for e in entries if e['ledger'] == 'fallback']
 
 
+def agreed(city, yes, top='b32', **over):
+    c = cand(city, yes=yes, no='0.40', p_yes=0.10, p_no=0.10, **over)
+    return dict(c, call={'band_id': 'b32', 'ask': float(yes), 'market_top_band_id': top})
+
+
+def test_from_31_dec_the_daily_pick_needs_our_model_and_the_market_to_agree(monkeypatch):
+    import market_bar
+    from freeze_ledger import agreement
+    monkeypatch.setattr(market_bar, 'FIRST_TARGET', dt.date(2026, 12, 19))
+    cands = [agreed('singapore', '0.74', top='b33'),        # the market's favourite is another temperature
+             agreed('kuala_lumpur', '0.70'), agreed('tokyo', '0.66'),
+             agreed('seoul', '0.80')]                       # too dear
+    _, before = run(cands)
+    assert [e['city_key'] for e in before if e['ledger'] == 'fallback'] == ['seoul']        # market-bar-v1's choice
+    monkeypatch.setattr(agreement, 'FIRST_TARGET', dt.date(2026, 12, 19))
+    decisions, entries = run(cands)
+    by = {d['city_key']: d for d in decisions}
+    assert [(e['city_key'], e['side']) for e in entries if e['ledger'] == 'fallback'] == [('kuala_lumpur', 'YES')]
+    row = by['kuala_lumpur']
+    assert row['calibration']['version'] == 'model-market-agree-v1'
+    assert 'our model and the market agree on this temperature' in row['reason']
+    # what the page's secondary and tertiary picks read
+    assert by['tokyo']['market_bar']['version'] == 'model-market-agree-v1' and by['tokyo']['market_bar']['side'] == 'YES'
+    for city in ('singapore', 'seoul'):
+        assert 'market_bar' not in by[city] and agreement.WHY_NOT in by[city]['reason']
+
+
+def test_agreement_is_fixed_bounded_and_dated():
+    from freeze_ledger import agreement
+    assert not agreement.applies('2026-12-30') and agreement.applies('2026-12-31')
+    call = {'band_id': 'b', 'market_top_band_id': 'b', 'ask': 0.65}
+    assert agreement.agrees(call) and agreement.agrees(dict(call, ask=0.75))
+    for bad in ({'ask': 0.64}, {'ask': 0.76}, {'ask': None}, {'market_top_band_id': None}, {'market_top_band_id': 'c'},
+                {'band_id': None, 'market_top_band_id': None}):
+        assert not agreement.agrees(dict(call, **bad))
+    quote = lambda ok, cost: {'call': dict(call, ask=0.75), 'quotes': {'YES': {'ok': ok, 'cost_per_share': cost}}}  # noqa: E731
+    assert agreement.side(quote(True, '0.7625'))['side'] == 'YES'
+    assert agreement.side(quote(True, '0.7701')) is None and agreement.side(quote(False, None)) is None     # the live book moved
+
+
 def test_the_market_bar_is_fixed_bounded_and_dated():
     import market_bar
     assert market_bar.VERSION == 'market-bar-v1' and not market_bar.applies('2026-12-26') and market_bar.applies('2026-12-27')
