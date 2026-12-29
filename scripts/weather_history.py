@@ -125,7 +125,9 @@ def check_checkout(cut, root=ROOT):
 # the archive's rows
 # --------------------------------------------------------------------------
 
-_NAME = re.compile(r"-(\d{4}-\d{2}-\d{2})-to-(\d{4}-\d{2}-\d{2})\.csv\.gz$")
+# The name's dates, then (from 29 Dec) the sha256 of the content
+# (archive_observations.archive_asset_name).
+_NAME = re.compile(r"-(\d{4}-\d{2}-\d{2})-to-(\d{4}-\d{2}-\d{2})(?:-[0-9a-f]{64})?\.csv\.gz$")
 
 
 def _value(text):
@@ -155,8 +157,10 @@ def archive_files(dataset, root=ROOT):
     for path in sorted(glob.glob(os.path.join(root, "data", "archive", dataset, "*.csv.gz"))):
         verify_archive_file(path)
         m = _NAME.search(os.path.basename(path))
-        if m:
-            out.append((m.group(1), m.group(2), path))
+        if not m:
+            # skipping it would leave its days out of every history unseen
+            raise RuntimeError(f"archive file name without its dates: {path}")
+        out.append((m.group(1), m.group(2), path))
     return out
 
 
@@ -439,8 +443,10 @@ def read(name, params, *, rest_fn=None, rest_all_fn=None, order=None, page_size=
     zones = _timezones(rest_fn, rest_all_fn) if spec["issued"] else None
     city = next((w for c, op, w in filters if c == "city_key" and op == "eq"), None)
     for r in archived(spec["dataset"], lo, cut["before"], root, city=city):
-        if (r["city_key"], r["model"], _ts(r["run_at"]), r["for_date"]) in have:
+        key = (r["city_key"], r["model"], _ts(r["run_at"]), r["for_date"])
+        if key in have:
             continue
+        have.add(key)       # a day exported twice (its first prune refused) counts once
         full = {c: r.get(c) for c in COLUMNS[spec["table"]]}
         if spec["issued"]:
             full = with_issued(full, zones.get(r["city_key"]))

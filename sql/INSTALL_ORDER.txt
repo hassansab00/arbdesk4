@@ -450,6 +450,7 @@ ad4_verified_outcomes_read_once.sql
 ad4_hit_forecasts_keep_eleven_days.sql
 # Freed space is given back every day; more payload receipts and forecast days leave (29 Dec).
 ad4_daily_compaction.sql
+ad4_shorter_log_smaller_indexes.sql
 # fact_forecast_outcome keeps 46 days; older rows leave through the verified
 # archive, fact_forecast_outcome_compact keeps the columns the whole-history
 # readers read of each, and those readers (ad4_18, ad4_31/20260913100000,

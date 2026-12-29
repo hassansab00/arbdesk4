@@ -263,15 +263,16 @@ def archived_prices(band_market, first, start, held, rest_all, root=None):
     if cut is None or first >= cut["before"]:
         return {}
     wh.check_checkout(cut, root)
-    out = {}
+    out, seen = {}, set(held)
     for _f, to, path in wh.archive_files(PRICE_DATASET, root):
         if to < first:
             continue
         for r in wh.file_rows(path):
             mid = band_market.get(str(r.get("band_id")))
-            if (mid is None or str(r.get("prob_id")) in held or r.get("lead_days") is None
+            if (mid is None or str(r.get("prob_id")) in seen or r.get("lead_days") is None
                     or int(r["lead_days"]) < 1 or str(r.get("computed_at")) < start):
                 continue
+            seen.add(str(r.get("prob_id")))     # a day exported twice counts once
             out.setdefault(mid, []).append({c: r.get(c) for c in PRICE_COLUMNS})
     return out
 

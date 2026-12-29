@@ -27,11 +27,14 @@ def test_job_log_exports_from_the_view_the_prune_deletes_from(monkeypatch):
     assert '{""a"":1}' in text
 
 
-def test_sixteen_days_stay_whatever_the_pressure():
+def test_nine_days_stay_whatever_the_pressure():
     spec = a.TABLES["job_log"]
-    assert spec["keep_days"] == spec["min_keep_days"] == 16
-    sql = open(a._root() + "/sql/ad4_job_log_stable_cutoff.sql").read()
-    assert "p_keep_days<16" in sql
+    assert spec["keep_days"] == spec["min_keep_days"] == 9
+    sql = open(a._root() + "/sql/ad4_shorter_log_smaller_indexes.sql").read()
+    assert "p_keep_days<9" in sql
+    # v_outcome_pipeline reads 15 days of this one job: 9 and 7 more
+    assert "case when m.job='refresh_page_cache' then m.logged_at+interval '7 days' end" in sql
+    assert (sql == open(a._root() + "/supabase/migrations/20270106090000_shorter_log_smaller_indexes.sql").read())
 
 
 def test_no_job_reads_the_job_log_archive():
