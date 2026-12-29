@@ -190,10 +190,10 @@ def test_request_reclaim_is_not_restated_and_the_job_has_an_sla():
 
 # --- 4. the convergence views: unchanged ----------------------------------
 
-def test_the_convergence_window_is_left_at_45_days():
+def test_this_file_leaves_the_convergence_window_alone():
     assert "create or replace view public.v_forecast_convergence" not in SQL
     assert "mv_forecast_convergence_all" in SQL   # named only in the reason it is left
-    assert ao.TABLES["forecast_latest"]["keep_days"] == 46
+    assert ao.TABLES["forecast_latest"]["keep_days"] == 31   # sql/ad4_daily_compaction.sql
     mig = (ROOT / "supabase" / "migrations" /
            "20260929180000_the_station_days_and_forecast_leads_outlast_the_keep.sql").read_text()
     assert mig.count("current_date - 45") == 4   # both views, their forecasts and outcomes

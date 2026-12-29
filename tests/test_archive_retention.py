@@ -214,13 +214,13 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               "s10_shadow": 7,
               # four forecast-history tables (19 Dec): the trade backfill
               # reaches a band-day 14 days old; the outcome collector reads 14
-              # days of attempts; the convergence views read 45 days of frozen
+              # days of attempts; the convergence views read 30 days of frozen
               # forecasts; signal_engine reads 14 days of skill, the newest
               # per city and lead stays and the backtest reads older rows from
               # the private archive (skill_history)
               "band_day_volume": 16,
               "resolution_attempts": 15,
-              "forecast_latest": 46,
+              "forecast_latest": 31,
               "forecast_skill": 14,
               # the settlement ledger: every reader goes through
               # v_venue_band_resolution, v_venue_market_resolution or
@@ -276,6 +276,7 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               "focus_polls": 2,
               "payload_receipts": 1,
               "guarded_payload_receipts": 1,
+              "more_payload_receipts": 1,
               # the paused research panels' calls (23 Dec): a week, so a
               # resumed call is scored before it can leave
               "temperature_calls": 7,

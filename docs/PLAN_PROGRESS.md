@@ -4267,3 +4267,15 @@ Outside the plan, at Hassan's request (26 Dec: "fix polyterm skipping cities, it
   - The catch-up refills training days whose freeze missed a family, and asks Lucknow's days again. Training takes a complete input before an incomplete one.
 - Past missed calls stay missed: a freeze is never backdated.
 - **Not verified yet:** coverage on the next scheduled runs.
+
+### 29 Dec, evening: freed space comes back every day (`sql/ad4_daily_compaction.sql`)
+
+- Archive run 52525787697 (dispatched 12:59 UTC on `b2d4f421`): `original_side_evidence` and sealing succeeded (the fix of
+  PR 650) and `hit_forecasts` removed 14,972 rows (PR 651). It ended red: `ladders`, `observations`, `research`,
+  `resolution` and `scheduler_runs` refused to overwrite a file an earlier run had written for the same dates. Nothing was
+  lost; those five were not pruned. Their file names now carry the content, as the other datasets' do.
+- `plan_daily_compaction()` runs at 05:20 UTC (first at 20:52 on 29 Dec), rewrites each table with 1 MiB or more of
+  empty space, and logs every rewrite that failed. `derived_city_prediction_validation` was 24.2 MiB with 11.1 MiB of rows
+  after the round of 29 Dec; why is not known until the first receipt.
+- `more_payload_receipts` (new dataset) moves the receipts nothing reads. `forecast_latest` keeps 31 days (46), because the
+  forecast-against-actual history keeps 30 (Hassan, 24 Dec). What these free is not measured until they have run.

@@ -18,7 +18,7 @@ DATASETS = {
     "band_day_volume": ("derived_band_day_volume", "v_prunable_band_day_volume", "prune_band_day_volume", 16, "trade_date"),
     "resolution_attempts": ("weather_resolution_attempts", "v_prunable_resolution_attempts",
                             "prune_resolution_attempts", 15, "for_date"),
-    "forecast_latest": ("derived_forecast_latest", "v_prunable_forecast_latest", "prune_forecast_latest", 46, "for_date"),
+    "forecast_latest": ("derived_forecast_latest", "v_prunable_forecast_latest", "prune_forecast_latest", 31, "for_date"),
     "forecast_skill": ("derived_forecast_skill", "v_prunable_forecast_skill", "prune_forecast_skill", 14, "computed_at"),
 }
 
@@ -32,7 +32,9 @@ def test_each_dataset_exports_from_the_view_its_prune_deletes_through(name):
     assert spec["mirror_first"] and spec["needs_feature_cache"] is False
     assert spec["table"] in mirror.TABLES, "the mirror copies every row first"
     sql = SQL.read_text()
-    body = sql[sql.index(f"create or replace function public.{prune}("):]
+    if name == "forecast_latest":   # its floor is re-stated for the 30-day page (29 Dec)
+        sql += (ROOT / "sql" / "ad4_daily_compaction.sql").read_text()
+    body = sql[sql.rindex(f"create or replace function public.{prune}("):]
     body = body[:body.index("end $fn$;")]
     assert f"p_keep_days<{keep}" in body
     assert "p_dry_run is null" in body and "p_expected_rows is required" in body

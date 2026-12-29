@@ -34,7 +34,8 @@ def test_each_receipt_is_exported_whole():
 
 
 def test_no_program_reads_the_receipts_that_leave():
-    """checkpoint_history.py reads archived_more_payload_parts, which stays."""
+    """checkpoint_history.py reads archived_more_payload_parts, so what it needs stays
+    (tests/test_daily_compaction.py)."""
     found = set()
     for top in ("scripts", "web", "tools", "supabase/functions"):
         for path in (ROOT / top).rglob("*"):
@@ -43,7 +44,7 @@ def test_no_program_reads_the_receipts_that_leave():
                 if any(re.search(rf"\b{t}\b", text) for t in RECEIPTS.values()):
                     found.add(str(path.relative_to(ROOT)))
     assert found <= {"scripts/archive_observations.py", "scripts/mirror_to_repo.py", "web/lib/sqlOwner.ts", "web/lib/provenance.ts"}
-    assert "archived_more_payload_parts" not in ao.TABLES and "delete from public.archived_more" not in SQL
+    assert "delete from public.archived_more" not in SQL
 
 
 def test_the_two_paper_views_change_only_their_newest_hundred_rule():
