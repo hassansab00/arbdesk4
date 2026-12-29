@@ -17,13 +17,15 @@ const COPY=fs.readFileSync(path.join(__dirname,'../../sql/ad4_original_side_reti
 // attempts recorded after its registration move to a table that keeps them.
 const LATE=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20270102090000_sealed_calls_are_not_asked_again.sql'),'utf8');
 const LATE_COPY=fs.readFileSync(path.join(__dirname,'../../sql/ad4_original_side_late_events.sql'),'utf8');
+const HASHES=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20270104090000_moved_events_prove_themselves.sql'),'utf8');
+const HASHES_COPY=fs.readFileSync(path.join(__dirname,'../../sql/ad4_original_side_late_event_hashes.sql'),'utf8');
 // The live append-only trigger, with its archive exemption (sql/ad4_70).
 const IMMUTABLE=fs.readFileSync(path.join(__dirname,'../../sql/ad4_70_archive_exemption.sql'),'utf8')
  .match(/create or replace function arbdesk_private\.immutable_record\(\)[\s\S]*?\$fn\$;/)[0];
 module.exports=async function(db){
  const q=async(s,p)=>(await db.query(s,p)).rows;
  const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
- assert.equal(COPY,MIG,'the sql/ copy is the migration');assert.equal(LATE_COPY,LATE,'the sql/ copy is the migration');
+ assert.equal(COPY,MIG,'the sql/ copy is the migration');assert.equal(LATE_COPY,LATE,'the sql/ copy is the migration');assert.equal(HASHES_COPY,HASHES,'the sql/ copy is the migration');
  // Only the documented functions are created or replaced.
  const made=[...MIG.matchAll(/create or replace function\s+([a-z_]+\.[a-z0-9_]+)\s*\(/gi)].map(m=>m[1]).sort();
  assert.deepEqual(made,['arbdesk_private.original_side_observation_only','arbdesk_private.original_side_seal_digests',
@@ -114,9 +116,19 @@ module.exports=async function(db){
    await assert.rejects(()=>retire(P),/sealed_part_changed_since_registration/);
    await db.exec('rollback to savepoint other');
   }
+  // The export archives a live row by continuity v1's hash of it.
+  const live=JSON.parse((await q('select public.begin_original_side_continuity_archive_v1() a'))[0].a.original.payload)
+   .entities.find(e=>e.table==='original_side_stage_events').immutable_sha256;
   const done=await retire(P);
   assert.equal(done.late_events,2);
   assert.deepEqual((await q('select event_id id,event j from arbdesk_private.private_original_side_late_events order by event_id::bigint')),late,'each late attempt is kept whole');
+  assert.deepEqual((await q('select public.original_side_late_event_hashes($1::text[]) h',[[...late.map(e=>e.id),'0']]))[0].h,
+   Object.fromEntries(late.map(e=>[e.id,live[e.id]])),'a moved attempt has the hash it had live');
+  for(const role of ['anon','authenticated']){
+   await db.exec('savepoint hashes');await db.exec('set role '+role);
+   await assert.rejects(()=>q(`select public.original_side_late_event_hashes('{}')`),/permission denied/);
+   await db.exec('rollback to savepoint hashes');
+  }
   assert.equal(await count('original_side_stage_events','event_id',late.map(e=>e.id)),0);
   assert.equal(done.state,'retired');assert.equal(done.retired_calls,2);assert.equal(done.kept_calls,1);
   for(const t of ['original_side_calls','original_side_quotes','original_side_evaluations','original_side_settlements','original_side_stage_events'])

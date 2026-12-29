@@ -410,3 +410,48 @@ def test_sealing_unavailable_without_the_stage_a_functions_changes_nothing(repos
     assert 'sealed' not in state(root) and not (root / sides.SEALED_DIR).exists()
     assert 'begin_original_side_continuity_archive_v1' in source.calls
     assert 'register_original_side_sealed_v1' not in source.calls
+
+
+@pytest.mark.parametrize('answer', ['same_bytes', 'other_bytes', 'missing_row', 'no_function', 'extra_key'])
+def test_an_archived_attempt_leaves_only_with_proof_it_moved_whole(repos, monkeypatch, answer):  # noqa: F811
+    """29 Dec: a retired part's late settlement attempts moved to the late
+    table after the export had archived them, and the next export refused."""
+    root, _, source, calls = ready(repos, monkeypatch)
+    assert run(root)['ok']
+    late = dict(event_id=900, call_id=calls[0], account_id=None, allocation_id=None, stage='settlement_attempt',
+                reason='late', recorded_at=STAMP)
+    source.data['original_side_stage_events'].append(late)
+    second = run(root)
+    assert second['ok'] and text(late) in union(root, second['remote_commit'])['original_side_stage_events']
+    before = state(root)
+
+    source.data['original_side_stage_events'].remove(late)
+    asked = []
+
+    def rpc(name, args=None):
+        if name != 'original_side_late_event_hashes':
+            return source(name, args)
+        asked.append(args['p_ids'])
+        if answer == 'no_function':
+            raise missing(name)
+        digest = sides.sha(text(late).encode())
+        return dict(same_bytes={'900': digest}, other_bytes={'900': '0' * 64}, missing_row={},
+                    extra_key={'900': digest, '901': digest})[answer]
+    monkeypatch.setattr(sides, 'rpc', rpc)
+    third = run(root)
+    assert asked == [['900']]
+    if answer == 'same_bytes':
+        assert third['ok'], third
+        assert text(late) not in union(root, third['remote_commit'])['original_side_stage_events']
+        # The file that archived it is still listed.
+        assert {f['file'] for f in before['files']} <= {f['file'] for f in state(root)['files']}
+    else:
+        assert not third['ok'] and state(root) == before
+
+
+def test_a_row_of_another_table_is_never_explained_by_the_late_table(repos, monkeypatch):  # noqa: F811
+    root, _, source, _ = ready(repos, monkeypatch)
+    assert run(root)['ok']
+    source.data['original_side_books'].pop()
+    assert not run(root)['ok']
+    assert 'original_side_late_event_hashes' not in source.calls

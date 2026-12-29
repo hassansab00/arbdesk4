@@ -151,7 +151,10 @@ never retired twice. At most 8 parts are retired a night.
 Since 27 Dec 2026 (20270102090000) the settlement worker no longer asks about a
 sealed call. Attempts it recorded after a part's registration move whole to
 `private_original_side_late_events` (append-only) before the digest check; any
-other change still refuses the part.
+other change still refuses the part. Attempts the rolling bundle had already
+archived leave it at the next export only when
+`original_side_late_event_hashes` returns the sha256 of the archived bytes
+(20270104090000, 29 Dec; the 29 Dec export refused 557 of them before that).
 
 What still reads the same after retirement:
 

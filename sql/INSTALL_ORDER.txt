@@ -439,6 +439,9 @@ ad4_old_details_leave_sooner.sql
 # a sealed call is not asked about again, and attempts recorded after sealing
 # move to a table that keeps them (27 Dec). After the retirement file.
 ad4_original_side_late_events.sql
+# The sha256 of a late settlement attempt, so the nightly export can tell a row
+# that moved there from a row that disappeared (29 Dec).
+ad4_original_side_late_event_hashes.sql
 # fact_forecast_outcome keeps 46 days; older rows leave through the verified
 # archive, fact_forecast_outcome_compact keeps the columns the whole-history
 # readers read of each, and those readers (ad4_18, ad4_31/20260913100000,
