@@ -59,6 +59,13 @@ module.exports=async function(db){
   await db.exec(IMMUTABLE);await db.exec(MIG);await db.exec(LATE);await db.exec(LATE);
   const obsOnly=async ids=>(await q('select arbdesk_private.original_side_observation_only($1::uuid[]) a',[ids]))[0].a;
   // A traded call with a captured book and settlements, and an observation-only call with settlements.
+  // The fixture's calls froze before 20270107090000 kept registration to the
+  // evening call: register them as the freeze trigger did then.
+  await db.exec(`do $$ declare id uuid; begin
+   for id in select v.checkpoint_id from public.v_day_max_original_calls v where not exists(
+    select 1 from arbdesk_private.original_side_calls c where c.call_id=v.checkpoint_id) loop
+    begin perform public.register_original_side_call(id); exception when others then null; end;
+   end loop; end $$`);
   const traded=(await q(`select c.call_id::text id,q.snapshot_id book from arbdesk_private.original_side_calls c
    join arbdesk_private.original_side_quotes q on q.call_id=c.call_id and q.snapshot_id is not null
    where exists(select 1 from arbdesk_private.original_side_orders o where o.call_id=c.call_id)
