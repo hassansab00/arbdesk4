@@ -448,6 +448,8 @@ ad4_verified_outcomes_read_once.sql
 # The hit tournament's frozen forecasts keep 11 days (29 Dec); after the
 # forecast history file above, whose prune it re-states.
 ad4_hit_forecasts_keep_eleven_days.sql
+# Freed space is given back every day; more payload receipts and forecast days leave (29 Dec).
+ad4_daily_compaction.sql
 # fact_forecast_outcome keeps 46 days; older rows leave through the verified
 # archive, fact_forecast_outcome_compact keeps the columns the whole-history
 # readers read of each, and those readers (ad4_18, ad4_31/20260913100000,

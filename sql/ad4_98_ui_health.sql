@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 403 of them - and for each MISSING one names the
+-- and function the app reads - 404 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -351,6 +351,7 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_model_labels', 'ad4_labels_and_polls_leave.sql', ''),
     ('v_prunable_model_predictions', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_model_skill', 'ad4_model_skill_archive.sql', ''),
+    ('v_prunable_more_payload_receipts', 'ad4_daily_compaction.sql', ''),
     ('v_prunable_mos_payloads', 'ad4_payload_strips.sql', ''),
     ('v_prunable_paper_activity_payloads', 'ad4_archive_receipts_leave.sql', ''),
     ('v_prunable_paper_order_payloads', 'ad4_archive_receipts_leave.sql', ''),
@@ -776,6 +777,7 @@ begin
     ('v_prunable_model_labels', 'ad4_labels_and_polls_leave.sql', ''),
     ('v_prunable_model_predictions', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_model_skill', 'ad4_model_skill_archive.sql', ''),
+    ('v_prunable_more_payload_receipts', 'ad4_daily_compaction.sql', ''),
     ('v_prunable_mos_payloads', 'ad4_payload_strips.sql', ''),
     ('v_prunable_paper_activity_payloads', 'ad4_archive_receipts_leave.sql', ''),
     ('v_prunable_paper_order_payloads', 'ad4_archive_receipts_leave.sql', ''),

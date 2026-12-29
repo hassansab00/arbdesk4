@@ -2028,6 +2028,14 @@ export const VIEW_TABLES: Record<string, string[]> = {
   "v_prunable_model_skill": [
     "derived_forecast_skill_model"
   ],
+  "v_prunable_more_payload_receipts": [
+    "prediction_checkpoints",
+    "bands",
+    "book_snapshots",
+    "markets",
+    "weather_forecasts",
+    "weather_observations"
+  ],
   "v_prunable_mos_payloads": [
     "derived_mos_forecast"
   ],

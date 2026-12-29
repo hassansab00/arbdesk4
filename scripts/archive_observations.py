@@ -164,6 +164,9 @@ TABLES = {
         # one is pg_cron's own, and routine autovacuum keeps it.
         "reclaim": False,
         "reclaim_note": "pg_cron's own table: routine autovacuum, no receipt",
+        # a second run on one day exports the same dates again: the name
+        # carries the content, so it never meets the first run's file (29 Dec)
+        "content_addressed": True,
     },
     # THE ENGINE VARIANTS' SHADOW CALLS (13 Dec; Hassan chose the Supabase
     # free plan on 11 Dec). variant_shadow_checkpoints was append-only and
@@ -932,10 +935,10 @@ TABLES = {
         # already archived, so the file name carries its content.
         "content_addressed": True,
     },
-    # Frozen forecasts standing at each lead, by for_date. 46: the convergence
-    # views read v_forecast_latest from current_date-45. The days it held stay
+    # Frozen forecasts standing at each lead, by for_date. 31: the convergence
+    # views read v_forecast_latest from current_date-30 (45 until 29 Dec). The days it held stay
     # in derived_forecast_latest_days for backtest_readiness. The mirror copies
-    # it by for_date once a day is 40 days old ("closed").
+    # it by for_date once a day is 9 days old ("closed").
     "forecast_latest": {
         "table": "derived_forecast_latest",
         "read_from": "v_prunable_forecast_latest",
@@ -946,8 +949,8 @@ TABLES = {
         "prune_rpc": "prune_forecast_latest",
         "tag": "forecast-latest-archive",
         "columns": ["city_key", "for_date", "model", "lead_days", "forecast_max_c", "run_at", "frozen_at"],
-        "keep_days": 46,
-        "min_keep_days": 46,
+        "keep_days": 31,
+        "min_keep_days": 31,
         "mirror_first": True,
         "mirrored_by_date": True,
         "needs_feature_cache": False,
@@ -1138,6 +1141,9 @@ TABLES = {
                     "dewpoint_c", "humidity", "wind_speed", "wind_dir_deg",
                     "precip", "cloud_cover", "pressure_hpa", "source"],
         "bytes_per_row": 272,
+        # a second run on one day exports the same dates again: the name
+        # carries the content, so it never meets the first run's file (29 Dec)
+        "content_addressed": True,
     },
     "forecasts": {
         "table": "weather_forecasts",
@@ -1263,6 +1269,9 @@ TABLES = {
         # form - the capture IS the artefact - so the cache step is not a
         # precondition for it.
         "needs_feature_cache": False,
+        # a second run on one day exports the same dates again: the name
+        # carries the content, so it never meets the first run's file (29 Dec)
+        "content_addressed": True,
     },
     # 31 MB TO 75 MB IN THREE DAYS. 11,123 rows at about 7 KB each, because
     # every row carries the full Gamma and CLOB payloads that prove a band's
@@ -1305,6 +1314,9 @@ TABLES = {
         "keep_days": 1,
         "min_keep_days": 1,
         "needs_feature_cache": False,
+        # a second run on one day exports the same dates again: the name
+        # carries the content, so it never meets the first run's file (29 Dec)
+        "content_addressed": True,
     },
     # THE VENUE'S VERDICTS (20 Dec; Hassan, 15 Dec: "Supabase keeps recent
     # data only, full history in the private archive"; 18 Dec: move all
@@ -1606,6 +1618,25 @@ TABLES = {
         "reclaim": False,
         "reclaim_note": "routine autovacuum, set in its own file, and the dated rewrite rounds",
     },
+    "more_payload_receipts": {
+        "table": "archived_more_payload_parts",
+        "read_from": "v_prunable_more_payload_receipts",
+        "pk": "receipt_id",
+        "pk_joins": ["dataset", "row_key", "column_name"],
+        "cutoff_col": "archived_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_more_payload_receipts",
+        "tag": "more-payload-receipts-archive",
+        "columns": ["dataset", "row_key", "column_name", "row_date", "moved_keys", "full_sha256", "moved_sha256", "moved_bytes", "archived_at"],
+        "keep_days": 1,
+        "min_keep_days": 1,
+        "whole_utc_days": True,
+        "content_addressed": True,
+        "needs_feature_cache": False,
+        "bytes_per_row": None,
+        "reclaim": False,
+        "reclaim_note": "routine autovacuum, set in its own file, and the dated rewrite rounds",
+    },
     "band_price_marks": {
         "table": "derived_band_price_marks",
         "read_from": "v_prunable_band_price_marks",
@@ -1894,6 +1925,9 @@ TABLES = {
         # A stamp frees no space, so there is nothing to VACUUM for; the space
         # comes back when the hourly prune nulls the ladders.
         "reclaim": False,
+        # a second run on one day exports the same dates again: the name
+        # carries the content, so it never meets the first run's file (29 Dec)
+        "content_addressed": True,
     },
     #
     # AND THE CLOSING BOOKS TOO (21 Dec). Until now every band-day's closing

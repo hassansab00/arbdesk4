@@ -340,6 +340,7 @@ export const SQL_OWNER: Record<string, string> = {
   "v_prunable_model_labels": "ad4_labels_and_polls_leave.sql",
   "v_prunable_model_predictions": "ad4_forecast_history_2.sql",
   "v_prunable_model_skill": "ad4_model_skill_archive.sql",
+  "v_prunable_more_payload_receipts": "ad4_daily_compaction.sql",
   "v_prunable_mos_payloads": "ad4_payload_strips.sql",
   "v_prunable_paper_activity_payloads": "ad4_archive_receipts_leave.sql",
   "v_prunable_paper_order_payloads": "ad4_archive_receipts_leave.sql",

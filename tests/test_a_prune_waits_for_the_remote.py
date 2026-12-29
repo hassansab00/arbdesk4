@@ -9,6 +9,7 @@ been lost yet, but only because no push had failed four times in a row.
 Also here: a prune function refusing its keep_days is reported as a refusal,
 with status `error` and the reason, not as "ARCHIVE COUNT MISMATCH" (P1.3).
 """
+import gzip
 import datetime as dt
 import os
 import pathlib
@@ -91,7 +92,7 @@ def test_a_refused_preflight_is_logged_as_an_error_with_its_reason(monkeypatch):
     monkeypatch.setattr(ao, "effective_keep_days", lambda spec, override: (1, {"over": True}))
     monkeypatch.setattr(ao, "refresh_feature_cache", lambda *a, **k: None)
     monkeypatch.setattr(ao, "finish_stranded_export", lambda *a, **k: None)
-    monkeypatch.setattr(ao, "export_cold", lambda spec, cutoff: (b"blob", 19127, "2026-09-20", "2026-09-21"))
+    monkeypatch.setattr(ao, "export_cold", lambda spec, cutoff: (gzip.compress(b"blob"), 19127, "2026-09-20", "2026-09-21"))
     monkeypatch.setattr(ao, "_rpc", lambda fn, params=None: {"ok": False, "error": reason})
     monkeypatch.setattr(ao, "log_run", lambda job, status, rows, detail: logged.append((job, status, rows, detail)))
     monkeypatch.setattr(ao, "write_repo_archive",
@@ -112,7 +113,7 @@ def test_a_genuine_count_mismatch_is_still_called_one(monkeypatch, capsys):
     monkeypatch.setattr(ao, "effective_keep_days", lambda spec, override: (2, {"over": True}))
     monkeypatch.setattr(ao, "refresh_feature_cache", lambda *a, **k: None)
     monkeypatch.setattr(ao, "finish_stranded_export", lambda *a, **k: None)
-    monkeypatch.setattr(ao, "export_cold", lambda spec, cutoff: (b"blob", 100, "2026-09-20", "2026-09-21"))
+    monkeypatch.setattr(ao, "export_cold", lambda spec, cutoff: (gzip.compress(b"blob"), 100, "2026-09-20", "2026-09-21"))
     monkeypatch.setattr(ao, "_rpc", lambda fn, params=None: {"ok": True, "would_delete": 99})
     monkeypatch.setattr(ao, "log_run", lambda job, status, rows, detail: logged.append(status))
     assert ao.export_one(ao.TABLES["research"], "research", types.SimpleNamespace(keep_days=None)) == 1
