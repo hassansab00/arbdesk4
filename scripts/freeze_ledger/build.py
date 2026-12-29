@@ -81,7 +81,8 @@ def candidate(city, target, site, *, ad4_calls, ptw_forecasts, matched, ad4_outc
             return dict(base, block=f'the chosen model (ArbDesk4 d1_eve) made no usable call: {why}')
         base['call'] = {'source': 'prediction_checkpoints', 'id': call['checkpoint_id'], 'band_id': call['top_band_id'],
                         'model_prob': call.get('top_prob'), 'engine_version': call.get('engine_version'),
-                        'decided_at': str(call['decided_at']), 'ask': call_ask(call)}
+                        'decided_at': str(call['decided_at']), 'ask': call_ask(call),
+                        'market_top_band_id': call.get('market_top_band_id')}
         outcomes = ad4_outcomes
     else:
         f = ptw_forecasts.get((city, str(target)))

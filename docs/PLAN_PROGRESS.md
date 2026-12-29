@@ -3,6 +3,14 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## FreezeLedger's daily picks need our model and the market to agree — 29 Dec
+
+Asked by Hassan. From trade date 31 Dec the daily, secondary and tertiary picks
+are YES where our frozen call and the market's favourite are the same
+temperature at 65c to 75c (docs/FREEZE_LEDGER.md). Replay: 122 of 166 won,
++3.7c a share, 90% interval -1.6c to +8.7c: not a proven profit. Not yet
+checked on a live run.
+
 ## The hit tournament's frozen forecasts keep 11 days — 29 Dec
 
 Storage, toward the free plan: `derived_hit_forecasts` was 5.5 MiB (29 Dec

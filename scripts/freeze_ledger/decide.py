@@ -21,6 +21,8 @@ Then the day (target date), per ledger, with what earlier batches already took:
              anything takes its best edge, one entry a day. From trade date 27 Dec
              it is the first batch with a side that clears market_bar.py, and its
              likeliest such side; a day where nothing clears has no pick.
+             From 31 Dec the side must pass agreement.py instead: YES, where our
+             model and the market name the same temperature at 65c to 75c.
   Both ledgers: $30 bankroll each, counting open entries at cost.
 Every city gets exactly one decision row: Qualified, Fallback, Unpriced or
 Blocked, with the reason.
@@ -31,7 +33,7 @@ from decimal import Decimal
 
 import market_bar
 
-from . import policy
+from . import agreement, policy
 
 
 def contradiction(bucket_lower_c, bucket_upper_c, observed_max_c, unit):
@@ -173,6 +175,7 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
                 for e in priced:
                     if e['city_key'] not in sides:
                         outcome.setdefault(e['city_key'], {})[ledger] = (
+                            agreement.WHY_NOT if agreement.applies(target) else
                             f'neither side is {market_bar.MIN_P:.0%} likely at {market_bar.MAX_COST:.2f} or less')
                 pool = sorted((e for e in priced if e['city_key'] in sides),
                               key=lambda e: (-sides[e['city_key']]['p'], e['city_key']))
@@ -220,7 +223,7 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
         row['edge'] = str(e['edge'])
         s = _past_bar(e) if market_bar.applies(e['target_date']) else None
         if s:                                           # what the page's secondary and tertiary picks read
-            row['market_bar'] = {'version': market_bar.VERSION, 'side': s['side'], 'p': s['p'], 'edge': str(s['edge'])}
+            row['market_bar'] = {'version': s['version'], 'side': s['side'], 'p': s['p'], 'edge': str(s['edge'])}
         if took.get('qualified') == 'entered':
             row.update(status='Qualified', reason=f'edge {e["edge"]:.4f} >= {policy.EDGE_MIN}; entered in the '
                                                   f'qualified ledger'
@@ -230,10 +233,12 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
         elif took.get('fallback') == 'entered' and (e['city_key'], str(e['target_date'])) in chosen:
             s = chosen[(e['city_key'], str(e['target_date']))]
             row.update(status='Fallback', side=s['side'], edge=str(s['edge']),
-                       calibration={'version': market_bar.VERSION, 'promoted': False, 'p_yes': s['p_yes'],
+                       calibration={'version': s['version'], 'promoted': False, 'p_yes': s['p_yes'],
                                     'p_no': round(1 - s['p_yes'], 6), 'ask': s['ask'], 'conservative': e['calibration']},
-                       reason=f'the day\'s pick: {s["side"]} is the likeliest side of its batch, {s["p"]:.0%} from '
-                              f'today\'s market price, at {s["cost"]:.4f} a share'
+                       reason=('the day\'s pick: our model and the market agree on this temperature, '
+                               f'{s["p"]:.0%} likely, at {s["cost"]:.4f} a share' if s['version'] == agreement.VERSION
+                               else f'the day\'s pick: {s["side"]} is the likeliest side of its batch, {s["p"]:.0%} '
+                                    f'from today\'s market price, at {s["cost"]:.4f} a share')
                               + (f'; qualified: {took["qualified"]}' if took.get('qualified') else ''))
         elif took.get('fallback') == 'entered':
             row.update(status='Fallback', reason=f'the day\'s fallback pick: best edge of its batch ({e["edge"]:.4f})'
@@ -250,13 +255,15 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
 
 
 def _past_bar(e):
-    """The likelier side of a priced city if it clears market_bar, else None."""
+    """The side of a priced city that clears its trade date's bar (agreement or market_bar), else None."""
+    if agreement.applies(e['target_date']):
+        return agreement.side(e)
     ask = (e.get('call') or {}).get('ask')
     found = []
     for side in ('YES', 'NO'):
         q, p = e['quotes'][side], market_bar.chance(side, ask)
         if q['ok'] and market_bar.clears(p, q['cost_per_share']):
-            found.append({'side': side, 'p': p, 'p_yes': market_bar.chance('YES', ask), 'ask': float(ask),
+            found.append({'version': market_bar.VERSION, 'side': side, 'p': p, 'p_yes': market_bar.chance('YES', ask), 'ask': float(ask),
                           'cost': Decimal(q['cost_per_share']), 'edge': Decimal(str(p)) - Decimal(q['cost_per_share'])})
     return max(found, key=lambda s: s['p']) if found else None
 
