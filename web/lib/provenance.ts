@@ -1857,6 +1857,17 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "fact_band_outcome",
     "weather_resolution_evidence"
   ],
+  "v_prediction_hindsight_recent": [
+    "bands",
+    "fact_checkpoint_outcome",
+    "prediction_checkpoints",
+    "band_probabilities",
+    "cities",
+    "edges",
+    "markets",
+    "fact_band_outcome",
+    "weather_resolution_evidence"
+  ],
   "v_prediction_hindsight_summary": [
     "bands",
     "fact_checkpoint_outcome",
@@ -2012,6 +2023,12 @@ export const VIEW_TABLES: Record<string, string[]> = {
   ],
   "v_prunable_job_log_details": [
     "ingest_log"
+  ],
+  "v_prunable_market_rule_receipts": [
+    "bands",
+    "day_max_day_ahead_calls",
+    "market_rule_receipts",
+    "prediction_checkpoints"
   ],
   "v_prunable_market_rules": [
     "bands",

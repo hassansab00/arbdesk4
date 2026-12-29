@@ -282,6 +282,8 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # resumed call is scored before it can leave
               "temperature_calls": 7,
               "shared_weather_calls": 7,
+              # market rule texts no saved call reaches (29 Dec)
+              "market_rule_receipts": 14,
               # five tables' bulky columns of old rows (26 Dec): every row
               # stays; each keep is the widest window a reader of the column
               # reads (v_run_arrivals 7 days of the clock's detail; the

@@ -22,6 +22,8 @@ const HASHES_COPY=fs.readFileSync(path.join(__dirname,'../../sql/ad4_original_si
 // The live append-only trigger, with its archive exemption (sql/ad4_70).
 const IMMUTABLE=fs.readFileSync(path.join(__dirname,'../../sql/ad4_70_archive_exemption.sql'),'utf8')
  .match(/create or replace function arbdesk_private\.immutable_record\(\)[\s\S]*?\$fn\$;/)[0];
+const TEXTS=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20270108100000_retired_calls_texts_leave.sql'),'utf8');
+const TEXTS_COPY=fs.readFileSync(path.join(__dirname,'../../sql/ad4_original_side_texts_archive.sql'),'utf8');
 module.exports=async function(db){
  const q=async(s,p)=>(await db.query(s,p)).rows;
  const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
@@ -242,6 +244,40 @@ module.exports=async function(db){
   await db.exec('savepoint direct');
   await assert.rejects(()=>q('delete from arbdesk_private.original_side_calls where call_id=$1',[traded.id]),/immutable|append-only/i,'no direct removal');
   await db.exec('rollback to savepoint direct');
+
+  // The rule texts and ladders no live call names leave by the archive's hash;
+  // the rolling membership lists them as before (20270108100000).
+  assert.equal(TEXTS_COPY,TEXTS,'the sql/ copy is the migration');
+  await db.exec(TEXTS);await db.exec(TEXTS);
+  const RT='original_side_rule_receipts',LT='original_side_ladder_receipts',[orphanRule,orphanLadder]=['7'.repeat(64),'8'.repeat(64)];
+  await q(`insert into arbdesk_private.${RT}(rules_sha256,rules_text,received_at,source_url) values($1,'old rule',now()-interval '40 days','u')`,[orphanRule]);
+  await q(`insert into arbdesk_private.${LT}(ladder_sha256,ladder) values($1,'[{"band_label":"7"}]')`,[orphanLadder]);
+  const named=(await q(`select identity->>'rules_sha256' r,identity->>'ladder_sha256' l from arbdesk_private.original_side_calls where call_id=$1`,[traded.id]))[0];
+  const plan=async()=>(await q('select public.plan_original_side_texts_v1(100) p'))[0].p.texts,texts=await plan();
+  assert.ok(texts.some(t=>t.record_id===orphanRule)&&texts.some(t=>t.record_id===orphanLadder));
+  assert.ok(!texts.some(t=>t.record_id===named.r||t.record_id===named.l),'a text a live call names is not offered');
+  const COMMIT='d'.repeat(40),leave=(rows,commit=COMMIT)=>q('select public.retire_original_side_texts_v1($1,$2) r',[commit,JSON.stringify(rows)]).then(r=>r[0].r);
+  for(const [rows,commit,re] of [[[{...texts[0],source_sha256:'0'.repeat(64)}],COMMIT,/text_archive_hash_differs/],[texts,'x',/text_archive_proof_required/],
+   [[texts[0],texts[0]],COMMIT,/text_distinct_bounded_rows_required/],[[{...texts[0],entity:'original_side_calls'}],COMMIT,/text_row_identity_required/],
+   [[{entity:RT,record_id:'9'.repeat(64),source_sha256:'9'.repeat(64)}],COMMIT,/text_archive_hash_differs/]]){
+   await db.exec('savepoint text');await assert.rejects(()=>leave(rows,commit),re);await db.exec('rollback to savepoint text');
+  }
+  const whole=await v2(),gone=await leave(texts);
+  assert.deepEqual([gone.removed,gone.kept],[texts.length,0]);
+  assert.deepEqual(await v2(),whole,'the archive membership and hashes are the same after they left');
+  assert.deepEqual(await plan(),[]);
+  assert.equal((await leave(texts)).removed,0,'a retry removes nothing');
+  await q(`insert into arbdesk_private.${RT}(rules_sha256,rules_text,received_at,source_url) values($1,'old rule',now(),'u') on conflict do nothing`,[orphanRule]);
+  assert.equal(await count(RT,'rules_sha256',[orphanRule]),0,'an archived text is not written again');
+  assert.deepEqual(await v2(),whole);
+  if(named.r){
+   const live=(await q(`select encode(sha256(convert_to(to_jsonb(r)::text,'UTF8')),'hex') h from arbdesk_private.${RT} r where rules_sha256=$1`,[named.r]))[0];
+   if(live){assert.equal((await leave([{entity:RT,record_id:named.r,source_sha256:live.h}])).kept,1);assert.equal(await count(RT,'rules_sha256',[named.r]),1,'a named text stays');}
+  }
+  for(const role of ['anon','authenticated'])for(const call of [()=>plan(),()=>leave(texts)]){
+   await db.exec('savepoint denied');await db.exec('set role '+role);await assert.rejects(call,/permission denied/);await db.exec('rollback to savepoint denied');
+  }
+  await db.exec('savepoint text');await assert.rejects(()=>q(`delete from arbdesk_private.${RT}`),/immutable|append-only/i);await db.exec('rollback to savepoint text');
  }finally{await db.exec('rollback');}
  console.log('original-side retire sealed: observation-only calls leave, traded calls and shared books and receipts stay, rolling membership and history unchanged, retries, early, changed and fully traded parts handled, retired calls not registered again, service role only');
 };

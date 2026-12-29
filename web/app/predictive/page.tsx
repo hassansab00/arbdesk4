@@ -208,10 +208,10 @@ function PredictiveContent() {
     [scope, activeKeys, focus, custom]
   );
   const selectedSet = useMemo(() => new Set(selected), [selected]);
-  // EVERY FROZEN CALL, read once and shared: "Was it right?", the focus
+  // EVERY FROZEN CALL OF THE LAST 30 DAYS, read once and shared: "Was it right?", the focus
   // comparison and each card's record come from these rows. A page at a time,
   // with the truncation flag, because a total over a short read looks like an
-  // answer (about 4,000 rows on 6 Oct, 48 more a day per moment).
+  // answer (the stored copy holds 30 days: sql/ad4_prediction_history_30_days.sql).
   const HINDSIGHT_MAX = 40000;
   const hindsightQ = useQuery<HindsightRow[]>(
     () => readAllRows<HindsightRow>((from, to) =>

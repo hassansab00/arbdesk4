@@ -43,7 +43,7 @@ def test_the_datasets_the_mirror_copies_by_day_are_marked():
                         "checkpoint_rows", "correlation", "day_review_payloads", "evidence_raw_payloads",
                         "focus_polls", "forecast_features", "forecast_latest",
                         "forecast_models", "forecast_outcomes", "forecast_skill", "forecast_variables", "hit_forecasts",
-                        "job_log", "job_log_details", "live_capture", "market_rules", "model_configs", "model_labels",
+                        "job_log", "job_log_details", "live_capture", "market_rule_receipts", "market_rules", "model_configs", "model_labels",
                         "model_payloads", "model_predictions", "model_skill", "probabilities",
                         "resolution_attempts", "s10_inputs_payloads", "s10_shadow", "signal_payloads",
                         "trades", "variant_shadow", "verdicts"]
@@ -83,6 +83,7 @@ REFUSES_UNMIRRORED = {
     # two more append-only tables' bulky jsonb (27 Dec): the rows stay
     "evidence_raw_payloads": ("ad4_more_payload_strips.sql", "captured_at"),
     "checkpoint_context_payloads": ("ad4_more_payload_strips.sql", "decided_at"),
+    "market_rule_receipts": ("ad4_market_rule_receipts_archive.sql", "received_at"),
 }
 
 

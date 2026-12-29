@@ -103,6 +103,12 @@ SOURCE_PARTS_PER_RUN = 20
 SOURCE_SECONDS_PER_RUN = 15 * 60
 
 
+# The texts of retired calls (20270108100000_retired_calls_texts_leave.sql): up
+# to 100 rule texts and 100 ladders a batch.
+TEXT_TABLES = ('original_side_rule_receipts', 'original_side_ladder_receipts')
+TEXT_BATCHES_PER_RUN = 30
+
+
 class SealingUnavailable(RuntimeError):
     """The stage A registry functions are not in the database."""
 
@@ -949,6 +955,49 @@ def retire_sealed(root, commit, today=None):
                     private_commit=commit, reason='Retirement stopped at a part; the parts listed were retired')
     return dict(ok=True, state='retired' if retired else 'nothing_to_retire', parts=retired,
                 rows_removed=removed, waiting=waiting, private_commit=commit)
+
+
+def retire_texts(root, commit):
+    """Remove the rule texts and ladders no live call names, once the archive
+    holds them (20270108100000_retired_calls_texts_leave.sql).
+
+    Off unless sealing and retirement are both on. The rolling archive is read
+    back and verified at the pushed commit; a text is handed over only when the
+    archived row has the hash of the live one, and the database checks that
+    hash and that no live call names it before anything leaves.
+    """
+    if not sealing_on() or os.environ.get(RETIREMENT_VARIABLE) != 'on':
+        return dict(ok=True, state='off')
+    root = Path(root).resolve()
+    held, removed = None, 0
+    for _ in range(TEXT_BATCHES_PER_RUN):
+        try:
+            plan = rpc('plan_original_side_texts_v1', dict(p_limit=100))
+        except Exception as error:
+            if missing_function(error):
+                return dict(ok=True, state='retirement_unavailable', removed=removed)
+            raise
+        texts = plan.get('texts') if isinstance(plan, dict) and plan.get('schema') == 1 else None
+        if not isinstance(texts, list) or len(texts) > 200:
+            raise ValueError('Bounded text plan required')
+        if not texts:
+            break
+        if held is None:
+            document = read(root, commit)
+            held = {(p['table'], row_key(p['table'], raw)): sha(raw.encode())
+                    for p in json.loads(document['payload'])['packets'] if p['table'] in TEXT_TABLES for raw in p['rows']}
+        rows = [dict(entity=t['entity'], record_id=t['record_id'], source_sha256=t['source_sha256']) for t in texts
+                if held.get((t['entity'], t['record_id'])) == t['source_sha256']]
+        if len(rows) != len(texts):
+            raise ValueError('A live text is not in the archive as it is live')
+        response = rpc('retire_original_side_texts_v1', dict(p_commit=commit, p_rows=rows))
+        if (not isinstance(response, dict) or type(response.get('removed')) is not int
+                or not 0 <= response['removed'] <= len(rows)):
+            raise ValueError('Text retirement did not answer for its rows')
+        removed += response['removed']
+        if not response['removed']:
+            break
+    return dict(ok=True, state='retired' if removed else 'nothing_to_retire', removed=removed, private_commit=commit)
 
 
 def build_source_part(plan):

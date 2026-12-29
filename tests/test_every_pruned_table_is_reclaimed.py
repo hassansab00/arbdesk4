@@ -36,13 +36,13 @@ def test_a_dataset_that_asks_no_receipt_says_why():
                           "mos_payloads", "day_review_payloads", "paper_activity_payloads",
                           "resolution_payloads", "s10_inputs_payloads", "capacity",
                           "evidence_raw_payloads", "checkpoint_context_payloads", "forecast_outcomes", "edge_marks",
-                          "temperature_calls", "shared_weather_calls", "band_price_marks",
+                          "temperature_calls", "shared_weather_calls", "market_rule_receipts", "band_price_marks",
                           "payload_receipts", "guarded_payload_receipts", "more_payload_receipts", "model_labels", "focus_polls"}
     for name, s in quiet.items():
         assert s["reclaim"] is False
         assert s.get("reclaim_note") or name == "ladders"
         if name not in ("ladders", "scheduler_runs", "capacity", "forecast_outcomes", "edge_marks",
-                        "temperature_calls", "shared_weather_calls", "band_price_marks",
+                        "temperature_calls", "shared_weather_calls", "market_rule_receipts", "band_price_marks",
                           "payload_receipts", "guarded_payload_receipts", "more_payload_receipts", "model_labels", "focus_polls"):
             assert "nothing deleted" in s["reclaim_note"]
     sql = (ROOT / "sql/ad4_payload_strips.sql").read_text()
