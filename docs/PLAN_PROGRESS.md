@@ -3,6 +3,15 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## The nightly export accepts a late settlement attempt that moved — 29 Dec
+
+The 29 Dec 02:36Z archive run failed on `original_side_evidence`, and again on
+its re-run. The four parts retired on 28 Dec moved their late settlement
+attempts to `private_original_side_late_events`; the export had archived 557 of
+them as live rows and refused because they were no longer there. No row was
+lost: both copies exist. `20270104090000` lets the export check each one's
+sha256 against the bytes it archived. Not yet checked on a live run.
+
 ## Replacement picks when one falls under 20% — 28 Dec
 
 Asked by Hassan. An open pick under a 20% live chance gets one extra paper pick

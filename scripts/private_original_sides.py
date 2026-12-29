@@ -262,6 +262,24 @@ def _registered_rows(parts, sealed):
     return rows
 
 
+def _moved_events(keys, archived):
+    """The keys whose event moved to the late table with the archived bytes.
+
+    A part's retirement moves each settlement attempt recorded after the part
+    was registered, whole, to private_original_side_late_events (append-only).
+    Without the function nothing is explained, so the caller refuses.
+    """
+    try:
+        moved = rpc('original_side_late_event_hashes', dict(p_ids=sorted(keys)))
+    except Exception as error:
+        if not missing_function(error):
+            raise
+        return set()
+    if not isinstance(moved, dict) or not set(moved) <= set(keys):
+        raise ValueError('Unexpected late event answer')
+    return {key for key, digest in moved.items() if digest == sha(archived[key].encode())}
+
+
 def publish_history_bundle(root, document, stamp):
     """One verified private asset for a later SQL reader; never a browser blob."""
     raw = document['payload'].encode()
@@ -586,7 +604,11 @@ def export(root, manifest, today):
                 if table in MUTABLE and sealed is None:
                     continue
                 left = set(prior_rows.get(table, {})) - members
-                if any(sealed is None or (sealed.get(table) or {}).get(key) != prior_rows[table][key] for key in left):
+                unexplained = {key for key in left if sealed is None
+                               or (sealed.get(table) or {}).get(key) != prior_rows[table][key]}
+                if unexplained and sealed is not None and table == 'original_side_stage_events':
+                    unexplained -= _moved_events(unexplained, prior_rows[table])
+                if unexplained:
                     raise ValueError('Previously preserved original-side source membership disappeared')
                 if table not in MUTABLE:
                     gone[table] = left
