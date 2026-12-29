@@ -81,3 +81,16 @@ Use `tools/wxpredict/temperature_study.py` for private chronological research an
 `scripts/temperature_evaluate.py --input PRIVATE_EXPORT.json` for the fixed
 future evaluation. The input export and fitted artifacts never belong in the
 public repository. Green tests establish engineering behavior, not forecast skill.
+
+Add `--cadence-audit` to the evaluation command to measure whether coarse
+forecast sampling loses the daily peak. It uses the complete atomic hourly
+snapshot in each scored frozen call and compares it with three- and six-hour
+subsets of those same hours. Every UTC phase is tried and averaged per call,
+so a phase cannot be picked after seeing the outcome. The station-local day,
+saved ladder, uncertainty and any observation floor are held fixed. Bucket
+hits (modal probability and rounded point forecast) and Brier scores use
+confirmed winners. Point error, CRPS and interval
+coverage require the separate verified routine-METAR maximum. The report gives
+paired differences by horizon and city and date-bootstrap intervals by horizon.
+This is a sensitivity test of sampling alone, not a ranking of providers that
+natively issue coarse forecasts or a gate for promoting a candidate.
