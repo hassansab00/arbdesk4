@@ -1017,8 +1017,8 @@ TABLES = {
         # the row count is not read here.
         "bytes_per_row": None,
     },
-    # The hit tournament's frozen forecasts, by for_date. 41: the mirror
-    # copies a day by for_date once it is 40 days old (mirror_to_repo,
+    # The hit tournament's frozen forecasts, by for_date. 11 (41 until
+    # 29 Dec): the mirror copies a day by for_date once it is 9 days old (mirror_to_repo,
     # "closed"), and must have reached the day before the cutoff. The one
     # reader of older days, hit_tournament (120 days), reads them from these
     # files (scripts/forecast_history.py). prune_hit_forecasts refuses while
@@ -1035,8 +1035,8 @@ TABLES = {
         "tag": "hit-forecasts-archive",
         "columns": ["city_key", "for_date", "lane", "model", "forecast_max_c", "known_at", "frozen_at",
                     "source_table"],
-        "keep_days": 41,
-        "min_keep_days": 41,
+        "keep_days": 11,
+        "min_keep_days": 11,
         "mirror_first": True,
         "mirrored_by_date": True,
         "needs_feature_cache": False,

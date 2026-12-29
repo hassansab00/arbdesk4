@@ -442,6 +442,12 @@ ad4_original_side_late_events.sql
 # The sha256 of a late settlement attempt, so the nightly export can tell a row
 # that moved there from a row that disappeared (29 Dec).
 ad4_original_side_late_event_hashes.sql
+# The calibration refresh reads the verified outcomes in one pass (29 Dec);
+# after ad4_45, whose function it edits in place, and the venue views above.
+ad4_verified_outcomes_read_once.sql
+# The hit tournament's frozen forecasts keep 11 days (29 Dec); after the
+# forecast history file above, whose prune it re-states.
+ad4_hit_forecasts_keep_eleven_days.sql
 # fact_forecast_outcome keeps 46 days; older rows leave through the verified
 # archive, fact_forecast_outcome_compact keeps the columns the whole-history
 # readers read of each, and those readers (ad4_18, ad4_31/20260913100000,

@@ -417,3 +417,13 @@ def test_the_calibration_refresh_plans_without_a_nested_loop():
     head = install[install.index("create or replace function refresh_calibration_adjustment"):]
     head = head[:head.index("as $")]
     assert "set enable_nestloop = off" in head
+
+
+def test_the_calibration_refresh_reads_the_outcomes_once():
+    """27-29 Dec: with the setting above and the 26 Dec tallies the call passed
+    120 s again. The refresh now reads rows built in one pass, in both copies."""
+    fix = ROOT / "supabase/migrations/20270104100000_verified_outcomes_are_read_once.sql"
+    assert fix.read_text() == (ROOT / "sql/ad4_verified_outcomes_read_once.sql").read_text()
+    order = [line.strip() for line in (ROOT / "sql/INSTALL_ORDER.txt").read_text().splitlines()]
+    for before in ("ad4_45_calibration_feedback.sql", "ad4_shrink_without_removing.sql"):
+        assert order.index(before) < order.index("ad4_verified_outcomes_read_once.sql")

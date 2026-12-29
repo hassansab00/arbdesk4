@@ -3,6 +3,22 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## The hit tournament's frozen forecasts keep 11 days — 29 Dec
+
+Storage, toward the free plan: `derived_hit_forecasts` was 5.5 MiB (29 Dec
+08:39Z). Days past 11 leave through the verified archive instead of days past
+41; the tournament, off today, reads them back from it. Freed: not measured yet.
+
+## The calibration refresh reads the verified outcomes in one pass — 29 Dec
+
+`pipeline_daily` failed on 27, 28 and 29 Dec at `refresh_calibration_adjustment`
+(120 s read timeout), so the corrections kept their earlier values. The 26 Dec
+tally change made the 21 Dec setting (`enable_nestloop = off`) slow, and the
+plan read on 29 Dec shows it is slow without the setting too. `20270104100000`
+adds `verified_band_outcome_rows()`, which reads each venue view once and returns
+`v_verified_fact_band_outcome`'s rows, and points the refresh at it. In PGlite:
+the same rows both ways and the same corrections. Live run time: not measured.
+
 ## The nightly export accepts a late settlement attempt that moved — 29 Dec
 
 The 29 Dec 02:36Z archive run failed on `original_side_evidence`, and again on

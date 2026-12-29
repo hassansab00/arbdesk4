@@ -424,7 +424,7 @@ def load(lookback_days=LOOKBACK_DAYS):
                    "settled_yes,observed_max_c,live_prob,market_price"),
         ("for_date", f"gte.{since}")], order="city_key.asc,for_date.asc,band_id.asc",
         page_size=1000)
-    # The days derived_hit_forecasts no longer holds (it keeps 41 from 22 Dec)
+    # The days derived_hit_forecasts no longer holds (it keeps 11 from 29 Dec)
     # come from the archive's hit_forecasts files (scripts/forecast_history.py).
     forecast_rows = forecast_history.read("v_hit_forecasts", [
         ("select", "city_key,for_date,lane,model,forecast_max_c"),
