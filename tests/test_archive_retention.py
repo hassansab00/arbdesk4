@@ -195,8 +195,9 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               "live_capture": 1, "model_skill": 7,
               # the job log: never the newest per job and status, an archive
               # receipt or the trade mark; v_outcome_pipeline reads 15 days
-              # from midnight, so 16 stay whole (12 Dec)
-              "job_log": 16,
+              # from midnight; the view holds that job's rows 7 days past the
+              # 9 the rest keep (29 Dec)
+              "job_log": 9,
               # the variant shadow calls and the full checkpoint rows:
               # v_prediction_lineup reads 7 days by target_date; forward_audit
               # and predictive_validation read older days from the private

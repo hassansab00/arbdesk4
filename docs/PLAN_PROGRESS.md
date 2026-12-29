@@ -4279,3 +4279,10 @@ Outside the plan, at Hassan's request (26 Dec: "fix polyterm skipping cities, it
   after the round of 29 Dec; why is not known until the first receipt.
 - `more_payload_receipts` (new dataset) moves the receipts nothing reads. `forecast_latest` keeps 31 days (46), because the
   forecast-against-actual history keeps 30 (Hassan, 24 Dec). What these free is not measured until they have run.
+
+### 29 Dec, night: a shorter job log and smaller indexes (`sql/ad4_shorter_log_smaller_indexes.sql`)
+
+- `ingest_log` keeps 9 days instead of 16; the page-refresh rows `v_outcome_pipeline` reads keep 16. Measured before: 11.5 MiB.
+- `uq_bands_condition` (6.15 MiB) becomes a hash constraint that refuses the same duplicates. Two indexes nothing needs go
+  (1.0 and 0.9 MiB). Sizes are from `pg_stat_user_indexes` on 29 Dec; what is saved is not measured until it has run.
+- Database size at 19:02 UTC on 29 Dec, before any of this evening's cuts ran: 528.7 MiB. The free plan's limit is 500 MB (477 MiB).

@@ -141,9 +141,12 @@ def test_the_job_log_never_offers_what_its_readers_look_for():
     assert "from public.v_prunable_ingest_log p" in view
     assert "p.prunable_after < b.midnight" in view
     assert "not (p.detail ? 'since' or p.detail ? 'archived_through' or p.detail ? 'asset')" in view
-    # the job_log dataset deletes whole every row its cutoff (16 days at least) reaches
-    assert "p.prunable_after >= b.midnight - interval '15 days'" in view
-    assert ao.TABLES["job_log"]["min_keep_days"] == 16
+    # the job_log dataset deletes whole every row its cutoff (9 days at least)
+    # reaches; the view as restated for that keep (29 Dec) stops a day short
+    now = (ROOT / "sql" / "ad4_shorter_log_smaller_indexes.sql").read_text()
+    assert "p.prunable_after >= b.midnight - interval '8 days'" in now and "interval '15 days'" not in now
+    assert "not (p.detail ? 'since' or p.detail ? 'archived_through' or p.detail ? 'asset')" in now
+    assert ao.TABLES["job_log"]["min_keep_days"] == 9
     readers = {
         "scripts/weather_history.py": '("detail->>archived_through", "not.is.null")',
         "scripts/city_correlation.py": '("detail->>archived_through", "not.is.null")',

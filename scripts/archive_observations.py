@@ -106,9 +106,9 @@ TABLES = {
     # ingest_log was never pruned. v_prunable_ingest_log offers only rows no
     # reader asks for again: never the newest per job and status, never an
     # archive receipt that prune_boundary, observation_cut or
-    # prune_was_recorded reads, never the trade ingest mark. Sixteen days stay
-    # whole, the widest window a reader keeps (v_outcome_pipeline, 15 days
-    # from midnight). A newer run can make an older row prunable inside an
+    # prune_was_recorded reads, never the trade ingest mark. Nine days stay
+    # whole; the view holds refresh_page_cache rows 7 days more, for
+    # v_outcome_pipeline (15 days from midnight). A newer run can make an older row prunable inside an
     # archived range, so the file name carries its content.
     "job_log": {
         "table": "ingest_log",
@@ -124,8 +124,8 @@ TABLES = {
         "tag": "job-log-archive",
         "columns": ["log_id", "job", "started_at", "finished_at", "status", "rows_written",
                     "detail", "rows", "logged_at", "prunable_after"],
-        "keep_days": 16,
-        "min_keep_days": 16,
+        "keep_days": 9,
+        "min_keep_days": 9,
         "mirror_first": True,
         "needs_feature_cache": False,
         # NOT MEASURED: 100.7 MiB over about 38,600 rows on 12 Dec is the
