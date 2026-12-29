@@ -4294,3 +4294,8 @@ Outside the plan, at Hassan's request (26 Dec: "fix polyterm skipping cities, it
   and quoted when it is `d1_eve`, or when a running original-side desk has a slot on it. All-City NO reads only `d1_eve`; FreezeLedger
   captures its own books. Every other call keeps its prediction and reaches the private archive as a source part before the checkpoint
   prune. Given up: new direct quote pairs at the other times of day. `sql/ad4_paired_prices_evening_only.sql` = `20270107090000`.
+- **"Was it right?" stores 30 days, and old market rule texts leave through the archive.** `mv_prediction_hindsight` was 7.1 MiB for
+  every call since 24 Sep; the stored copy now follows `v_prediction_hindsight_live` for 30 days, and that view still answers for every
+  day. The Seasonal Focus comparison is hidden once its window opens before those 30 days: a part of a window is not the comparison.
+  `market_rule_receipts` (6.9 MiB, 2,304 texts) becomes an archive dataset at 14 days; a receipt a saved call still reaches stays. Two
+  part indexes go (2.6 MiB). Sizes read on 29 Dec, 21:38 UTC; what is saved is not measured until it has run.

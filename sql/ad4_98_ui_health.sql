@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 404 of them - and for each MISSING one names the
+-- and function the app reads - 407 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -129,6 +129,7 @@ with expected(rel, owner, used_by) as (values
     ('mv_city_hit_history', 'supabase/migrations/20260930004500_the_hit_record_shows_the_priced_centre.sql', ''),
     ('mv_city_ladder_edges', 'ad4_89_page_cache.sql', ''),
     ('mv_opportunities', 'ad4_89_page_cache.sql', ''),
+    ('mv_prediction_hindsight_recent', 'ad4_prediction_history_30_days.sql', ''),
     ('mv_prediction_ladder', 'supabase/migrations/20260927170000_the_card_shows_what_was_priced.sql', ''),
     ('mv_venue_band_resolution', 'ad4_68_prediction_ladder_outcomes.sql', ''),
     ('paper_accounts', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
@@ -311,7 +312,8 @@ with expected(rel, owner, used_by) as (values
     ('v_persistence_skill', 'ad4_21_weather_features.sql', '(ModelAnalytics)'),
     ('v_pick_replacement_book', 'supabase/migrations/20270103090000_pick_replacements.sql', ''),
     ('v_prediction_contract', 'supabase/migrations/20261004190000_one_prediction_contract.sql', ''),
-    ('v_prediction_hindsight', 'ad4_verified_temperature_diagnostics.sql', '(SettlementStatus), /predictive'),
+    ('v_prediction_hindsight', 'ad4_prediction_history_30_days.sql', '(SettlementStatus), /predictive'),
+    ('v_prediction_hindsight_recent', 'ad4_prediction_history_30_days.sql', ''),
     ('v_prediction_hindsight_summary', 'supabase/migrations/20260926090000_hit_and_miss_scores_frozen_calls.sql', '(PredictionHindsight)'),
     ('v_prediction_ladder', 'ad4_31_predictive.sql', '(CityCards), /predictive'),
     ('v_prediction_ladder_bands', 'ad4_68_prediction_ladder_outcomes.sql', ''),
@@ -346,6 +348,7 @@ with expected(rel, owner, used_by) as (values
     ('v_prunable_hit_forecasts', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_ingest_log', 'ad4_ingest_log_archive.sql', ''),
     ('v_prunable_job_log_details', 'ad4_old_details_leave_sooner.sql', ''),
+    ('v_prunable_market_rule_receipts', 'ad4_market_rule_receipts_archive.sql', ''),
     ('v_prunable_market_rules', 'ad4_bands_markets_history.sql', ''),
     ('v_prunable_model_configs', 'ad4_payload_strips.sql', ''),
     ('v_prunable_model_labels', 'ad4_labels_and_polls_leave.sql', ''),
@@ -555,6 +558,7 @@ begin
     ('mv_city_hit_history', 'supabase/migrations/20260930004500_the_hit_record_shows_the_priced_centre.sql', ''),
     ('mv_city_ladder_edges', 'ad4_89_page_cache.sql', ''),
     ('mv_opportunities', 'ad4_89_page_cache.sql', ''),
+    ('mv_prediction_hindsight_recent', 'ad4_prediction_history_30_days.sql', ''),
     ('mv_prediction_ladder', 'supabase/migrations/20260927170000_the_card_shows_what_was_priced.sql', ''),
     ('mv_venue_band_resolution', 'ad4_68_prediction_ladder_outcomes.sql', ''),
     ('paper_accounts', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
@@ -737,7 +741,8 @@ begin
     ('v_persistence_skill', 'ad4_21_weather_features.sql', '(ModelAnalytics)'),
     ('v_pick_replacement_book', 'supabase/migrations/20270103090000_pick_replacements.sql', ''),
     ('v_prediction_contract', 'supabase/migrations/20261004190000_one_prediction_contract.sql', ''),
-    ('v_prediction_hindsight', 'ad4_verified_temperature_diagnostics.sql', '(SettlementStatus), /predictive'),
+    ('v_prediction_hindsight', 'ad4_prediction_history_30_days.sql', '(SettlementStatus), /predictive'),
+    ('v_prediction_hindsight_recent', 'ad4_prediction_history_30_days.sql', ''),
     ('v_prediction_hindsight_summary', 'supabase/migrations/20260926090000_hit_and_miss_scores_frozen_calls.sql', '(PredictionHindsight)'),
     ('v_prediction_ladder', 'ad4_31_predictive.sql', '(CityCards), /predictive'),
     ('v_prediction_ladder_bands', 'ad4_68_prediction_ladder_outcomes.sql', ''),
@@ -772,6 +777,7 @@ begin
     ('v_prunable_hit_forecasts', 'ad4_forecast_history_2.sql', ''),
     ('v_prunable_ingest_log', 'ad4_ingest_log_archive.sql', ''),
     ('v_prunable_job_log_details', 'ad4_old_details_leave_sooner.sql', ''),
+    ('v_prunable_market_rule_receipts', 'ad4_market_rule_receipts_archive.sql', ''),
     ('v_prunable_market_rules', 'ad4_bands_markets_history.sql', ''),
     ('v_prunable_model_configs', 'ad4_payload_strips.sql', ''),
     ('v_prunable_model_labels', 'ad4_labels_and_polls_leave.sql', ''),

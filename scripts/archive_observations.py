@@ -1577,6 +1577,26 @@ TABLES = {
         "reclaim": False,
         "reclaim_note": "autovacuum truncates a table the prune empties",
     },
+    # Hassan, 29 Dec: "keep going until its under 477". One rule text per market;
+    # the view keeps every receipt a saved call in the database still reaches.
+    "market_rule_receipts": {
+        "table": "market_rule_receipts",
+        "read_from": "v_prunable_market_rule_receipts",
+        "pk": "receipt_id",
+        "cutoff_col": "received_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_market_rule_receipts",
+        "tag": "market-rule-receipts-archive",
+        "pk_is_exported_because": "a saved call names its rule by it (identity.rule_receipt_id)",
+        "columns": ["receipt_id", "market_id", "event_slug", "received_at", "rules_text", "source_url"],
+        "keep_days": 14,
+        "min_keep_days": 14,
+        "mirror_first": True,
+        "needs_feature_cache": False,
+        "bytes_per_row": None,
+        "reclaim": False,
+        "reclaim_note": "routine autovacuum, set in its own file, and the daily compaction",
+    },
     # Hassan, 24 Dec: the calibration history and reliability chart keep 30 days.
     # Hassan, 25 Dec: the receipts of payloads the archive already holds; the
     # archived files carry the same sha256s, and no reader reads these tables.
