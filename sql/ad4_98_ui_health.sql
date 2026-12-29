@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 400 of them - and for each MISSING one names the
+-- and function the app reads - 403 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -141,6 +141,8 @@ with expected(rel, owner, used_by) as (values
     ('paper_resolution_evidence', 'supabase/migrations/20260912083740_paper_position_lifecycle.sql', ''),
     ('paper_trade_plans', 'supabase/migrations/20260912083728_paper_approvals_exits_and_policies.sql', ''),
     ('paper_trades', 'ad4_00_preflight.sql', '(GlobalBar), (PaperTradeHistory), /, /analytics, /goals'),
+    ('pick_replacement_settlements', 'supabase/migrations/20270103090000_pick_replacements.sql', ''),
+    ('pick_replacements', 'supabase/migrations/20270103090000_pick_replacements.sql', ''),
     ('prediction_checkpoints', 'supabase/migrations/20260924000000_prediction_checkpoints.sql', ''),
     ('proprietary_data_corrections', 'supabase/migrations/20260912200000_proprietary_data_safeguards.sql', ''),
     ('proprietary_data_manifests', 'supabase/migrations/20260912200000_proprietary_data_safeguards.sql', ''),
@@ -307,6 +309,7 @@ with expected(rel, owner, used_by) as (values
     ('v_paper_desks', 'ad4_59_paper_desks.sql', ''),
     ('v_peak_hour_coverage', 'ad4_37_peak_hour.sql', '(PredictionClocks), /globe'),
     ('v_persistence_skill', 'ad4_21_weather_features.sql', '(ModelAnalytics)'),
+    ('v_pick_replacement_book', 'supabase/migrations/20270103090000_pick_replacements.sql', ''),
     ('v_prediction_contract', 'supabase/migrations/20261004190000_one_prediction_contract.sql', ''),
     ('v_prediction_hindsight', 'ad4_verified_temperature_diagnostics.sql', '(SettlementStatus), /predictive'),
     ('v_prediction_hindsight_summary', 'supabase/migrations/20260926090000_hit_and_miss_scores_frozen_calls.sql', '(PredictionHindsight)'),
@@ -563,6 +566,8 @@ begin
     ('paper_resolution_evidence', 'supabase/migrations/20260912083740_paper_position_lifecycle.sql', ''),
     ('paper_trade_plans', 'supabase/migrations/20260912083728_paper_approvals_exits_and_policies.sql', ''),
     ('paper_trades', 'ad4_00_preflight.sql', '(GlobalBar), (PaperTradeHistory), /, /analytics, /goals'),
+    ('pick_replacement_settlements', 'supabase/migrations/20270103090000_pick_replacements.sql', ''),
+    ('pick_replacements', 'supabase/migrations/20270103090000_pick_replacements.sql', ''),
     ('prediction_checkpoints', 'supabase/migrations/20260924000000_prediction_checkpoints.sql', ''),
     ('proprietary_data_corrections', 'supabase/migrations/20260912200000_proprietary_data_safeguards.sql', ''),
     ('proprietary_data_manifests', 'supabase/migrations/20260912200000_proprietary_data_safeguards.sql', ''),
@@ -729,6 +734,7 @@ begin
     ('v_paper_desks', 'ad4_59_paper_desks.sql', ''),
     ('v_peak_hour_coverage', 'ad4_37_peak_hour.sql', '(PredictionClocks), /globe'),
     ('v_persistence_skill', 'ad4_21_weather_features.sql', '(ModelAnalytics)'),
+    ('v_pick_replacement_book', 'supabase/migrations/20270103090000_pick_replacements.sql', ''),
     ('v_prediction_contract', 'supabase/migrations/20261004190000_one_prediction_contract.sql', ''),
     ('v_prediction_hindsight', 'ad4_verified_temperature_diagnostics.sql', '(SettlementStatus), /predictive'),
     ('v_prediction_hindsight_summary', 'supabase/migrations/20260926090000_hit_and_miss_scores_frozen_calls.sql', '(PredictionHindsight)'),

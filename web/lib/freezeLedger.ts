@@ -102,7 +102,36 @@ export function nightView(rows: FlNightRow[]): FlNight {
     realized: cents(picks.reduce((s, p) => s + (p.pnl ?? 0), 0)) };
 }
 
+// REPLACEMENT PICKS (pick-replacement-v1, Hassan 28 Dec): one extra paper pick for an open pick that fell under a 20%
+// live chance. Its own record: the fallen pick keeps its card and its result.
+export const REPLACEMENT_POLICY = 'pick-replacement-v1';
+export interface FlReplacementRow {
+  pick_id: string; target_date: string; for_city: string; for_side: 'YES' | 'NO'; for_bucket: string | null;
+  for_strategies: string[]; for_chance: Num; city_key: string; station: string | null; bucket: string | null;
+  side: 'YES' | 'NO'; win_chance: Num; best_ask: Num; shares: Num; cost: Num; picked_at: string;
+  state: 'open' | 'won' | 'lost'; pnl: Num;
+}
+export interface FlReplacement {
+  id: string; date: string; city: string; station: string | null; bucket: string | null; side: 'YES' | 'NO';
+  chance: number; ask: number; shares: number; cost: number; profitIfWin: number; pickedAt: string;
+  state: 'open' | 'won' | 'lost'; pnl: number | null;
+  lost: { city: string; side: 'YES' | 'NO'; bucket: string | null; chance: number; strategies: string[] };
+}
+export interface FlReplacements { picks: FlReplacement[]; won: number; lost: number; open: number; realized: number }
+export function replacementView(rows: FlReplacementRow[]): FlReplacements {
+  const picks = rows.map((r): FlReplacement => ({
+    id: r.pick_id, date: r.target_date, city: r.city_key, station: r.station, bucket: r.bucket, side: r.side,
+    chance: req(r.win_chance), ask: req(r.best_ask), shares: req(r.shares), cost: req(r.cost),
+    profitIfWin: cents(req(r.shares) - req(r.cost)), pickedAt: r.picked_at, state: r.state, pnl: n(r.pnl),
+    lost: { city: r.for_city, side: r.for_side, bucket: r.for_bucket, chance: req(r.for_chance), strategies: r.for_strategies },
+  })).sort((a, b) => b.date.localeCompare(a.date) || b.pickedAt.localeCompare(a.pickedAt));
+  const count = (s: FlReplacement['state']) => picks.filter(p => p.state === s).length;
+  return { picks, won: count('won'), lost: count('lost'), open: count('open'),
+    realized: cents(picks.reduce((s, p) => s + (p.pnl ?? 0), 0)) };
+}
+
 export interface FlView {
+  replacements?: FlReplacements | null;  // null: the replacement picks could not be read
   night?: FlNight | null;                // null: the night picks could not be read
   policy: string; from: string; to: string; days: FlDay[]; balances: FlBalance[]; reports: FlReport[];
   accuracy: FlAccuracy[]; promoted: boolean; capturedAt: string; truncated?: boolean;

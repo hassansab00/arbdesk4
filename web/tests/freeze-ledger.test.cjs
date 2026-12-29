@@ -72,7 +72,7 @@ test('the owner reads the ledger for the asked window, read-only and policy-scop
  assert.equal(day.potentialProfit,5.72);assert.equal(day.potentialLoss,-2.49);assert.equal(day.spent,2.49);
  assert.equal(body.days[2].realized,5.72);assert.equal(body.days[2].cards[0].state,'won');assert.equal(body.days[2].potentialProfit,0);
  assert.equal(body.promoted,false);
- for(const q of fake.seen.filter(q=>q.table&&!['v_ptw_accuracy','v_freeze_ledger_night_book'].includes(q.table)))
+ for(const q of fake.seen.filter(q=>q.table&&!['v_ptw_accuracy','v_freeze_ledger_night_book','v_pick_replacement_book'].includes(q.table)))
   assert.ok(q.filters.some(([op,c,v])=>op==='eq'&&c==='policy_version'&&v==='freeze-ledger-v2'),`${q.table} is policy-scoped`);
  const window=fake.seen.find(q=>q.table==='freeze_ledger_decisions').filters;
  assert.deepEqual(window.filter(f=>f[0]!=='eq'),[['gte','target_date','2026-12-18'],['lte','target_date','2026-12-20']]);
@@ -82,7 +82,7 @@ test('the retired v1 record stays readable when asked for, and v2 is the default
  const fake=fakeClient({freeze_ledger_decisions:[],v_freeze_ledger_book:[],v_freeze_ledger_balance:[],freeze_ledger_reports:[],v_ptw_accuracy:[]});
  const response=await withClient(fake,()=>route.GET(request('/api/freeze-ledger?days=1&to=2026-12-20&policy=freeze-ledger-v1',true)));
  assert.equal(response.status,200);assert.equal((await response.json()).policy,'freeze-ledger-v1');
- for(const q of fake.seen.filter(q=>q.table&&!['v_ptw_accuracy','v_freeze_ledger_night_book'].includes(q.table)))
+ for(const q of fake.seen.filter(q=>q.table&&!['v_ptw_accuracy','v_freeze_ledger_night_book','v_pick_replacement_book'].includes(q.table)))
   assert.ok(q.filters.some(([op,c,v])=>op==='eq'&&c==='policy_version'&&v==='freeze-ledger-v1'),`${q.table} reads v1`);
  const plain=await withClient(fakeClient({freeze_ledger_decisions:[],v_freeze_ledger_book:[],v_freeze_ledger_balance:[],freeze_ledger_reports:[],v_ptw_accuracy:[]}),
   ()=>route.GET(request('/api/freeze-ledger?days=1&to=2026-12-20',true)));
@@ -159,4 +159,17 @@ test('from 27 Dec secondary and tertiary are the likeliest sides past the market
   [['secondary','paris','NO',0.88,4.4,'won'],['tertiary','oslo','NO',0.8,4.4,'open']]);
  assert.equal(lib.extraSide({...rows[2]}),null,'the old edge no longer makes a pick');
  assert.equal(lib.extraSide({...rows[2],target_date:'2026-12-26'}).side,'YES','26 Dec keeps its rule');
+});
+
+test('a replacement pick names the pick that fell, keeps its own result, and a failed read hides nothing else',async()=>{
+ const row={pick_id:'r1',target_date:'2026-12-29',for_city:'busan',for_side:'NO',for_bucket:'8°C',for_strategies:['All-City NO'],for_chance:'0.12',
+  city_key:'london',station:'EGLC',bucket:'12°C',side:'YES',win_chance:'0.83',best_ask:'0.79',shares:'6.2',cost:'4.95',picked_at:'2026-12-29T06:50:00Z',state:'won',pnl:'1.25'};
+ const fake=fakeClient({v_pick_replacement_book:[row,{...row,pick_id:'r2',for_city:'tokyo',city_key:'paris',state:'open',pnl:null}]});
+ const body=await(await withClient(fake,()=>route.GET(request('/api/freeze-ledger?days=3&to=2026-12-29',true)))).json();
+ const got=body.replacements;assert.deepEqual([got.won,got.lost,got.open,got.realized],[1,0,1,1.25]);
+ const p=got.picks.find(x=>x.id==='r1');
+ assert.deepEqual([p.city,p.side,p.chance,p.profitIfWin,p.lost.city,p.lost.chance],['london','YES',0.83,1.25,'busan',0.12]);
+ const broken=fakeClient({},{fail:'v_pick_replacement_book'});
+ const b=await(await withClient(broken,()=>route.GET(request('/api/freeze-ledger?days=3',true)))).json();
+ assert.equal(b.replacements,null);assert.equal(b.days.length,3);assert.ok(b.night);
 });
