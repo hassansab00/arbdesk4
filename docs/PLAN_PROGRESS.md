@@ -4299,3 +4299,7 @@ Outside the plan, at Hassan's request (26 Dec: "fix polyterm skipping cities, it
   day. The Seasonal Focus comparison is hidden once its window opens before those 30 days: a part of a window is not the comparison.
   `market_rule_receipts` (6.9 MiB, 2,304 texts) becomes an archive dataset at 14 days; a receipt a saved call still reaches stays. Two
   part indexes go (2.6 MiB). Sizes read on 29 Dec, 21:38 UTC; what is saved is not measured until it has run.
+- **The rule texts and price ladders of retired private calls leave too** (`sql/ad4_original_side_texts_archive.sql` = `20270108100000`).
+  They stayed behind when their calls moved to the archive: 1,855 and 1,873 rows, 9.9 MiB with the texts live calls still name. The
+  nightly archive reads itself back at the pushed commit and hands over each text's hash; the database checks it, keeps the key and
+  hash, and refuses any text a live call names. The archive's membership and hashes are the same before and after.

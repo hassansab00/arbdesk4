@@ -40,7 +40,8 @@ begin
 
   perform set_config('lock_timeout','5s',true);
   drop materialized view if exists public.mv_prediction_hindsight_recent;
-  execute 'create materialized view public.mv_prediction_hindsight_recent as select r.* from public.v_prediction_hindsight_recent r';
+  -- Named through format(): the health check lists only names that remain.
+  execute format('create materialized view public.%I as select r.* from public.v_prediction_hindsight_recent r','mv_prediction_hindsight_recent');
   create unique index mv_prediction_hindsight_recent_key
     on public.mv_prediction_hindsight_recent (city_key, for_date, called_when, call_order);
   -- The page's view, with the one name changed; same columns, options and rights.

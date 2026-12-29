@@ -1068,17 +1068,6 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "bands",
     "markets"
   ],
-  "mv_prediction_hindsight_recent": [
-    "bands",
-    "fact_checkpoint_outcome",
-    "prediction_checkpoints",
-    "band_probabilities",
-    "cities",
-    "edges",
-    "markets",
-    "fact_band_outcome",
-    "weather_resolution_evidence"
-  ],
   "mv_prediction_ladder": [
     "edges",
     "band_probabilities",
@@ -1858,6 +1847,17 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "prediction_checkpoints"
   ],
   "v_prediction_hindsight": [
+    "bands",
+    "fact_checkpoint_outcome",
+    "prediction_checkpoints",
+    "band_probabilities",
+    "cities",
+    "edges",
+    "markets",
+    "fact_band_outcome",
+    "weather_resolution_evidence"
+  ],
+  "v_prediction_hindsight_recent": [
     "bands",
     "fact_checkpoint_outcome",
     "prediction_checkpoints",

@@ -299,6 +299,14 @@ def incremental(root, names, token, *, today=None, recovery_rows=None):
                 reason='Retirement refused before any part; sealed parts retained')
         result['original_side_retirement'] = retirement
         result['ok'] = result['ok'] and retirement['ok']
+        # Then the rule texts and ladders no live call names any more.
+        from private_original_sides import retire_texts
+        try:
+            texts = retire_texts(root, pushed[-1])
+        except Exception:
+            texts = dict(ok=False, reason='Text retirement refused; every text is retained live or in the archive')
+        result['original_side_texts'] = texts
+        result['ok'] = result['ok'] and texts['ok']
     return result
 
 

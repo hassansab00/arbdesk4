@@ -77,7 +77,9 @@ create or replace function public.prune_market_rule_receipts(
 set search_path = public, pg_temp as $fn$
 declare
   v_before timestamptz;
-  v_doomed bigint; v_gone bigint;
+  -- Tonight's mirror copies every row received since this instant.
+  v_unmirrored timestamptz := (date_trunc('day', now() at time zone 'UTC') at time zone 'UTC') - interval '1 day';
+  v_doomed bigint; v_gone bigint; v_young bigint;
 begin
   if p_keep_days is null or p_keep_days < 14 then
     return jsonb_build_object('ok', false, 'error', 'keep_days must be at least 14: recent calls read their market''s rules');
@@ -94,7 +96,11 @@ begin
     perform set_config('lock_timeout', '2s', true);
     lock table public.market_rule_receipts in share row exclusive mode;
   end if;
-  select count(*) into v_doomed from public.v_prunable_market_rule_receipts where received_at < v_before;
+  select count(*), count(*) filter (where received_at >= v_unmirrored) into v_doomed, v_young
+    from public.v_prunable_market_rule_receipts where received_at < v_before;
+  if v_young > 0 then
+    return jsonb_build_object('ok', false, 'error', 'rows not in the repo mirror yet - nothing deleted', 'not_yet_mirrored', v_young);
+  end if;
   if p_expected_rows is not null and v_doomed <> p_expected_rows then
     return jsonb_build_object('ok', false, 'error', 'archive row count mismatch', 'would_delete', v_doomed);
   end if;
