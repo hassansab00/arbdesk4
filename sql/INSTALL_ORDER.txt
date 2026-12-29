@@ -456,6 +456,11 @@ ad4_shorter_log_smaller_indexes.sql
 # (29 Dec). Re-states the freeze trigger function and original_side_runtime, so
 # it runs after the retire-sealed file.
 ad4_paired_prices_evening_only.sql
+
+# The stored copy behind "Was it right?" holds 30 days; the tables it is computed
+# from keep every call (29 Dec). After the page cache file and the verified
+# temperature file, which define the view it re-points.
+ad4_prediction_history_30_days.sql
 # fact_forecast_outcome keeps 46 days; older rows leave through the verified
 # archive, fact_forecast_outcome_compact keeps the columns the whole-history
 # readers read of each, and those readers (ad4_18, ad4_31/20260913100000,

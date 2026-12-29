@@ -40,8 +40,9 @@ import Explain from './Explain';
  * every row of v_prediction_hindsight a page at a time (readAllRows, with a
  * truncation flag) and passes them in; the totals below are added up from the
  * visible rows by lib/focus.ts summariseByMoment, with the view's own filters.
- * The database's total (v_prediction_hindsight_summary, every city ever
- * traded) is still read: the same function over every row must equal it, and
+ * Both cover the last 30 days (sql/ad4_prediction_history_30_days.sql).
+ * The database's total (v_prediction_hindsight_summary, every city traded in
+ * them) is still read: the same function over every row must equal it, and
  * when it does not the panel says the rows are incomplete rather than show a
  * total built on a short read.
  *
@@ -171,6 +172,8 @@ export default function PredictionHindsight({
   // a city retired or added later must not move its record in or out.
   const versus = useMemo(() => {
     if (!focus || !universe) return null;
+    // The rows cover 30 days: a window that opened before them would be read short.
+    if (focus.evaluate_from < new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)) return null;
     const members = focus.city_keys.filter((k) => universe.includes(k));
     return compareFocus(allRows as HindsightRow[], members, universe, moment,
                         focus.evaluate_from, focus.window_to);
@@ -210,9 +213,9 @@ export default function PredictionHindsight({
   return <section className="space-y-2">
     <h2 className="text-sm font-semibold">Was it right?</h2>
     <p className="text-xs text-muted">
-      Full history refreshes every 30 minutes while this tab is visible.{" "}
+      The last 30 days, refreshed every 30 minutes while this tab is visible. Older calls stay on record.{" "}
       <button type="button" className="underline" onClick={() => { onRetry(); sq.refresh(); }}>
-        Refresh history now
+        Refresh now
       </button>
     </p>
     <Explain><p className="max-w-3xl text-xs leading-relaxed text-muted">
@@ -315,7 +318,7 @@ export default function PredictionHindsight({
       </div>
       <Explain><p className="text-xs text-muted">
         &quot;(noise)&quot; means the gap is inside two standard errors of the hit rate on that many
-        days. The checkpoints began on 24 Sep, so their samples are still small.
+        days. These are the last 30 days, so samples are small.
       </p></Explain>
     </DataState>
 
