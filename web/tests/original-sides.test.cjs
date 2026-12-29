@@ -197,3 +197,13 @@ test('audit interaction keeps pages scoped, clears expired access and makes no c
   global.window=priorWindow;global.document=priorDocument;global.IS_REACT_ACT_ENVIRONMENT=priorAct;
  }
 });
+test('a call outside the evening says its price was not recorded, never pending',()=>{
+ const side={quote_kind:'missing',quote_attempts:[],paper_orders:[],side_outcome:'pending',hypothetical_net_pnl:null};
+ const call={checkpoint:'noon',frozen_at:'2026-12-30T12:00:00Z',sides:{YES:side,NO:side}};
+ const cell=c=>renderToStaticMarkup(React.createElement(view.OriginalSideCell,{call:c,side:'YES'}));
+ assert.equal(adapter.pairedPriceSkipped(call),true);
+ assert.match(cell(call),/recorded at the evening call only/);assert.doesNotMatch(cell(call),/pending/i);
+ assert.equal(adapter.pairedPriceSkipped({...call,checkpoint:'d1_eve'}),false,'the evening call still reads as before');
+ assert.equal(adapter.pairedPriceSkipped({...call,frozen_at:'2026-12-28T12:00:00Z'}),false,'earlier calls still read as before');
+ assert.equal(adapter.pairedPriceSkipped({...call,sides:{YES:{...side,quote_kind:'direct'},NO:side}}),false,'a recorded price is shown');
+});

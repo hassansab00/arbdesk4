@@ -45,6 +45,14 @@ export function sideIdentity(city:string,date:string,checkpoint:string,at:string
 export function predictionLabel(outcome:string):string{
  return ({hit:'Hit',miss:'Miss',pending:'Pending',unverified:'Unverified',verified_void:'Void',verified_split:'Split payout'} as Record<string,string>)[outcome]??'Unverified';
 }
+/** Since 29 Dec only the evening call is registered with paired prices (sql/ad4_paired_prices_evening_only.sql).
+ * Any other call frozen since then has no quote and no settlement here, so it must not read as pending. */
+export const EVENING_ONLY_SINCE='2026-12-29T21:00:00Z';
+export const EVENING_ONLY_NOTE='No paired price: recorded at the evening call only since 29 Dec';
+export function pairedPriceSkipped(call:Pick<OriginalSideCall,'checkpoint'|'frozen_at'|'sides'>):boolean{
+ return call.checkpoint!=='d1_eve'&&Date.parse(call.frozen_at)>=Date.parse(EVENING_ONLY_SINCE)
+  &&(['YES','NO'] as const).every(side=>call.sides[side].quote_kind==='missing'&&!call.sides[side].quote_attempts?.length&&!call.sides[side].paper_orders.length);
+}
 export function sideEvidenceLabel(result:SideResult):string{
  if(result.quote_kind==='derived_scenario')return 'Derived NO-price scenario — not a recorded NO ask or verified fill';
  return result.quote_kind==='direct'?'Direct own-token book · quote-only comparison':result.reason??'Not recorded';

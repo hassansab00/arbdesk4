@@ -3,7 +3,7 @@ import {createContext,useContext,useEffect,useMemo,useState,type ReactNode} from
 import {operatorFetch} from '../lib/operator';
 import {useQuery} from '../lib/useQuery';
 import {fmtDateTime} from '../lib/time';
-import {predictionLabel,sideEvidenceLabel,sideMoney,SIDE_TIMES,type HistoryIdentity,type OriginalSideCall,
+import {predictionLabel,sideEvidenceLabel,sideMoney,SIDE_TIMES,pairedPriceSkipped,EVENING_ONLY_NOTE,type HistoryIdentity,type OriginalSideCall,
  type SideDesk,type SideHistory,type SideMode,type SideResult,type TradeSide} from '../lib/originalSides';
 import Explain from './Explain';
 
@@ -99,6 +99,7 @@ function SideCard({call,side,mode}:{call:OriginalSideCall;side:TradeSide;mode:Si
 export function OriginalSideCell({call,side,loading,error}:{call:OriginalSideCall|null|undefined;side:TradeSide;loading?:boolean;error?:string|null}){
  const {mode}=useContext(Context);
  if(!call)return <span className="text-muted">{loading?'Loading private evidence…':error?'Private evidence unavailable':'Not recorded · no proven original-call link'}</span>;
+ if(pairedPriceSkipped(call))return <span className="text-muted">{EVENING_ONLY_NOTE}</span>;
  return <details><summary className="cursor-pointer">{side} buy · {call.sides[side].side_outcome.replaceAll('_',' ')} · {mode==='recorded'?`${call.sides[side].paper_orders.length} recorded orders`:sideMoney(call.sides[side].hypothetical_net_pnl)}</summary>
   <SideCard call={call} side={side} mode={mode}/></details>;
 }
@@ -106,7 +107,7 @@ export function OriginalSideCallCard({call}:{call:OriginalSideCall}){
  const {mode}=useContext(Context);
  return <article id={'side-call-'+call.call_id} className="rounded border border-border bg-panel p-3">
   <p className="text-xs"><b>{call.city_key} · {call.target_date} · {call.source_kind==='day_max_day_ahead_calls'?'Legacy day ahead · last pre-midnight receipt':SIDE_TIMES[call.checkpoint]??call.checkpoint}</b></p>
-  <p className="text-xs">Original predicted bucket: <strong>{call.predicted_band_label}</strong> · Prediction: <strong>{predictionLabel(call.prediction_outcome)}</strong></p>
+  <p className="text-xs">Original predicted bucket: <strong>{call.predicted_band_label}</strong> · Prediction: <strong>{pairedPriceSkipped(call)?`${EVENING_ONLY_NOTE}. Its result is in “Was it right?”`:predictionLabel(call.prediction_outcome)}</strong></p>
   <p className="text-xs">Verified winning bucket: {call.actual_winning_band_label??'Pending / unavailable verified ladder'}</p>
   <p className="text-[11px] text-muted">Frozen {fmtDateTime(call.frozen_at,call.timezone)} · {call.station} · {call.engine_version}</p>
   <p className="text-[11px] text-muted">Trade result on the original predicted bucket. A winning NO position never changes the prediction hit count.</p>
