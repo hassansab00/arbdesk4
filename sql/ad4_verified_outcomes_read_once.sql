@@ -12,7 +12,8 @@
 --
 -- verified_band_outcome_rows() returns exactly v_verified_fact_band_outcome:
 -- the two venue views and the coherence view are each read once into a
--- temporary table, analyzed, and joined as the view joins them. The refresh
+-- temporary table, analyzed, and joined as the view joins them (the band view
+-- carries its band's market_id). The refresh
 -- reads that instead of the view; its formula, bounds and wording are not
 -- touched (the installed text is edited in place, one FROM, or this refuses).
 -- Idempotent. Without the function or the views, nothing happens.
@@ -33,7 +34,7 @@ as $fn$
 begin
   drop table if exists pg_temp.vbo_band, pg_temp.vbo_market, pg_temp.vbo_day;
   create temp table vbo_band on commit drop as
-    select band_id, settled_yes from public.v_venue_band_resolution where resolution_state = 'confirmed';
+    select band_id, market_id, settled_yes from public.v_venue_band_resolution where resolution_state = 'confirmed';
   create temp table vbo_market on commit drop as
     select market_id from public.v_venue_market_resolution where resolution_state = 'confirmed';
   create temp table vbo_day on commit drop as
@@ -47,9 +48,8 @@ begin
            f.edge_net_pp, f.volume_usd, f.depth_5c, f.priced_at, f.observed_max_c, f.settled_yes,
            f.captured_at
       from public.v_fact_band_outcome_clean f
-      join public.bands b on b.band_id = f.band_id
       join pg_temp.vbo_band br on br.band_id = f.band_id
-      join pg_temp.vbo_market mr on mr.market_id = b.market_id
+      join pg_temp.vbo_market mr on mr.market_id = br.market_id
       join pg_temp.vbo_day c on c.city_key = f.city_key and c.for_date = f.for_date
      where f.settled_yes is not distinct from br.settled_yes;
 end $fn$$create$;

@@ -12,7 +12,7 @@ const root=path.join(__dirname,'../..'),read=p=>fs.readFileSync(path.join(root,p
  create table markets(market_id uuid primary key,city_key text,resolution_date date);
  create table bands(band_id uuid primary key,market_id uuid,condition_id text,token_yes text,token_no text);
  create index idx_bands_token on bands using hash(token_yes);
- create table resolution_verdicts(proof_id text,condition_id text,token_yes text,token_no text,winning_token text,captured_at timestamptz);
+ create table resolution_verdicts(proof_id text,condition_id text,token_yes text,token_no text,winning_token text,captured_at timestamptz,primary key(condition_id,token_yes,token_no,captured_at));
  create table resolution_verdict_tallies(band_id uuid,settled_yes boolean,captured_ats timestamptz[],primary key(band_id,settled_yes));
  create table fact_band_outcome(band_id uuid primary key,city_key text,for_date date,band_lo numeric,band_hi numeric,open_low boolean,open_high boolean,
   model_prob numeric,sigma_c numeric,confidence text,regime_label text,forecast_max_c numeric,market_price numeric,edge_net_pp numeric,volume_usd numeric,
@@ -54,7 +54,7 @@ const root=path.join(__dirname,'../..'),read=p=>fs.readFileSync(path.join(root,p
  }
  await db.exec('analyze');
  // The refresh as sql/ installs it, reading the view.
- await db.exec(read('sql/ad4_45_calibration_feedback.sql'));
+ const old0=Date.now();await db.exec(read('sql/ad4_45_calibration_feedback.sql'));const oldMs=Date.now()-old0;
  const stored=()=>q('select city_key,n_days,z_sd,z_mean,sigma_multiplier,applied,evidence_scope,reason from derived_calibration_adjustment order by city_key');
  const before=await stored();
  assert.equal(before.length,3);assert.ok(before.some(r=>r.applied)&&before.some(r=>!r.applied),'one city is corrected and one is not');
@@ -73,7 +73,7 @@ const root=path.join(__dirname,'../..'),read=p=>fs.readFileSync(path.join(root,p
   assert.equal((await q(`select count(*)::int n from(select * from ${a} except all select * from ${b})x`))[0].n,0,`${a} minus ${b}`);
 
  await db.exec('delete from derived_calibration_adjustment;set role service_role');
- const answer=(await q('select public.refresh_calibration_adjustment() r'))[0].r;
+ const t0=Date.now();const answer=(await q('select public.refresh_calibration_adjustment() r'))[0].r;const newMs=Date.now()-t0;
  await db.exec('begin');await q('select public.refresh_calibration_adjustment()');await q('select public.refresh_calibration_adjustment()');await db.exec('commit;reset role');
  assert.equal(answer.ok,true);assert.deepEqual(await stored(),before,'the same corrections');
  for(const role of ['anon','authenticated']){
@@ -82,5 +82,5 @@ const root=path.join(__dirname,'../..'),read=p=>fs.readFileSync(path.join(root,p
  // A refresh that does not read the view once is left alone, loudly.
  await db.exec(`create or replace function public.refresh_calibration_adjustment(p_min_days int default 30,p_lookback int default 365,p_floor numeric default .75,p_ceiling numeric default 2.5) returns jsonb language sql as 'select ''{}''::jsonb'`);
  await assert.rejects(()=>db.exec(migration),/exactly once/);
- await db.close();console.log(`PASS verified outcomes read once: ${count} of ${all} rows equal both ways, same corrections`);
+ await db.close();console.log(`PASS verified outcomes read once: ${count} of ${all} rows equal both ways, same corrections; ${oldMs} ms before, ${newMs} ms after`);
 })().catch(e=>{console.error(e);process.exit(1)});

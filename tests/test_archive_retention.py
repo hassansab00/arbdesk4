@@ -234,9 +234,9 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # derived_model_forecast_scored
               "model_predictions": 3,
               # the hit tournament's frozen forecasts (22 Dec): the mirror
-              # closes a day at 40; the tournament reads its 120 days through
+              # closes a day at 9 (40 until 29 Dec); the tournament reads its 120 days through
               # the archive (forecast_history)
-              "hit_forecasts": 41,
+              "hit_forecasts": 11,
               # the call record (23 Dec): the scoreboard and calibration views
               # read checkpoint_call_summary and the saved favourite's quote;
               # banking and the checkpoint prune read calls the view never

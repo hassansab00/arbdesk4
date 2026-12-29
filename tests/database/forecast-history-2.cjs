@@ -217,6 +217,19 @@ const SKILL = t => `select m.city_key, m.lead_days, count(*)::int as n_days,
     [5, 40, 41]);
   assert.equal((await ph('41,true')).would_delete, 0);
 
+  // ---- 29 Dec: 11 days ----------------------------------------------------
+  const eleven = read('sql/ad4_hit_forecasts_keep_eleven_days.sql');
+  assert.equal(read('supabase/migrations/20270104110000_hit_forecasts_keep_eleven_days.sql'), eleven);
+  await db.exec(eleven); await db.exec(eleven);
+  assert.match((await ph('10,true')).error, /at least 11/);
+  await db.exec(`insert into weather_forecasts values(current_date-12)`);
+  assert.match((await ph('11,true')).error, /freeze_hit_forecasts/);
+  await db.exec(`delete from weather_forecasts where for_date=current_date-12`);
+  assert.equal((await ph('11,true')).would_delete, 4);
+  assert.match((await ph('11,false,null,3')).error, /count mismatch/);
+  assert.equal((await ph('11,false,null,4')).deleted, 4);
+  assert.deepEqual((await rows(`select distinct current_date-for_date age from derived_hit_forecasts`)).map(r => r.age), [5]);
+
   // ---- reclaim, SLA, autovacuum, grants ----------------------------------
   for (const t of ['derived_hit_forecasts', 'derived_model_forecast', 's10_shadow_checkpoints'])
     assert.equal((await one(`select public.request_reclaim($1) r`, [t])).r.ok, true);

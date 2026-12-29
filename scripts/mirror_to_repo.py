@@ -188,8 +188,10 @@ TABLES = {
     # Fresh Supabase (8 Oct): when each whole day peaked, what the peak hour
     # reads once the readings no longer hold the day. Written like the hours.
     "derived_city_day_peak":         closed("obs_date", "city_key", "obs_date", after_days=40),
+    # 9 days, the default, from 29 Dec: the weather tables keep 3 days, and
+    # nothing rewrites a day they no longer hold.
     "derived_hit_forecasts":         closed("for_date", "city_key", "for_date", "lane", "model",
-                                            "known_at", after_days=40),
+                                            "known_at"),
     # step 5, the same way: each station's day per source (v_station_day_max)
     # and the forecast standing at each lead (both convergence views).
     "derived_station_day_sources":   closed("obs_date", "city_key", "obs_date", "source", after_days=40),

@@ -6,7 +6,7 @@ the verified archive (sql/ad4_forecast_history_2.sql; Hassan, 15 Dec:
 platform reads history from the archive"):
 
   derived_model_forecast   3 days by for_date   -> data/archive/model_predictions
-  derived_hit_forecasts   41 days by for_date   -> data/archive/hit_forecasts
+  derived_hit_forecasts   11 days by for_date   -> data/archive/hit_forecasts
 
 Two jobs read further back than that:
 
