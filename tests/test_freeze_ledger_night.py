@@ -142,7 +142,16 @@ def test_the_runner_takes_the_most_likely_city_from_the_first_calls(monkeypatch)
     assert asked == ['t-paris-mid', 't-london-mid'] and second.picks[0]['city_key'] == 'london'
     assert second.picks[0]['detail']['tried_first'] == {'paris': 'no live YES ask at or under 75c'}
 
+    # from trade date 1 Jan it never takes a city another pick has, whichever side that pick is on
+    monkeypatch.setattr(run.one_side, 'FIRST_TARGET', dt.date(2026, 12, 25))
+    third = Store()
+    third.dated_picks = lambda dates: [{'city_key': 'paris', 'side': 'NO', 'strategy': 'All-City NO', 'target_date': dates[0]}]
+    out, asked = go(third)
+    assert asked == ['t-london-mid'] and out['skipped'] == {'paris': 'another pick already has this city'}
+    assert third.picks[0]['detail']['not_candidates'] == {'another pick already has this city': 1}
+
     dry = Store()
+    dry.dated_picks = lambda dates: []
     out, _ = go(dry, dry=True)
     assert out['pick'] and not dry.picks
 
@@ -171,3 +180,11 @@ def test_the_record_counts_only_cities_locked_by_then():
     detail = night.row('2026-12-25', ranked[0], bought, ranked, passed, {})['detail']
     assert (detail['compared'], detail['candidates']) == (2, 1)
     assert detail['not_candidates']['no usable d1_eve call saved yet'] == 1
+
+
+def test_a_city_locked_in_the_last_hour_waits_for_all_city_no():
+    from freeze_ledger import one_side
+    late = city('buenos_aires')
+    late['call']['decided_at'] = '2026-12-24T20:05:00+00:00'
+    free, out = one_side.open_to_night([city('london'), late, city('dallas', call=None)], [], NOW)
+    assert [c['city_key'] for c in free] == ['london', 'dallas'] and list(out) == ['buenos_aires']

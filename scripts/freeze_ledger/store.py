@@ -140,6 +140,14 @@ class Store(PtwStore):
     def save_night_settlement(self, row):
         insert('freeze_ledger_night_settlements', [row])
 
+    def all_city_ranks(self, dates):
+        """{target_date: the ranks All-City NO has recorded}: what it can still take (one_side.py)."""
+        out = {}
+        for r in rest_all('all_city_no_picks', {'select': 'pick_id,target_date,rank', 'target_date': _in(dates),
+                                                'strategy_id': f'eq.{acn_policy.STRATEGY_ID}'}, order='pick_id'):
+            out.setdefault(str(r['target_date']), []).append(int(r['rank']))
+        return out
+
     # ---- replacement picks (pick-replacement-v1) ----
     def dated_picks(self, dates):
         """Every pick of these trade dates, from every daily strategy: the ones that can fall, and the cities taken."""

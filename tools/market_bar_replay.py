@@ -4,7 +4,8 @@
 
 For each trade date after 16 Nov (when All-City NO's city rates were pinned), the evening calls and their direct
 quotes go through all_city_no.picks.new_picks and freeze_ledger.decide.assemble twice: with the rule each used
-until 26 Dec, and with market_bar. A and B are refitted for every date on calls settled before that date's first
+until 26 Dec, and with the rules from 1 Jan: market_bar for the daily pick and All-City's 2nd and 3rd, agreement for
+FreezeLedger's 2nd and 3rd, and one_side between them. A and B are refitted for every date on calls settled before that date's first
 call, so no date is scored by a fit that saw it. The live constants use every date and are printed last.
 
 Fills are the direct asks at the call's own quote, with fees. Not checked: other traders taking the depth.
@@ -25,7 +26,7 @@ import all_city_no_replay
 import freeze_ledger_replay
 import market_bar
 from all_city_no import evaluate, picks, policy
-from freeze_ledger import agreement, build, calibration, decide
+from freeze_ledger import agreement, build, calibration, decide, one_side
 from freeze_ledger import policy as fl_policy
 from original_side_finance import budget_order
 
@@ -78,8 +79,10 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--archive', required=True)
     args = p.parse_args(argv)
+    import agreement_replay                                                     # it imports this module
     policy.ACTIVATED_AT = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)      # the archive's earlier dates too
-    agreement.FIRST_TARGET = dt.date.max                                       # this replays market_bar alone
+    agreement.FIRST_TARGET = agreement.DAILY_UNTIL = dt.date.min               # from 1 Jan: the daily pick is market_bar's,
+    frozen = agreement_replay.frozen(args.archive)                             # the 2nd and 3rd are agreement.py's
     calls, quotes, books = all_city_no_replay.load(args.archive)
     calls = {str(c['call_id']): c for c in calls if c.get('checkpoint') == policy.CHECKPOINT}
     by_call = collections.defaultdict(dict)
@@ -97,6 +100,7 @@ def main(argv=None):
     alike = collections.defaultdict(list)
     for r in rows:
         alike[calibration.price_band(r['ask'])].append(r)
+    clashes = []
     result, live = collections.defaultdict(list), (market_bar.A, market_bar.B)
     for date in sorted(d for d in by_date if d >= FIRST):
         day = by_date[date]
@@ -107,7 +111,7 @@ def main(argv=None):
         market_bar.A, market_bar.B = fit([r for r in rows if r['settled_at'] < start and r['target_date'] < date])
         qs = [q for c in day for q in by_call[str(c['call_id'])].values()]
         for rule, first in (('old', dt.date.max), ('new', dt.date.min)):
-            market_bar.FIRST_TARGET = first
+            market_bar.FIRST_TARGET = one_side.FIRST_TARGET = first
             stored = []
             for hour in sorted({str(c['frozen_at'])[:13] for c in day}):          # run by run, as the tick does
                 seen = [c for c in day if str(c['frozen_at'])[:13] <= hour]
@@ -116,7 +120,7 @@ def main(argv=None):
                 cost = float(r['all_in']) / float(r['shares'])
                 result[f'All-City NO {"main" if r["rank"] == 1 else "2nd and 3rd"}, {rule}'].append(
                     (date, int(settled[r['call_id']] == r['token_no']), float(r['p_no']), cost))
-            taken = {}
+            taken, extras = {}, []
             for hour in sorted({str(c['frozen_at'])[:13] for c in day}):
                 batch, at = [], None
                 for city, c in evaluate.first_calls(day, date).items():
@@ -141,7 +145,7 @@ def main(argv=None):
                     ident = c['identity']
                     priced.append(decide.evaluate({
                         'city_key': city, 'target_date': date, 'freeze_at': build.freeze_at(date, ident['timezone']),
-                        'call': {'ask': r['ask']}, 'band_id': ident['predicted_band_id'], 'calibration': cal,
+                        'call': dict(frozen.get(r['checkpoint_id']) or {}, ask=r['ask']), 'band_id': ident['predicted_band_id'], 'calibration': cal,
                         'bucket_lower_c': None, 'bucket_upper_c': None, 'unit': ident.get('unit'), 'tradeable': True,
                         'books': {s: evaluate.book_for_sizing(books[q['snapshot_id']]) for s, q in side.items()}},
                         at, budget_order))
@@ -149,7 +153,12 @@ def main(argv=None):
                     continue
                 sites = {e['city_key']: {'city_key': e['city_key'], 'icao': None, 'lat': None, 'lon': None} for e in priced}
                 priced = [dict(e, qualifies=False) if e['status'] == 'Priced' else e for e in priced]  # the daily pick alone
-                decisions, entries = decide.assemble(priced, taken, {}, sites, {}, at)
+                ranks = [x['rank'] for x in stored if str(x['quote_pair_at'])[:13] < hour]        # what All-City held by then
+                decisions, entries = decide.assemble(priced, taken, {}, sites, {}, at, {date: ranks})
+                if rule == 'new':
+                    extras += sorted((-d['market_bar']['p'], d['city_key'], d['market_bar']['side'],
+                                      float(d['quotes'][d['market_bar']['side']]['cost_per_share']))
+                                     for d in decisions if d.get('market_bar'))
                 for e in entries:
                     taken.setdefault((e['ledger'], date), []).append(e)
                     d = next(d for d in decisions if d['city_key'] == e['city_key'])
@@ -157,8 +166,18 @@ def main(argv=None):
                     result[f'FreezeLedger daily pick, {rule}'].append(
                         (date, int(settled[str(c['call_id'])] == c['identity'][f'token_{e["side"].lower()}']),
                          float(d['calibration']['p_yes' if e['side'] == 'YES' else 'p_no']), float(e['cost_per_share'])))
+            calls_by_city, daily = evaluate.first_calls(day, date), [e for es in taken.values() for e in es]
+            shown = [x for x in extras if x[1] not in {e['city_key'] for e in daily}][:2]
+            for p_neg, city, side, cost in shown:
+                c = calls_by_city[city]
+                result['FreezeLedger 2nd and 3rd, new'].append(
+                    (date, int(settled[str(c['call_id'])] == c['identity'][f'token_{side.lower()}']), -p_neg, cost))
+            if rule == 'new':
+                yes = {e['city_key'] for e in daily if e['side'] == 'YES'} | {x[1] for x in shown if x[2] == 'YES'}
+                clashes += [(date, r['city_key']) for r in stored if r['city_key'] in yes]
     for name in sorted(result):
         report(name, result[name])
+    print(f'opposite sides of one temperature, new: {len(clashes)} {clashes}')
     a, b = fit(rows)
     print(f'live constants: A {a:.6f}, B {b:.6f} on {len(rows)} calls to {max(r["target_date"] for r in rows)}; '
           f'in the module: {live}')

@@ -199,9 +199,9 @@ def test_a_book_that_is_not_tradeable_is_refused_by_the_fill_engine():
 # --------------------------------------------------------------------------
 # the day: slots, independence, cap, bankroll, fallback
 # --------------------------------------------------------------------------
-def run(cands, at=AT, day=None, history=None, corr=None):
+def run(cands, at=AT, day=None, history=None, corr=None, all_city=None):
     ev = [decide.evaluate(c, at, budget_order) for c in cands]
-    return decide.assemble(ev, day or {}, history or {}, SITES, corr or {}, at)
+    return decide.assemble(ev, day or {}, history or {}, SITES, corr or {}, at, all_city)
 
 
 def test_the_first_batch_takes_slot_one_and_one_fallback():
@@ -333,9 +333,54 @@ def test_from_31_dec_the_daily_pick_needs_our_model_and_the_market_to_agree(monk
         assert 'market_bar' not in by[city] and agreement.WHY_NOT in by[city]['reason']
 
 
+def test_from_1_jan_the_daily_pick_is_the_market_bars_and_the_others_need_agreement(monkeypatch):
+    import market_bar
+    from freeze_ledger import agreement
+    monkeypatch.setattr(market_bar, 'FIRST_TARGET', dt.date(2026, 12, 19))
+    monkeypatch.setattr(agreement, 'FIRST_TARGET', dt.date(2026, 12, 19))
+    monkeypatch.setattr(agreement, 'DAILY_UNTIL', dt.date(2026, 12, 19))
+    decisions, entries = run([agreed('kuala_lumpur', '0.70'), agreed('tokyo', '0.66'), agreed('seoul', '0.80')])
+    by = {d['city_key']: d for d in decisions}
+    assert [(e['city_key'], e['side']) for e in entries if e['ledger'] == 'fallback'] == [('seoul', 'YES')]
+    assert by['seoul']['calibration']['version'] == 'market-bar-v1' and 'market_bar' not in by['seoul']
+    assert {c: by[c]['market_bar']['version'] for c in ('kuala_lumpur', 'tokyo')} == dict.fromkeys(
+        ('kuala_lumpur', 'tokyo'), 'model-market-agree-v1')
+    assert not agreement.WHY_NOT in by['tokyo']['reason']
+
+
+def test_from_1_jan_no_pick_buys_a_yes_all_city_no_could_answer(monkeypatch):
+    import market_bar
+    from freeze_ledger import agreement, one_side
+    for module, name in ((market_bar, 'FIRST_TARGET'), (agreement, 'FIRST_TARGET'), (agreement, 'DAILY_UNTIL'),
+                         (one_side, 'FIRST_TARGET')):
+        monkeypatch.setattr(module, name, dt.date(2026, 12, 19))
+    # seoul is never an All-City city; tokyo and kuala_lumpur have NO at 40c, which its main pick would take
+    cands = [agreed('kuala_lumpur', '0.70'), agreed('tokyo', '0.80'), agreed('seoul', '0.78')]
+    decisions, entries = run(cands)
+    by = {d['city_key']: d for d in decisions}
+    assert [e['city_key'] for e in entries if e['ledger'] == 'fallback'] == ['seoul']
+    assert 'market_bar' not in by['kuala_lumpur'] and one_side.WHY_NOT in by['tokyo']['reason']
+    # its main pick is made: it can no longer take NO at these prices, so both are free again
+    decisions, entries = run(cands, all_city={str(decisions[0]['target_date']): [1]})
+    by = {d['city_key']: d for d in decisions}
+    assert [e['city_key'] for e in entries if e['ledger'] == 'fallback'] == ['tokyo'] and by['kuala_lumpur']['market_bar']
+
+
+def test_what_all_city_no_could_still_take():
+    from freeze_ledger import one_side
+    e = lambda city, ask, no: {'city_key': city, 'call': {'ask': ask}, 'quotes': {'NO': {'cost_per_share': no}}}  # noqa: E731
+    assert one_side.may_take_no(e('manila', 0.62, '0.44'), []) and not one_side.may_take_no(e('manila', 0.62, '0.44'), [1])
+    assert not one_side.may_take_no(e('manila', 0.42, '0.60'), [])                 # no edge for its main pick, not 75% likely
+    assert one_side.may_take_no(e('manila', 0.09, '0.90'), [1])                    # a cheap YES: its 2nd or 3rd pick's NO
+    assert not one_side.may_take_no(e('manila', 0.09, '0.90'), [1, 2, 3])
+    assert one_side.may_take_no(e('manila', 0.42, None), []) and not one_side.may_take_no(e('seoul', 0.62, '0.30'), [])
+    assert not one_side.applies('2026-12-31') and one_side.applies('2027-01-01')
+
+
 def test_agreement_is_fixed_bounded_and_dated():
     from freeze_ledger import agreement
     assert not agreement.applies('2026-12-30') and agreement.applies('2026-12-31')
+    assert agreement.daily('2026-12-31') and not agreement.daily('2027-01-01') and not agreement.daily('2026-12-30')
     call = {'band_id': 'b', 'market_top_band_id': 'b', 'ask': 0.65}
     assert agreement.agrees(call) and agreement.agrees(dict(call, ask=0.75))
     for bad in ({'ask': 0.64}, {'ask': 0.76}, {'ask': None}, {'market_top_band_id': None}, {'market_top_band_id': 'c'},

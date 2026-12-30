@@ -21,8 +21,10 @@ Then the day (target date), per ledger, with what earlier batches already took:
              anything takes its best edge, one entry a day. From trade date 27 Dec
              it is the first batch with a side that clears market_bar.py, and its
              likeliest such side; a day where nothing clears has no pick.
-             From 31 Dec the side must pass agreement.py instead: YES, where our
-             model and the market name the same temperature at 65c to 75c.
+             For 31 Dec alone the side had to pass agreement.py instead: YES, where our
+             model and the market name the same temperature at 65c to 75c. From 31 Dec
+             agreement.py is what the page's secondary and tertiary picks pass.
+  From 1 Jan no pick opposes another in the same city (one_side.py).
   Both ledgers: $30 bankroll each, counting open entries at cost.
 Every city gets exactly one decision row: Qualified, Fallback, Unpriced or
 Blocked, with the reason.
@@ -33,7 +35,7 @@ from decimal import Decimal
 
 import market_bar
 
-from . import agreement, policy
+from . import agreement, one_side, policy
 
 
 def contradiction(bucket_lower_c, bucket_upper_c, observed_max_c, unit):
@@ -148,13 +150,14 @@ def bankroll(ledger_rows):
     return cash
 
 
-def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_at):
+def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_at, all_city=None):
     """Decision rows and new entries for one batch.
 
     evaluated: evaluate() results for this batch's cities (one target date each).
     day_entries: {(ledger, target_date): [entries already taken by earlier batches]}.
     ledger_history: {ledger: [every entry, with cost and pnl (None while open)]}.
     sites: {city_key: {city_key, icao, lat, lon}}.
+    all_city: {target_date: the ranks All-City NO has already recorded for it}.
     """
     decisions, entries = [], []
     taken = {k: list(v) for k, v in day_entries.items()}
@@ -162,7 +165,17 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
     by_target = {}
     for e in evaluated:
         by_target.setdefault(str(e['target_date']), []).append(e)
-    outcome, chosen = {}, {}
+    outcome, chosen, sides_held = {}, {}, {}
+
+    def clash(e, side):
+        """Why this side would oppose another pick, or None (one_side.py, from 1 Jan)."""
+        target = str(e['target_date'])
+        if not one_side.applies(target):
+            return None
+        if sides_held.get((e['city_key'], target), side) != side:
+            return one_side.WHY_OPPOSITE
+        return one_side.WHY_NOT if side == 'YES' and one_side.may_take_no(e, (all_city or {}).get(target, ())) else None
+
     for target, group in sorted(by_target.items()):
         priced = sorted((e for e in group if e['status'] == 'Priced'),
                         key=lambda e: (-e['edge'], e['city_key']))
@@ -175,7 +188,7 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
                 for e in priced:
                     if e['city_key'] not in sides:
                         outcome.setdefault(e['city_key'], {})[ledger] = (
-                            agreement.WHY_NOT if agreement.applies(target) else
+                            agreement.WHY_NOT if agreement.daily(target) else
                             f'neither side is {market_bar.MIN_P:.0%} likely at {market_bar.MAX_COST:.2f} or less')
                 pool = sorted((e for e in priced if e['city_key'] in sides),
                               key=lambda e: (-sides[e['city_key']]['p'], e['city_key']))
@@ -183,7 +196,7 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
             for e in pool:
                 if barred:
                     e = dict(e, side=sides[e['city_key']]['side'], edge=sides[e['city_key']]['edge'])
-                why = _slot_for(ledger, e, day, sites, correlation, batch_at)
+                why = clash(e, e['side']) or _slot_for(ledger, e, day, sites, correlation, batch_at)
                 if isinstance(why, str):
                     notes.setdefault(e['city_key'], {}).setdefault(ledger, why)
                     continue
@@ -203,6 +216,7 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
                          'edge': str(e['edge']), 'entered_at': batch_at.isoformat()}
                 entries.append(entry)
                 day.append(entry)
+                sides_held[(e['city_key'], target)] = e['side']
                 history.setdefault(ledger, []).append({'cost': entry['cost'], 'pnl': None})
                 notes.setdefault(e['city_key'], {})[ledger] = 'entered'
                 if barred:
@@ -221,9 +235,10 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
             continue
         took = outcome.get(e['city_key'], {})
         row['edge'] = str(e['edge'])
-        s = _past_bar(e) if market_bar.applies(e['target_date']) else None
-        if s:                                           # what the page's secondary and tertiary picks read
-            row['market_bar'] = {'version': s['version'], 'side': s['side'], 'p': s['p'], 'edge': str(s['edge'])}
+        s = chosen.get((e['city_key'], str(e['target_date'])))
+        x = _extra(e) if market_bar.applies(e['target_date']) else None
+        if x and not clash(e, x['side']):              # what the page's secondary and tertiary picks read
+            row['market_bar'] = {'version': x['version'], 'side': x['side'], 'p': x['p'], 'edge': str(x['edge'])}
         if took.get('qualified') == 'entered':
             row.update(status='Qualified', reason=f'edge {e["edge"]:.4f} >= {policy.EDGE_MIN}; entered in the '
                                                   f'qualified ledger'
@@ -255,8 +270,8 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
 
 
 def _past_bar(e):
-    """The side of a priced city that clears its trade date's bar (agreement or market_bar), else None."""
-    if agreement.applies(e['target_date']):
+    """The side of a priced city that clears its trade date's daily bar (market_bar; agreement on 31 Dec), else None."""
+    if agreement.daily(e['target_date']):
         return agreement.side(e)
     ask = (e.get('call') or {}).get('ask')
     found = []
@@ -266,6 +281,11 @@ def _past_bar(e):
             found.append({'version': market_bar.VERSION, 'side': side, 'p': p, 'p_yes': market_bar.chance('YES', ask), 'ask': float(ask),
                           'cost': Decimal(q['cost_per_share']), 'edge': Decimal(str(p)) - Decimal(q['cost_per_share'])})
     return max(found, key=lambda s: s['p']) if found else None
+
+
+def _extra(e):
+    """The side a secondary or tertiary pick would take: agreement from 31 Dec, the daily bar before it."""
+    return agreement.side(e) if agreement.applies(e['target_date']) else _past_bar(e)
 
 
 def _slot_for(ledger, e, day, sites, correlation, batch_at):
