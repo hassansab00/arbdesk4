@@ -526,3 +526,42 @@ def test_a_report_carries_only_the_input_the_page_shows():
     assert names == set(v.INPUT_SHOWN) | set(v.WIDTH_SHOWN)
     used = set(re.findall(r'forecast_input\??\.(\w+)', (root / 'components/CityPredictionValidation.tsx').read_text()))
     assert used and used <= set(v.INPUT_SHOWN) | {'uncertainty'}
+
+
+def test_a_stored_report_keeps_every_field_a_reader_takes_and_every_score():
+    import copy
+    calls,facts=[],[]
+    for d in range(1,16):
+        day='2026-10-%02d'%d
+        calls.append(call('c%d'%d,target_date=day,local_decision_time=day+'T12:00:00',
+            decided_at=day+'T12:30:00Z',frozen_at=day+'T12:30:00Z',predictive_context={'clim_peak_hour':14}))
+        facts.append(outcome('c%d'%d))
+    reviews=[dict(city_key='city',target_date=c['target_date'],winner_band_id='b',peak_local_hour=15,
+                  computed_at='2026-10-16T03:00:00Z') for c in calls]
+    full=[r['report'] for r in v.reports(v.collect(calls,facts,[],CITIES,{},NOW),CITIES,reviews,[],NOW)
+          if r['checkpoint']=='noon']
+    before=copy.deepcopy(full)
+    kept=[v.stored_fields(r) for r in full]
+    assert full==before, 'the computed report is not changed'
+    for r,s in zip(full,kept):
+        assert set(s)==set(r)
+        for key in set(r)-{'capture_timing','observed_peak_timing','recent_dates'}:
+            assert s[key]==r[key]
+        for key in ('before','before_60m','before_120m','at_or_after'):
+            assert s['observed_peak_timing'][key]=={k:r['observed_peak_timing'][key][k] for k in ('n','hits','hit_rate')}
+        assert s['observed_peak_timing']['unknown_calls']==r['observed_peak_timing']['unknown_calls']
+        # Every field web/lib/cityValidation.ts CaptureCall names and the page shows.
+        shown=('date','checkpoint','hit','forecast_input','scheduled_local','frozen_at','delay_minutes','cutoff_local',
+               'before_expected_peak','reason','minutes_before_expected_peak')
+        assert [[c.get(k) for k in shown] for c in s['capture_timing']['recent_calls']]==\
+               [[c.get(k) for k in shown] for c in r['capture_timing']['recent_calls']]
+        assert [(c['observed_timing']['relation'],c['observed_timing'].get('peak_local')) for c in s['capture_timing']['recent_calls']]==\
+               [(c['observed_timing']['relation'],c['observed_timing'].get('peak_local')) for c in r['capture_timing']['recent_calls']]
+        for day,stored in zip(r['capture_timing']['strict']['recent_dates'],s['capture_timing']['strict']['recent_dates']):
+            assert stored=={k:day[k] for k in ('date','n','hits','hit_rate','pending')}
+        assert {k:x for k,x in s['capture_timing']['strict'].items() if k!='recent_dates'}==\
+               {k:x for k,x in r['capture_timing']['strict'].items() if k not in ('recent_dates','reliability')}
+    served=next(s for s in kept if s['scope']=='served')
+    assert served['n']==15 and all('early_comparison' in d for d in served['recent_dates']), 'the regression audit reads it'
+    import json as j
+    assert len(j.dumps(kept))<0.75*len(j.dumps(full)), (len(j.dumps(kept)),len(j.dumps(full)))
