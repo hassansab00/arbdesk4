@@ -284,6 +284,38 @@ const LEDGER = `
   assert.equal((await rows('select * from paper_ledger_payloads_archived')).length, 7);
   assert.equal((await one('select public.paper_ledger_receipt() r')).r.parts_archived, 7);
   await db.exec('reset role');
+  // Since 30 Dec (sql/ad4_day_max_snapshots_leave.sql) a finished Day Max
+  // order's snapshots leave as well, and nothing else about it can change.
+  {
+    const LEAVE = read('sql/ad4_day_max_snapshots_leave.sql');
+    assert.equal(read('supabase/migrations/20270108130000_day_max_snapshots_leave.sql'), LEAVE);
+    await db.exec(read('sql/ad4_archive_receipts_leave.sql').match(/do \$migration\$\nbegin\n  if to_regclass\('public\.v_prunable_paper_order_payloads'\)[\s\S]*?end \$migration\$;/)[0]);
+    assert.equal((await rows('select 1 from v_prunable_paper_order_payloads where order_id=$1', [o4])).length, 0);
+    await db.exec(LEAVE); await db.exec(LEAVE);
+    const strip = `update paper_orders set context=context-array['quotes','signal'],result=result-'venue_metadata' where order_id='${o4}'`;
+    await assert.rejects(db.exec(strip), /identity and size are fixed/);          // no setting
+    for (const bad of ["context=context-'checkpoint_id'", "context=context-array['quotes','signal']||'{\"x\":1}'",
+      "context=context-'quotes'", "context=context-array['quotes','signal'],result=result-array['venue_metadata','fee']",
+      "context=context-array['quotes','signal'],cash_ceiling=1"]) {
+      await db.exec(`begin; select set_config('arbdesk.stripping','paper_orders',true)`);
+      await assert.rejects(db.exec(`update paper_orders set ${bad} where order_id='${o4}'`), /identity and size are fixed/);
+      await db.exec('rollback');
+    }
+    const dry = await po('7,true');
+    const offer = await one('select * from v_prunable_paper_order_payloads where order_id=$1', [o4]);
+    assert.ok(offer.result_moved && offer.context_moved);
+    assert.match((await po(`7,false,null,${dry.would_delete + 1}`)).error, /count mismatch/);
+    assert.equal((await po(`7,false,null,${dry.would_delete}`)).deleted, dry.would_delete);
+    assert.equal(await n(`select count(*) n from paper_orders o join before_orders b using(order_id) where o.order_id='${o4}'
+      and (o.context||'${offer.context_moved.replace(/'/g, "''")}'::jsonb)::text=b.context::text
+      and (o.result||'${offer.result_moved.replace(/'/g, "''")}'::jsonb)::text=b.result::text
+      and not o.context ?| array['quotes','signal'] and o.context ? 'checkpoint_id' and o.result ? 'notional'`), 1);
+    assert.equal(await n(`select count(*) n from paper_orders`), await n(`select count(*) n from before_orders`));
+    assert.equal(await n('select count(*) n from status_fired'), 0);
+    assert.equal((await one(`select coalesce(current_setting('arbdesk.stripping',true),'') s`)).s, '');
+    await assert.rejects(db.exec(`update paper_orders set context='{}' where order_id='${o4}'`), /identity and size are fixed/);
+    assert.equal((await po('7,true')).would_delete, 0);
+  }
   // Since 26 Dec (sql/ad4_old_details_leave_sooner.sql) a finished plan's
   // quotes leave at 7 days whatever its rank: desk B's p6 goes too. The live
   // plan, the one with an open order and the young one still stay.

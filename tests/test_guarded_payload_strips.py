@@ -170,6 +170,9 @@ def test_no_reader_reads_venue_metadata():
                "tests/database/paper-ledger-history.cjs", "tests/test_guarded_payload_strips.py",
                "tests/database/guarded-payload-strips.cjs", "scripts/archive_observations.py",
                "sql/INSTALL_ORDER.txt",
+               # 30 Dec: Day Max orders' copy leaves too
+               "sql/ad4_day_max_snapshots_leave.sql",
+               "supabase/migrations/20270108130000_day_max_snapshots_leave.sql",
                # 25 Dec: the same two views, without the newest-100 condition
                "sql/ad4_archive_receipts_leave.sql", "supabase/migrations/20261231040000_archive_receipts_leave.sql",
                "tests/database/archive-receipts.cjs", "tests/test_archive_receipts_leave.py"}
