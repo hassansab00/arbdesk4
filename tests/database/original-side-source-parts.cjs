@@ -195,6 +195,28 @@ const byBytes=(a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b));
   const plan3=(await one('select public.plan_original_side_source_v1(current_date-7,10) p')).p;
   assert.deepEqual([plan3.period,plan3.part_number,plan3.calls],[nextlabel,oldlabel===nextlabel?2:1,[N]]);
 
+  // From 29 Dec a call is frozen two days after its date, not eight
+  // (sql/ad4_call_contexts_leave_in_two_days.sql); nothing else moves.
+  await db.exec('begin');
+  const TWO=read('sql/ad4_call_contexts_leave_in_two_days.sql');
+  await db.exec(TWO.slice(0,TWO.indexOf('do $migration$')));
+  await assert.rejects(async()=>{await db.exec('savepoint x');try{await q('select public.plan_original_side_source_v1(current_date,10)');}finally{await db.exec('rollback to x');}},/source_window_too_recent/);
+  const Y=await call('y',await ago(1)),D2=await call('d2',await ago(2));
+  let seen=[];
+  for(let i=0;i<6;i++){
+   const p=(await one('select public.plan_original_side_source_v1(current_date-1,10) p')).p;
+   if(!p.period)break;
+   seen.push(...p.calls);const h=sha('two-'+i);
+   assert.equal((await register({part_sha256:h,period:p.period,part_number:p.part_number,file:file(h),bytes:100,calls:p.calls,unreadable:p.unreadable,
+    tables:{original_side_calls:{rows:p.rows.length,digest:p.tables.original_side_calls.digest}}})).r.duplicate,false);
+  }
+  assert.ok(seen.includes(D2),'two days old: frozen');assert.ok(!seen.includes(Y),'yesterday: not yet');
+  const ylabel=(await one(`select to_char($1::date,'IYYY-"W"IW') l`,[await ago(1)])).l;
+  const young=fresh({calls:[Y],period:ylabel,part_number:9,tables:{original_side_calls:await digestOf([Y])}});
+  // no role switch: as() resets the role, which an aborted transaction refuses
+  await assert.rejects(()=>one('select public.register_original_side_source_v1($1) r',[young]),/source_call_too_recent/);
+  await db.exec('rollback');
+
   // Append-only and service-only.
   assert.equal((await as('service_role',()=>one('select count(*)::int n from arbdesk_private.private_original_side_source_calls'))).n,5,'service_role reads');
   for(const t of ['private_original_side_source_parts','private_original_side_source_calls']){
