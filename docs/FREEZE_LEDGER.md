@@ -547,3 +547,21 @@ date with opposite sides. The night pick on a city no other pick had won 27 of 3
 Limits: the 90% intervals include a loss for all but All-City main, the rules were chosen on these dates, and All-City's
 pick is guessed from FreezeLedger's books a few minutes earlier (2¢ of slack). A run that All-City misses and makes up in
 a later hour could still oppose an earlier pick.
+
+## The one daily method (`one-method-v1`, in shadow from trade date 1 Jan)
+
+Hassan, 30 Dec: one method that picks daily, uses our model and the past days, and learns; then "Add it to
+FreezeLedger". `scripts/freeze_ledger/one_method.py`, the tick's last pick step (`freeze_ledger_run.py one`):
+
+- For every temperature of a city's first d1_eve call, a logistic correction moves the market's chance by what our model
+  says. A YES or NO is bought when that chance beats the live direct ask, fee included, by 1¢, at 50¢ to 90¢ all in.
+- One a city, five a date, in the order cities lock. A pick that opposes one already recorded is not made. The other
+  lists do not look at this one, so a later night, All-City NO or replacement pick can still oppose it.
+- It learns each settled date once, two days later or more, from the previous fit as its prior: a weight moves 0.02 a
+  night at most, stays within 1, and does not move under 20 calls. Every pick names its fit (`one_method_fits`).
+- The weights live only in that private table. The first row is seeded when the migration is applied.
+
+`tools/one_method/4_live_code.py`, the live code night by night, 25 Oct to 29 Dec: 102 of 137 won at 71.0¢, +3.5¢ a share
+(90% -2.6¢ to +9.5¢), 51 dates. YES +8.9¢, NO -4.2¢. Limits: the interval includes a loss; the price rule was chosen on
+dates before 22 Dec; the prices are the ones saved on the call, not fills; each city's own record added nothing. It
+replaces no other pick. The live picks are the test.

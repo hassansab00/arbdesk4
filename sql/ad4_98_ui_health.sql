@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 406 of them - and for each MISSING one names the
+-- and function the app reads - 410 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -131,6 +131,9 @@ with expected(rel, owner, used_by) as (values
     ('mv_opportunities', 'ad4_89_page_cache.sql', ''),
     ('mv_prediction_ladder', 'supabase/migrations/20260927170000_the_card_shows_what_was_priced.sql', ''),
     ('mv_venue_band_resolution', 'ad4_68_prediction_ladder_outcomes.sql', ''),
+    ('one_method_fits', 'supabase/migrations/20270108140000_one_daily_method.sql', ''),
+    ('one_method_picks', 'supabase/migrations/20270108140000_one_daily_method.sql', ''),
+    ('one_method_settlements', 'supabase/migrations/20270108140000_one_daily_method.sql', ''),
     ('paper_accounts', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
     ('paper_activity', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
     ('paper_book_evidence', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
@@ -296,6 +299,7 @@ with expected(rel, owner, used_by) as (values
     ('v_model_promoted', 'ad4_72_model_promotion.sql', ''),
     ('v_model_promotion', 'ad4_72_model_promotion.sql', ''),
     ('v_model_registry', 'supabase/migrations/20261004190000_one_prediction_contract.sql', ''),
+    ('v_one_method_book', 'supabase/migrations/20270108140000_one_daily_method.sql', ''),
     ('v_operational_health', 'supabase/migrations/20260912234500_phase1c_operational_readiness.sql', ''),
     ('v_opportunities', 'ad4_13_reconcile.sql', '(Header), (ModelAnalytics), /, /analytics, /board, /globe, /goals, /live, /monitor'),
     ('v_opportunities_live', 'ad4_89_page_cache.sql', ''),
@@ -559,6 +563,9 @@ begin
     ('mv_opportunities', 'ad4_89_page_cache.sql', ''),
     ('mv_prediction_ladder', 'supabase/migrations/20260927170000_the_card_shows_what_was_priced.sql', ''),
     ('mv_venue_band_resolution', 'ad4_68_prediction_ladder_outcomes.sql', ''),
+    ('one_method_fits', 'supabase/migrations/20270108140000_one_daily_method.sql', ''),
+    ('one_method_picks', 'supabase/migrations/20270108140000_one_daily_method.sql', ''),
+    ('one_method_settlements', 'supabase/migrations/20270108140000_one_daily_method.sql', ''),
     ('paper_accounts', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
     ('paper_activity', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
     ('paper_book_evidence', 'supabase/migrations/20260912083705_paper_accounts_and_research_history.sql', ''),
@@ -724,6 +731,7 @@ begin
     ('v_model_promoted', 'ad4_72_model_promotion.sql', ''),
     ('v_model_promotion', 'ad4_72_model_promotion.sql', ''),
     ('v_model_registry', 'supabase/migrations/20261004190000_one_prediction_contract.sql', ''),
+    ('v_one_method_book', 'supabase/migrations/20270108140000_one_daily_method.sql', ''),
     ('v_operational_health', 'supabase/migrations/20260912234500_phase1c_operational_readiness.sql', ''),
     ('v_opportunities', 'ad4_13_reconcile.sql', '(Header), (ModelAnalytics), /, /analytics, /board, /globe, /goals, /live, /monitor'),
     ('v_opportunities_live', 'ad4_89_page_cache.sql', ''),
