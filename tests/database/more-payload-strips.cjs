@@ -330,6 +330,29 @@ const fnDef = async (db, sig) => (await db.query(`select pg_get_functiondef($1::
   await db.query(`insert into arbdesk_private.original_side_calls values($1)`, [c3]);
   assert.equal((await pc(`1,true,${yesterday}`)).would_delete, 1);
 
+  // A first call the private record never held (29 Dec: only the evening call
+  // is registered) is offered once a registered source part holds it whole
+  // (sql/ad4_call_contexts_leave_in_two_days.sql), and not before.
+  const TWO = read('sql/ad4_call_contexts_leave_in_two_days.sql');
+  assert.equal(read('supabase/migrations/20270108110000_call_contexts_leave_in_two_days.sql'), TWO);
+  const VIEW = TWO.slice(TWO.indexOf('do $migration$'));
+  await db.exec(VIEW);                      // no source registry here yet: the installed rule stays
+  assert.equal((await pc(`1,true,${yesterday}`)).would_delete, 1);
+  await db.exec(`create table arbdesk_private.private_original_side_source_calls(call_id uuid primary key);
+    grant select on arbdesk_private.private_original_side_source_calls to service_role;`);
+  await db.exec('begin');
+  await db.exec(VIEW); await db.exec(VIEW);
+  const c10 = await call('mia', 3, 'noon', hoursBefore(57), ctx('c10'), false);
+  assert.equal((await pc(`1,true,${yesterday}`)).would_delete, 1, 'not in a source part: kept');
+  await db.query(`insert into arbdesk_private.private_original_side_source_calls values($1)`, [c10]);
+  assert.equal((await pc(`1,true,${yesterday}`)).would_delete, 2, 'in a registered source part: offered');
+  assert.equal((await pc(`1,false,${yesterday},2`)).deleted, 2);
+  assert.equal(await n(`select count(*) n from prediction_checkpoints where checkpoint_id=$1
+     and not predictive_context ?| array['early_forecast_audit','ensemble_early','forecast_input']
+     and predictive_context ? 'band_ids'`, [c10]), 1, 'the row and its other keys stay');
+  await db.exec('rollback');
+  await db.exec(VIEW);
+
   // The record is append-only.
   await assert.rejects(db.query(`delete from archived_more_payload_parts`), /Append-only/);
   await assert.rejects(db.query(`update archived_more_payload_parts set moved_bytes=1`), /Append-only/);

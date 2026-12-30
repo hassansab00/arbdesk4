@@ -87,11 +87,12 @@ UUID = r'[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
 SOURCES_DIR = 'data/original_sides/sources'
 SOURCE_KIND = 'original_side_sources'
 SOURCE_TABLES = dict(original_side_calls='call_id')
-# The checkpoint_rows dataset's keep (scripts/archive_observations.py; 7, the
-# floor prune_prediction_checkpoints accepts): the prune takes target_date
-# before today-7, so the sources frozen are those dated before today-7, and
-# plan_original_side_source_v1 refuses a cutoff newer than that.
-SOURCE_KEEP_DAYS = 7
+# Two days after its date (29 Dec; it was 8, the night the checkpoint prune
+# takes the row): once a call is in a registered part its bulky context may
+# leave (sql/ad4_call_contexts_leave_in_two_days.sql). The sources frozen are
+# those dated before today-1, and plan_original_side_source_v1 refuses a newer
+# cutoff. Never above the checkpoint_rows keep, or the prune would refuse.
+SOURCE_KEEP_DAYS = 1
 # Design choices, not measurements. Each call's source is computed once by the
 # plan and again by the registration, each in one request whose time is not
 # measured, so a part holds at most 250 calls (the registry takes 500). The

@@ -4303,3 +4303,7 @@ Outside the plan, at Hassan's request (26 Dec: "fix polyterm skipping cities, it
   They stayed behind when their calls moved to the archive: 1,855 and 1,873 rows, 9.9 MiB with the texts live calls still name. The
   nightly archive reads itself back at the pushed commit and hands over each text's hash; the database checks it, keeps the key and
   hash, and refuses any text a live call names. The archive's membership and hashes are the same before and after.
+- **The other calls' bulky context still leaves after a day** (`sql/ad4_call_contexts_leave_in_two_days.sql` = `20270108110000`).
+  Found while looking for the next cut: the context strip offered only calls the private record holds, and since the evening-only rule
+  that is one call in eight. An unregistered first call is now frozen in its private source part two days after its date instead of
+  eight, and the strip offers a call in a registered part. Row, guards and restore check unchanged.

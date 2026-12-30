@@ -280,6 +280,9 @@ def test_every_reader_of_the_three_keys_is_named():
         # this change
         "sql/ad4_more_payload_strips.sql", "supabase/migrations/20261227180000_more_payload_strips.sql",
         "scripts/archive_observations.py", "scripts/checkpoint_history.py", "sql/INSTALL_ORDER.txt",
+        # the same view, offering a call in a registered source part too (29 Dec)
+        "sql/ad4_call_contexts_leave_in_two_days.sql",
+        "supabase/migrations/20270108110000_call_contexts_leave_in_two_days.sql",
     }
     # a view of another table's columns that share a name (model input freshness)
     unrelated = {"supabase/migrations/20261005110000_the_model_inputs_have_their_own_freshness.sql",

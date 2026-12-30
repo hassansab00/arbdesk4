@@ -80,7 +80,7 @@ class SourcesSource(SealingSource):
 
     def plan_original_side_source_v1(self, args):
         before = dt.date.fromisoformat(args['p_before'])
-        assert before <= TODAY - dt.timedelta(days=7) and 1 <= args['p_limit'] <= 500, 'source_window_too_recent'
+        assert before <= TODAY - dt.timedelta(days=1) and 1 <= args['p_limit'] <= 500, 'source_window_too_recent'
         week = lambda c: (lambda d: d - dt.timedelta(days=d.weekday()))(dt.date.fromisoformat(self.checkpoints[c]['day']))
         open_calls = self.unregistered(before)
         if not open_calls:
@@ -117,7 +117,7 @@ class SourcesSource(SealingSource):
         assert not set(calls) & self.registered(), 'call_already_registered'
         assert all(self.checkpoints[c]['first'] for c in calls), 'call_not_first_unregistered'
         assert {sides.iso_period(self.checkpoints[c]['day']) for c in calls} == {part['period']}, 'source_calls_outside_period'
-        assert all(dt.date.fromisoformat(self.checkpoints[c]['day']) <= TODAY - dt.timedelta(days=8) for c in calls), 'too_recent'
+        assert all(dt.date.fromisoformat(self.checkpoints[c]['day']) <= TODAY - dt.timedelta(days=2) for c in calls), 'too_recent'
         rows, bad = self.frozen(calls)
         actual = sides.seal_digest('original_side_calls', rows)
         assert dict(original_side_calls=dict(rows=actual['rows'], digest=actual['digest'])) == part['tables'], 'digest_differs'
@@ -139,7 +139,7 @@ def ready(repos, monkeypatch, *, sealing='on'):  # noqa: F811
     calls = dict(a=source.checkpoint(1, '2026-11-03'), b=source.checkpoint(2, '2026-11-05'),
                  u=source.checkpoint(3, '2026-11-04', error='original_band_unavailable'),
                  later=source.checkpoint(4, '2026-11-03', first=False), n=source.checkpoint(5, '2026-11-10'),
-                 o=source.checkpoint(6, '2026-11-23'), t=source.checkpoint(7, '2026-11-24'),
+                 o=source.checkpoint(6, '2026-11-23'), t=source.checkpoint(7, '2026-11-30'),
                  registered=source.checkpoint(9, '2026-11-03'))
     if sealing is None:
         monkeypatch.delenv(sides.SEALING_VARIABLE, raising=False)
@@ -172,7 +172,7 @@ def test_old_first_calls_are_frozen_pushed_read_back_then_registered(repos, monk
     assert [e['calls'] for e in entries] == [[c['a'], c['u'], c['b']], [c['n']], [c['o']]]
     assert source.covered() == {c['a'], c['b'], c['u'], c['n'], c['o']}
     assert c['later'] not in source.covered() and c['registered'] not in source.covered(), 'only unregistered first calls'
-    assert c['t'] not in source.covered(), 'the prune keeps the date of today-7'
+    assert c['t'] not in source.covered(), 'yesterday is too recent'
     for entry, part in sides.read_source_parts(root, result['remote_commit'], state(root)):
         assert (root / entry['file']).read_bytes() == gzip.compress(
             json.dumps(part, sort_keys=True, separators=(',', ':')).encode(), mtime=0)
@@ -300,7 +300,9 @@ def test_the_source_part_contract(monkeypatch):
 def test_the_cutoff_is_the_checkpoint_prune_s():
     spec = ao.TABLES['checkpoint_rows']
     assert spec['prune_rpc'] == 'prune_prediction_checkpoints'
-    assert sides.SOURCE_KEEP_DAYS == spec['keep_days'] == spec['min_keep_days']
+    # frozen no later than the night the prune takes the row; since 29 Dec two
+    # days after the date, so the context may leave (call_contexts_leave_in_two_days)
+    assert sides.SOURCE_KEEP_DAYS == 1 <= spec['keep_days'] == spec['min_keep_days']
     assert sides.SOURCE_CALL_LIMIT <= 500, 'register_original_side_source_v1 takes at most 500 calls'
     text = (sides.original.ROOT / 'scripts/private_archive_incremental.py').read_text()
     assert text.index('freeze_sources(') > text.index('seal(root'), 'sources freeze in the preservation job, after sealing'
