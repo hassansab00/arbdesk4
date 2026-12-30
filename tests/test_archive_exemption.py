@@ -99,7 +99,7 @@ def test_the_guard_is_the_same_in_both_files_that_install_it():
 
 def test_only_the_strip_prunes_claim_the_strip_exemption():
     """Every set_config of arbdesk.stripping in the repository is one of the
-    five prunes' (three on 26 Dec, two on 27 Dec), transaction-local, naming its own table and given back."""
+    six prunes' (three on 26 Dec, two on 27 Dec, one on 30 Dec), transaction-local, naming its own table and given back."""
     import re
     found = {}
     for path in list((ROOT / "sql").glob("*.sql")) + list((ROOT / "supabase" / "migrations").glob("*.sql")):
@@ -109,7 +109,11 @@ def test_only_the_strip_prunes_claim_the_strip_exemption():
             ("s10_day1_inputs", "true"), ("", "true")]
     # and the two of sql/ad4_more_payload_strips.sql (27 Dec)
     more = [("weather_resolution_evidence", "true"), ("", "true"), ("prediction_checkpoints", "true"), ("", "true")]
-    assert found == {"ad4_guarded_payload_strips.sql": want,
+    # and the paper orders' of sql/ad4_day_max_snapshots_leave.sql (30 Dec), which the Day Max guard reads
+    orders = [("paper_orders", "true"), ("", "true")]
+    assert found == {"ad4_day_max_snapshots_leave.sql": orders,
+                     "20270108130000_day_max_snapshots_leave.sql": orders,
+                     "ad4_guarded_payload_strips.sql": want,
                      "20261227130000_guarded_payload_strips.sql": want,
                      "ad4_more_payload_strips.sql": more,
                      "20261227180000_more_payload_strips.sql": more}
