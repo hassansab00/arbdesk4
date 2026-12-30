@@ -116,7 +116,9 @@ module.exports=async function(db){
  const clob={condition_id:'side-condition',closed:true,accepting_orders:false,tokens:[{token_id:'side-yes',winner:false},{token_id:'side-no',winner:true}]};
  const proof={gamma,clob,rules_text:'https://www.weather.gov/wrh/timeseries?site=TEST whole degrees Celsius hourly data',requested_at:new Date().toISOString(),response_received_at:new Date().toISOString(),
   gamma_source:'https://gamma-api.polymarket.com/markets?condition_ids=side-condition&closed=true',clob_source:'https://clob.polymarket.com/markets/side-condition',rules_source:'https://gamma-api.polymarket.com/events/slug/side-fixture'};
- const settle=async(receipt)=>q('select public.record_original_side_settlement($1,$2) r',[hist,receipt]);
+ // PGlite's clock ticks in milliseconds: two receipts in one tick tie on
+ // received_at and the newest is then picked by a random id.
+ const settle=async(receipt)=>{await new Promise(done=>setTimeout(done,3));return q('select public.record_original_side_settlement($1,$2) r',[hist,receipt]);};
  const settled=(await settle(proof))[0].r;assert.equal(settled.state,'verified_binary');
  assert.equal((await settle(proof))[0].r.duplicate,true,'identical settlement proof cannot pay twice');
  const project=async()=> (await q('select arbdesk_private.original_side_projection($1,$2,null,10) r',[hist,owner]))[0].r;
