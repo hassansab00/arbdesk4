@@ -271,7 +271,7 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_call_record": "ad4_call_record_history.sql",
         "v_prunable_city_presence": "ad4_forecast_history_3.sql",
         "v_prunable_market_rules": "ad4_bands_markets_history.sql",
-        "v_prunable_paper_order_payloads": "ad4_archive_receipts_leave.sql",
+        "v_prunable_paper_order_payloads": "ad4_day_max_snapshots_leave.sql",
         "v_prunable_paper_plan_payloads": "ad4_paper_ledger_history.sql",
         "v_prunable_forecast_outcomes": "ad4_forecast_outcome_totals.sql",
         "v_prunable_job_log_details": "ad4_payload_strips.sql",

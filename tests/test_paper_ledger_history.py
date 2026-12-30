@@ -123,6 +123,20 @@ def test_day_max_orders_are_never_offered_while_their_guard_refuses_a_context_ch
     assert "o.strategy_id is distinct from 's14_day_max_prediction'" in _view("v_prunable_paper_order_payloads")
 
 
+def test_day_max_orders_are_offered_only_with_the_guards_exemption():
+    leave = (ROOT / "sql" / "ad4_day_max_snapshots_leave.sql").read_text()
+    guard = leave[leave.index("day_max_order_guard()\nreturns trigger"):leave.index("end $guard$;")]
+    assert "current_setting('arbdesk.stripping',true)='paper_orders'" in guard
+    assert "old.context-array['quotes','signal']" in guard and "old.result-'venue_metadata'" in guard
+    # everything the old guard refused, it still refuses
+    old = (ROOT / "supabase" / "migrations" / "20261030080013_day_max_prediction_paper.sql").read_text()
+    old = old[old.index("  if tg_op='UPDATE' and (old.strategy_id="):old.index("revoke all on function arbdesk_private.day_max_order_guard")]
+    assert old.replace("end $$;", "").strip() in guard
+    view = leave[leave.index("create or replace view"):leave.index("$view$;")]
+    assert "s14_day_max_prediction" not in view and "'filled','partial','rejected','expired','canceled'" in view
+    assert leave.count("set_config('arbdesk.stripping'") == 2
+
+
 def test_the_strip_fires_no_status_trigger_and_deletes_nothing():
     for rpc in ("prune_paper_order_payloads", "prune_paper_plan_payloads"):
         body = _fn(rpc)
@@ -143,7 +157,9 @@ def test_the_strip_fires_no_status_trigger_and_deletes_nothing():
 def test_no_reader_reads_venue_metadata():
     """The key that is most of the weight is written in two places and read
     nowhere. A new reader must come with a change to this dataset."""
-    allowed = {"scripts/paper_worker.py", "scripts/paper_plans.py", "sql/ad4_paper_ledger_history.sql",
+    allowed = {"sql/ad4_day_max_snapshots_leave.sql",
+               "supabase/migrations/20270108130000_day_max_snapshots_leave.sql",
+               "scripts/paper_worker.py", "scripts/paper_plans.py", "sql/ad4_paper_ledger_history.sql",
                "supabase/migrations/20261226150000_paper_ledger_history.sql",
                "web/tests/render/fixtures/paper-2026-10-06.json", "tests/test_paper_ledger_history.py",
                "tests/database/paper-ledger-history.cjs", "scripts/archive_observations.py", "sql/INSTALL_ORDER.txt",
