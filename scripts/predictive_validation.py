@@ -308,6 +308,46 @@ def shown_input(value):
     return out
 
 
+# Parts of a report that no reader takes: the Predictive page
+# (web/components/CityPredictionValidation.tsx, web/lib/cityValidation.ts,
+# web/lib/cityManualGuide.ts), predictive_primary and
+# predictive_regression_audit. Every report is rewritten several times a day,
+# and all of it is computed again from the original calls each time.
+CALL_NOT_READ = ('received_at', 'received_local', 'peak_sources')
+OBSERVED_NOT_READ = ('source', 'minutes_before_peak')
+SCORE_READ = ('n', 'hits', 'hit_rate')
+OBSERVED_SCORES = ('before', 'before_60m', 'before_120m', 'at_or_after')
+DAY_NOT_READ = ('metrics', 'claimed')
+
+
+def stored_fields(report):
+    """The report without what no reader takes (30 Dec). Changes no score."""
+    out = dict(report)
+    observed = out.get('observed_peak_timing')
+    if isinstance(observed, dict):
+        out['observed_peak_timing'] = {key: ({k: value[k] for k in SCORE_READ if k in value}
+            if key in OBSERVED_SCORES and isinstance(value, dict) else value) for key, value in observed.items()}
+    timing = out.get('capture_timing')
+    if isinstance(timing, dict):
+        calls = []
+        for call in timing.get('recent_calls') or []:
+            call = {k: v for k, v in call.items() if k not in CALL_NOT_READ}
+            if isinstance(call.get('observed_timing'), dict):
+                call['observed_timing'] = {k: v for k, v in call['observed_timing'].items() if k not in OBSERVED_NOT_READ}
+            calls.append(call)
+        strict = dict(timing.get('strict') or {})
+        strict.pop('reliability', None)
+        if 'recent_dates' in strict:
+            strict['recent_dates'] = [{k: v for k, v in day.items() if k not in (*DAY_NOT_READ, 'early_comparison')}
+                                      for day in strict['recent_dates'] or []]
+        out['capture_timing'] = dict(timing, strict=strict, recent_calls=calls)
+    if isinstance(out.get('recent_dates'), list):
+        # predictive_regression_audit reads a served day's paired correction.
+        drop = DAY_NOT_READ if out.get('scope') == 'served' else (*DAY_NOT_READ, 'early_comparison')
+        out['recent_dates'] = [{k: v for k, v in day.items() if k not in drop} for day in out['recent_dates']]
+    return out
+
+
 def timing_report(rows, horizon):
     """Preserve every scheduled call and expose all strict exclusions."""
     eligible = [r for r in rows if (r.get('timing') or {}).get('before_expected_peak')]
@@ -778,6 +818,7 @@ def run(score_only=False, now=None):
                                else 'awaiting forward validation') if shadow else 'no challenger registered',
             challenger_available_at=(shadow or {}).get('available_at'),
             challenger_model_sha256=(shadow or {}).get('model_sha256'))
+        row['report'] = stored_fields(row['report'])
     publishing=time.monotonic()
     alerts=[dict(city=r['city_key'],checkpoint=r['checkpoint'],flags=r['report']['regression']['flags'])
             for r in data if r['scope']=='served' and r['report'].get('regression',{} )

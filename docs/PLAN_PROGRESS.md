@@ -4307,3 +4307,5 @@ Outside the plan, at Hassan's request (26 Dec: "fix polyterm skipping cities, it
   Found while looking for the next cut: the context strip offered only calls the private record holds, and since the evening-only rule
   that is one call in eight. An unregistered first call is now frozen in its private source part two days after its date instead of
   eight, and the strip offers a call in a registered part. Row, guards and restore check unchanged.
+
+**30 Dec: the city accuracy reports store only what is read.** `derived_city_prediction_validation` was 21.6 MiB with about 11 MiB of current rows (30 Dec): its 1,128 reports are replaced several times a day (870 at 08:36 UTC). `predictive_validation.stored_fields` leaves out what no page, `predictive_primary` or `predictive_regression_audit` reads: metrics inside the reviewed-peak split, receipt duplicates in the recent captures, unread daily fields. Scores and every shown field are unchanged; the original calls are untouched. A synthetic noon report fell from 24.8 KB to 14.8 KB of JSON; the live saving is not measured until the next run.
