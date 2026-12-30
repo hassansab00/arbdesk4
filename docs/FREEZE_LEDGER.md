@@ -526,3 +526,24 @@ Compared on 29 Dec, before choosing (3,852 settled first d1_eve calls, 25 Sep to
 
 Limits: the prices are the ask saved on the call plus 1¢ and the fee, not fills; the bounds were chosen after comparing
 a few on these dates; the interval includes a loss. The live picks are the test.
+
+## The daily pick goes back, and no pick opposes another (from trade date 1 Jan)
+
+30 Dec: All-City NO held Manila NO 33°C and the night pick took Manila YES 33°C. Hassan: "I WANT MULTIPLE TRADES PICKS A
+DAY ... WHY IS MANILA TWICE PRESENT", and "THE SYSTEM WAS WORKING". From trade date 1 Jan:
+
+- The daily pick is `market-bar-v1`'s again, as on 27 to 30 Dec. `model-market-agree-v1` chose it for 31 Dec only.
+- The secondary and tertiary picks stay on `model-market-agree-v1`.
+- `one-side-v1` (`scripts/freeze_ledger/one_side.py`): FreezeLedger does not buy a YES that All-City NO could still
+  answer with a NO at these prices, its own picks never oppose each other in a city, and the night pick takes only a
+  city no other pick has for the date, and none that locked in the last hour. All-City NO is unchanged.
+- Recorded picks, the money rules and replacement picks are unchanged.
+
+`tools/market_bar_replay.py` runs all of it together with the live code, 27 dates from 17 Nov: daily 24 of 27 won, +7.5¢ a
+share (90% -3.9¢ to +16.4¢); secondary and tertiary 35 of 48, +3.7¢ (-7.6¢ to +14.5¢); All-City main 19 of 27, +21.8¢; no
+date with opposite sides. The night pick on a city no other pick had won 27 of 33 nights at 69¢, against 26 of 33 before
+(a one-off calculation from `tools/freeze_ledger_night_replay.py`'s ranking and these picks, without the last-hour rule).
+
+Limits: the 90% intervals include a loss for all but All-City main, the rules were chosen on these dates, and All-City's
+pick is guessed from FreezeLedger's books a few minutes earlier (2¢ of slack). A run that All-City misses and makes up in
+a later hour could still oppose an earlier pick.

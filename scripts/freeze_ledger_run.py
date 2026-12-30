@@ -23,7 +23,7 @@ import datetime as dt
 import json
 import sys
 
-from freeze_ledger import build, calibration, decide, night, policy, replacement, reports
+from freeze_ledger import build, calibration, decide, night, one_side, policy, replacement, reports
 
 
 def _now(at=None):
@@ -107,7 +107,8 @@ def cmd_decide(store, args, capture_book=None, budget=None, clock=None):
         day_entries.setdefault((e['ledger'], str(e['target_date'])), []).append(
             {'city_key': e['city_key'], 'stake': str(e['stake']), 'cost': str(e['cost']),
              'entered_at': str(e['entered_at'])})
-    decisions, entries = decide.assemble(evaluated, day_entries, history, sites, store.correlation(), at)
+    all_city = store.all_city_ranks(dates) if any(one_side.applies(d) for d in dates) else {}
+    decisions, entries = decide.assemble(evaluated, day_entries, history, sites, store.correlation(), at, all_city)
     ids = {}
     for row in decisions:
         out['decisions'].append({'city': row['city_key'], 'target': row['target_date'], 'status': row['status'],
@@ -187,7 +188,11 @@ def cmd_night(store, args, capture_book=None, budget=None, clock=None):
                        'band_ids': [str(b['band_id']) for b in ladder], 'quotes': quotes,
                        'labels': {str(b['band_id']): b.get('band_label') for b in ladder},
                        'tokens': {str(b['band_id']): b.get('token_yes') for b in ladder}})
+    skipped = {}
+    if one_side.applies(target):
+        cities, skipped = one_side.open_to_night(cities, store.dated_picks([str(target)]), now)
     candidates, passed = night.rank(cities, now)
+    passed.update(skipped)
     if capture_book is None:
         from paper_worker import capture_book
     if budget is None:
@@ -195,7 +200,7 @@ def cmd_night(store, args, capture_book=None, budget=None, clock=None):
     chosen, bought, tried = night.choose(
         candidates, lambda c: capture(c['tokens'][c['view']['band_id']], c['view']['band_id'], 'YES', capture_book,
                                       not args.dry_run), budget, clock)
-    out.update(compared=len(cities), candidates=len(candidates), tried=tried)
+    out.update(compared=len(cities), skipped=skipped, candidates=len(candidates), tried=tried)
     if chosen is None:
         return dict(out, reason='no city qualified: ' + (json.dumps(tried) if tried else 'none at or under 75c'))
     row = night.row(target, chosen, bought, candidates, passed, tried)

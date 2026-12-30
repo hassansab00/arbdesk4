@@ -1,4 +1,7 @@
-"""model-market-agree-v1: FreezeLedger's daily, secondary and tertiary picks from trade date 31 Dec. Pure. Paper only.
+"""model-market-agree-v1: FreezeLedger's secondary and tertiary picks from trade date 31 Dec. Pure. Paper only.
+
+It also chose the daily pick, for trade date 31 Dec only. From 1 Jan the daily pick is market_bar's again (Hassan,
+30 Dec: "THE SYSTEM WAS WORKING"): 24 of 27 replayed dates won, and 4 of 4 live.
 
 Hassan, 29 Dec: "All should be based on our model", then "Do whats most accurate and can give as prepetual wins and
 profit". market-bar-v1 took whichever side the price called 75% likely, up to 90c: often right, and dear enough that
@@ -20,6 +23,7 @@ import market_bar
 
 VERSION = 'model-market-agree-v1'
 FIRST_TARGET = dt.date(2026, 12, 31)
+DAILY_UNTIL = dt.date(2027, 1, 1)    # the daily pick is market_bar's again from this trade date
 ASK_MIN, ASK_MAX = 0.65, 0.75
 MAX_COST = Decimal('0.77')          # 75c, 1c of movement and the fee
 WHY_NOT = 'our model and the market do not agree on a temperature at 65c to 75c'
@@ -27,6 +31,11 @@ WHY_NOT = 'our model and the market do not agree on a temperature at 65c to 75c'
 
 def applies(target):
     return dt.date.fromisoformat(str(target)) >= FIRST_TARGET
+
+
+def daily(target):
+    """Whether this rule, not market_bar, chooses the date's daily pick."""
+    return applies(target) and dt.date.fromisoformat(str(target)) < DAILY_UNTIL
 
 
 def agrees(call):
