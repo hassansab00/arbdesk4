@@ -1,14 +1,15 @@
 -- ===========================================================================
 -- The one daily method (one-method-v1). Hassan, 31 Dec: "Add it to
--- FreezeLedger". A paper list of its own, YES or NO, beside the other picks
+-- FreezeLedger", then "add the extras, limit to max 10 ... mark". Called
+-- SmartPicks on the page. A paper list of its own, YES or NO, beside the other picks
 -- (scripts/freeze_ledger/one_method.py).
 --
 --   one_method_fits          the correction's weights after each settled date.
 --                            Its first row is fitted on the private archive and
 --                            seeded when this is applied, not written here: this
 --                            file is public. Without one, no pick is made.
---   one_method_picks         one per city and trade date, five a date at most,
---                            $5 at most, 50c to 90c a share after fees.
+--   one_method_picks         one per city and trade date, ten a date at most,
+--                            five of them extras; $5 at most, 50c to 90c a share after fees.
 --   one_method_settlements   one per pick, from the venue's winning token.
 --   v_one_method_book        each pick with its settlement.
 --
@@ -36,6 +37,7 @@ create table if not exists public.one_method_picks (
   band_id          text        not null,
   bucket           text,
   side             text        not null check (side in ('YES', 'NO')),
+  tier             text        not null check (tier in ('strong', 'extra')),
   token_id         text        not null,
   checkpoint_id    text        not null,
   call_decided_at  timestamptz not null,
@@ -65,7 +67,7 @@ create table if not exists public.one_method_settlements (
 
 create or replace function arbdesk_private.one_method_pick_rules()
 returns trigger language plpgsql set search_path = '' as $fn$
-declare receipt timestamptz := clock_timestamp();
+declare receipt timestamptz := clock_timestamp(); held record;
 begin
   if new.target_date not between (receipt at time zone 'UTC')::date and (receipt at time zone 'UTC')::date + 2 then
     raise exception 'One-method pick refused: its trade date is not open now';
@@ -77,9 +79,14 @@ begin
     raise exception 'One-method pick refused: its fit has seen this date';
   end if;
   perform pg_advisory_xact_lock(hashtext('one-method ' || new.target_date::text));
-  if (select count(*) from public.one_method_picks p
-       where p.policy_version = new.policy_version and p.target_date = new.target_date) >= 5 then
-    raise exception 'One-method pick refused: the date already has five';
+  select count(*) as picks, count(*) filter (where p.tier = 'extra') as extras into held
+    from public.one_method_picks p
+   where p.policy_version = new.policy_version and p.target_date = new.target_date;
+  if held.picks >= 10 then
+    raise exception 'One-method pick refused: the date already has ten';
+  end if;
+  if new.tier = 'extra' and held.extras >= 5 then
+    raise exception 'One-method pick refused: the date already has five extras';
   end if;
   new.picked_at := receipt;
   return new;

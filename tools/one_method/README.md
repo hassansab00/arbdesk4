@@ -24,3 +24,7 @@ spread is luck in the timing, and the first figure was the top of it. Refitted e
 two days later: 102 of 137 won, cost 71.0c, **+3.5c a share (90% -2.6c to +9.5c)**, 51 dates. Before 22 Dec 88 of 119,
 +2.8c; from 22 Dec 14 of 18, +7.5c. YES 57 of 80, +8.9c; NO 45 of 57, -4.2c. These are the numbers to quote.
 `--write-start` writes the first fit to start.json. It goes into the private one_method_fits table, not into this repo.
+
+Later on 31 Dec: up to ten a date, with extras (half a cent of margin) marked and at most five of them. Strong 104 of
+139, +3.6c; extras 107 of 145, -1.5c; together 211 of 284, +1.0c. Five a date had shut out three picks from the
+Americas, which lock last.

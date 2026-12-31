@@ -352,7 +352,7 @@ def cmd_one(store, args, capture_book=None, budget=None, clock=None):
     for p in store.dated_picks(dates):
         recorded.setdefault((p['city_key'], str(p['target_date'])), []).append(p)
     for p in book:
-        count[str(p['target_date'])] = count.get(str(p['target_date']), 0) + 1
+        count.setdefault(str(p['target_date']), []).append(p['tier'])
     mine = {(p['city_key'], str(p['target_date'])) for p in book}
     for c in store.one_method_calls(dates, [c['checkpoint_id'] for c in fresh]):
         key = (c['city_key'], str(c['target_date']))
@@ -366,7 +366,7 @@ def cmd_one(store, args, capture_book=None, budget=None, clock=None):
         feats = one_method.features(c.get('market') or {}, c.get('probs') or {}, _ladder(ladder.values()), c['top_band_id'])
         sides = feats if isinstance(feats, str) else one_method.sides(state, feats)
         if isinstance(sides, str) or not sides:
-            out['passed'][key[0]] = sides or 'no side beats its price by 1c at 50c to 90c'
+            out['passed'][key[0]] = sides or 'no side beats its price by half a cent at 50c to 90c'
             continue
         best = sides[0]
         against = one_method.opposes(best['band_id'], best['side'], recorded.get(key, []))
@@ -381,17 +381,19 @@ def cmd_one(store, args, capture_book=None, budget=None, clock=None):
     if budget is None:
         from original_side_finance import budget_order as budget
     for rank, (date, _, city, c, m, band, best) in enumerate(sorted(found, key=lambda f: f[:3]), 1):
-        if count.get(date, 0) >= one_method.MAX_PICKS:
-            out['passed'][city] = 'the date already has five picks'
+        kind = one_method.tier(best['edge'])
+        full = one_method.room(kind, count.setdefault(date, []))
+        if full:
+            out['passed'][city] = full
             continue
         bought = one_method.buy(capture(best['token_id'], best['band_id'], best['side'], capture_book, not args.dry_run),
-                                best['p'], budget, clock())
+                                best['p'], budget, clock(), one_method.MARGINS[kind])
         if isinstance(bought, str):
             out['passed'][city] = bought
             continue
         made = one_method.row(c, sites[city]['icao'], m['market_id'], band.get('band_label'), best, bought, fit_id, rank)
         out['picks'].append(made)
-        count[date] = count.get(date, 0) + 1
+        count[date].append(kind)
         if not args.dry_run:
             store.save_one_method_pick(made)
     return out

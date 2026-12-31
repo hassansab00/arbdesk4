@@ -39,7 +39,7 @@ def test_with_no_correction_the_chance_is_the_markets_and_nothing_beats_its_pric
 def test_a_side_is_taken_only_when_the_chance_beats_price_and_fee():
     # weight on our model's disagreement: 0.70 -> above 0.71 + fee + 1c for YES
     got = om.sides(state((0, .5, 0, 0, 0)), feats())
-    assert (got[0]['band_id'], got[0]['side']) == ('b', 'YES') and got[0]['edge'] >= om.MARGIN
+    assert (got[0]['band_id'], got[0]['side']) == ('b', 'YES') and om.tier(got[0]['edge']) == 'strong'
     assert all(om.COST_MIN <= om.cost(s['call_ask']) <= om.COST_MAX for s in got)
     no = om.sides(state((-1, 0, 0, 0, 0)), feats())           # every temperature less likely than its price
     assert no and {s['side'] for s in no} == {'NO'}
@@ -164,10 +164,30 @@ def test_an_hour_learns_then_picks_with_the_fit_it_names_and_does_not_pick_twice
     assert one(s)['picks'] == []
 
 
-def test_five_a_date_and_no_more():
-    s = Fake(tuple('abcdefg'))
+def test_ten_a_date_and_no_more():
+    s = Fake(tuple('abcdefghijkl'))
     out = one(s)
-    assert len(s.picks) == 5 and sorted(out['passed'].values()) == ['the date already has five picks'] * 2
+    assert len(s.picks) == 10 and {p['tier'] for p in s.picks} == {'strong'}
+    assert sorted(out['passed'].values()) == ['the date already has 10 picks'] * 2
+
+
+def test_extras_are_marked_and_stop_at_five_leaving_room_for_strong_picks(monkeypatch):
+    monkeypatch.setattr(om, 'sides', lambda state, feats: [{
+        'band_id': next(b for b in feats if b.endswith('-b')), 'side': 'YES', 'p': 0.80, 'edge': 0.007,
+        'call_ask': 0.78, 'market': 0.78, 'model': 0.9}])
+    s = Fake(tuple('abcdefg'))
+    out = one(s, 0.78)
+    assert [x['tier'] for x in s.picks] == ['extra'] * 5
+    assert sorted(out['passed'].values()) == ['the date already has 5 extras'] * 2
+    assert om.room('strong', ['extra'] * 5) is None and om.room('strong', ['extra'] * 5 + ['strong'] * 5)
+    assert om.tier(0.0099) == 'extra' and om.tier(0.01) == 'strong'
+
+
+def test_a_strong_pick_must_still_be_strong_on_the_live_book():
+    p = om.chances(state((0, .5, 0, 0, 0)), feats())['b']
+    ask = next(a / 1000 for a in range(850, 600, -1) if p - om.cost(a / 1000) >= om.EXTRA_MARGIN)
+    s = Fake()
+    assert 'less than 1c' in one(s, ask)['passed']['london'] and not s.picks
 
 
 @pytest.mark.parametrize('store,price,why', [

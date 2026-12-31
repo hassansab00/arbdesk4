@@ -1,4 +1,4 @@
-"""one-method-v1: one daily list that corrects the market's chance with our model's, and learns every night. Pure.
+"""one-method-v1, "SmartPicks" on the page: one daily list that corrects the market's chance with our model's, and learns every night. Pure.
 
 Hassan, 30 Dec: "ITS TIME TO BUILD A WINABLE TRADE MODEL", then "Add it to FreezeLedger". For every temperature of a
 city's first d1_eve call, YES and NO:
@@ -6,8 +6,10 @@ city's first d1_eve call, YES and NO:
   1. the market's chance is the middle of bid and ask, each ladder summing to 1. A small logistic correction moves it by
      what our model says: its own chance, how far its forecast sits from the market's, its top temperature, and the
      distance from the market's centre (chances);
-  2. a side is a candidate when that chance beats the price, fee included, by MARGIN, at COST_MIN to COST_MAX;
-  3. the same must hold on the live direct books; one bet a city, MAX_PICKS a date, in the order cities lock;
+  2. a side is `strong` when that chance beats the price, fee included, by MARGIN, at COST_MIN to COST_MAX, and an
+     `extra` when it does by EXTRA_MARGIN only (Hassan, 31 Dec: "add the extras, limit to max 10 ... mark");
+  3. the same must hold on the live direct books; one bet a city, MAX_PICKS a date with MAX_EXTRAS extras among them
+     (so extras never use up the places of strong picks that lock later), in the order cities lock;
   4. a pick that would oppose one already recorded for that city and date is not made.
 
 Learning (learn): each settled date is used once, two days or more after it, so nothing is scored by a fit that saw it.
@@ -25,11 +27,13 @@ from . import policy
 
 VERSION = 'one-method-v1'
 FIRST_TARGET = dt.date(2027, 1, 1)
-MARGIN = 0.01
+MARGIN = 0.01                       # a strong pick
+EXTRA_MARGIN = 0.005                # an extra
+MARGINS = {'strong': MARGIN, 'extra': EXTRA_MARGIN}
 COST_MIN, COST_MAX = 0.50, 0.90
 FEE_RATE = 0.05                     # the rate the rule was tested with; the purchase records the venue's own
 STAKE = Decimal('5.00')
-MAX_PICKS = 5
+MAX_PICKS, MAX_EXTRAS = 10, 5
 WINDOW = dt.timedelta(minutes=45)   # a call is looked at in the hour it is made, once
 SETTLE_DAYS, GIVE_UP_DAYS, SETTLED_SHARE = 2, 4, 0.9   # a date is learned once this share of its calls has settled
 CLIP = 5e-4
@@ -89,7 +93,20 @@ def cost(ask):
     return ask + FEE_RATE * ask * (1 - ask)
 
 
-def sides(state, feats, margin=MARGIN):
+def tier(edge):
+    return 'strong' if edge >= MARGIN - 1e-12 else 'extra'
+
+
+def room(kind, held):
+    """None if the date can take this kind of pick, or why not. held: the tiers it already has."""
+    if len(held) >= MAX_PICKS:
+        return f'the date already has {MAX_PICKS} picks'
+    if kind == 'extra' and held.count('extra') >= MAX_EXTRAS:
+        return f'the date already has {MAX_EXTRAS} extras'
+    return None
+
+
+def sides(state, feats, margin=EXTRA_MARGIN):
     """This city's sides that beat their price by margin, best first."""
     out = []
     for b, p in chances(state, feats).items():
@@ -146,15 +163,15 @@ def learn(state, calls, through):
                 through=str(through), learned=len(calls), calls=state['calls'] + len(calls))
 
 
-def buy(book, p, budget, at):
-    """The paper purchase from one side's live direct book, or a reason. The chance must still beat the price."""
+def buy(book, p, budget, at, margin=MARGIN):
+    """The paper purchase from one side's live direct book, or a reason. The chance must still beat the price by margin."""
     if isinstance(book, str):
         return book
     asks = [a for a in book.get('asks') or [] if COST_MIN <= cost(float(a['price'])) <= COST_MAX
-            and p - cost(float(a['price'])) >= MARGIN - 1e-12]
+            and p - cost(float(a['price'])) >= margin - 1e-12]
     best = min((float(a['price']) for a in book.get('asks') or []), default=None)
     if best is None or not asks or min(float(a['price']) for a in asks) > best:
-        return f'live: best ask {best} leaves less than {MARGIN:.0%} over the price' if best is not None else 'live: nobody selling'
+        return f'live: best ask {best} leaves less than {100 * margin:g}c over the price' if best is not None else 'live: nobody selling'
     try:
         _, result = budget(dict(book, asks=asks), STAKE, now=at)
     except ValueError as error:
@@ -198,11 +215,11 @@ def next_date(state, today, settled):
 def row(call, station, market_id, label, side, bought, fit_id, rank):
     return {'policy_version': VERSION, 'target_date': str(call['target_date']), 'city_key': call['city_key'],
             'station': station, 'market_id': str(market_id), 'band_id': side['band_id'], 'bucket': label,
-            'side': side['side'], 'token_id': str(side['token_id']), 'checkpoint_id': call['checkpoint_id'],
+            'side': side['side'], 'tier': tier(side['edge']), 'token_id': str(side['token_id']), 'checkpoint_id': call['checkpoint_id'],
             'call_decided_at': str(call['decided_at']), 'fit_id': fit_id, 'win_chance': side['p'],
             'market_prob': side['market'], 'model_prob': side['model'], 'best_ask': bought['best_ask'],
             'shares': bought['shares'], 'cost': bought['cost'], 'fee': bought['fee'],
             'snapshot_id': bought['snapshot_id'],
-            'detail': {'margin': MARGIN, 'edge_at_call': side['edge'], 'price_at_call': side['call_ask'],
+            'detail': {'margin': MARGINS[tier(side['edge'])], 'edge_at_call': side['edge'], 'price_at_call': side['call_ask'],
                        'cost_per_share': bought['cost_per_share'], 'order_in_hour': rank,
                        'book_received_at': bought['received_at']}}

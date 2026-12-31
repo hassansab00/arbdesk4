@@ -71,11 +71,17 @@ def main():
             w = waiting.pop(0)
             state = om.learn(state, [(f, won) for *_, f, won in days[w]], w)
         found = [(hour, -s[0]['edge'], city, s[0], won) for hour, city, f, won in days[d] for s in [om.sides(state, f)] if s]
-        for *_, city, s, won in sorted(found, key=lambda x: x[:3])[:om.MAX_PICKS]:
+        held = []
+        for *_, city, s, won in sorted(found, key=lambda x: x[:3]):
+            kind = om.tier(s['edge'])
+            if om.room(kind, held):
+                continue
+            held.append(kind)
             hit = (s['band_id'] == won) == (s['side'] == 'YES')
-            bets.append((d, hit, om.cost(s['call_ask']), s['side'], s['p']))
+            bets.append((d, hit, om.cost(s['call_ask']), s['side'], s['p'], kind))
     for name, part in (('all', bets), ('before 22 Dec', [b for b in bets if b[0] < '2026-12-22']),
-                       ('22 Dec on', [b for b in bets if b[0] >= '2026-12-22']), ('YES', [b for b in bets if b[3] == 'YES']),
+                       ('22 Dec on', [b for b in bets if b[0] >= '2026-12-22']), ('strong', [b for b in bets if b[5] == 'strong']), ('extra', [b for b in bets if b[5] == 'extra']),
+                       ('YES', [b for b in bets if b[3] == 'YES']),
                        ('NO', [b for b in bets if b[3] == 'NO'])):
         by = collections.defaultdict(list)
         for d, h, c, *_ in part:

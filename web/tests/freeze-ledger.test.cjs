@@ -162,11 +162,11 @@ test('from 27 Dec secondary and tertiary are the likeliest sides past the market
 });
 
 test('the one daily method shows YES and NO picks, both opinions on the side taken, and a failed read hides nothing else',async()=>{
- const row={pick_id:'o1',target_date:'2026-12-20',city_key:'london',station:'EGLC',bucket:'9°C',side:'NO',win_chance:0.86,market_prob:0.18,model_prob:0.1,best_ask:0.8,shares:6,cost:4.86,picked_at:'2026-12-19T18:40:00Z',state:'won',pnl:1.14};
- const fake=fakeClient({v_one_method_book:[row,{...row,pick_id:'o2',city_key:'paris',side:'YES',win_chance:0.9,market_prob:0.8,model_prob:0.7,state:'open',pnl:null}],one_method_fits:[{through:'2026-12-18'}]});
+ const row={pick_id:'o1',target_date:'2026-12-20',city_key:'london',station:'EGLC',bucket:'9°C',side:'NO',tier:'strong',win_chance:0.86,market_prob:0.18,model_prob:0.1,best_ask:0.8,shares:6,cost:4.86,picked_at:'2026-12-19T18:40:00Z',state:'won',pnl:1.14};
+ const fake=fakeClient({v_one_method_book:[row,{...row,pick_id:'o2',city_key:'paris',side:'YES',tier:'extra',win_chance:0.9,market_prob:0.8,model_prob:0.7,state:'open',pnl:null}],one_method_fits:[{through:'2026-12-18'}]});
  const body=await(await withClient(fake,()=>route.GET(request('/api/freeze-ledger?days=3&to=2026-12-29',true)))).json();
- assert.deepEqual([body.one.won,body.one.lost,body.one.open,body.one.realized,body.one.learnedThrough],[1,0,1,1.14,'2026-12-18']);
- assert.deepEqual(body.one.picks.map(p=>[p.city,p.side,p.market,p.model]),[['paris','YES',0.8,0.7],['london','NO',0.8200000000000001,0.9]]);
+ assert.deepEqual([body.one.strong,body.one.extra,body.one.learnedThrough],[{won:1,lost:0,open:0,realized:1.14},{won:0,lost:0,open:1,realized:0},'2026-12-18']);
+ assert.deepEqual(body.one.picks.map(p=>[p.city,p.side,p.market,p.model]),[['london','NO',0.8200000000000001,0.9],['paris','YES',0.8,0.7]]);
  const broken=fakeClient({},{fail:'v_one_method_book'});
  const b=await(await withClient(broken,()=>route.GET(request('/api/freeze-ledger?days=3',true)))).json();
  assert.equal(b.one,null);assert.ok(b.night);assert.ok(b.replacements);

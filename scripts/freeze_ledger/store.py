@@ -206,7 +206,7 @@ class Store(PtwStore):
 
     def one_method_book(self, version):
         return rest_all('v_one_method_book', {
-            'select': 'pick_id,target_date,city_key,side,band_id,token_id,shares,cost,state',
+            'select': 'pick_id,target_date,city_key,side,tier,band_id,token_id,shares,cost,state',
             'policy_version': f'eq.{version}'}, order='pick_id')
 
     def save_one_method_pick(self, row):
