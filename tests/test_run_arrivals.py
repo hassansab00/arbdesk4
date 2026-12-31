@@ -48,6 +48,7 @@ UPDATED = [(ROOT / "supabase" / "migrations" / name).read_text() for name in (
     "20261231030000_the_tick_has_room_for_the_night_pick.sql", # FreezeLedger night pick: tick 21 -> 22 min
     "20261231060000_the_tick_has_room_for_prices_first.sql",    # prices first: tick 22 -> 23 min
     "20270103100000_the_tick_has_room_for_replacements.sql",    # replacement picks: tick 23 -> 24 min
+    "20270108140000_one_daily_method.sql",                      # the one daily method: tick 24 -> 25 min
 )]
 AD4_91 = (ROOT / "sql" / "ad4_91_database_jobs.sql").read_text()
 WORKFLOWS = ROOT / ".github" / "workflows"

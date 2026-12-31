@@ -175,3 +175,42 @@ class Store(PtwStore):
 
     def save_replacement_settlement(self, row):
         insert('pick_replacement_settlements', [row])
+
+    # ---- the one daily method (one-method-v1) ----
+    def one_method_fit(self, version):
+        rows = rest('one_method_fits', {'select': 'fit_id,state', 'policy_version': f'eq.{version}',
+                                        'order': 'through.desc', 'limit': '1'})
+        return (rows[0]['fit_id'], rows[0]['state']) if rows else (None, None)
+
+    def save_one_method_fit(self, state):
+        insert('one_method_fits', [{'policy_version': state['version'], 'through': state['through'],
+                                    'learned': state['learned'], 'state': state}])
+
+    def one_method_calls(self, dates, ids=None):
+        want = {'select': 'checkpoint_id,city_key,target_date,decided_at,top_band_id,inputs_ok,market,probs',
+                'checkpoint': 'eq.d1_eve', 'target_date': _in(dates)}
+        if ids is not None:
+            want['checkpoint_id'] = _in(ids)
+        return rest_all('prediction_checkpoints', want, order='checkpoint_id')
+
+    def one_method_clock(self, dates):
+        """The calls of these dates without their ladders: enough to see which are new."""
+        return rest_all('prediction_checkpoints', {
+            'select': 'checkpoint_id,city_key,target_date,decided_at,top_band_id,inputs_ok',
+            'checkpoint': 'eq.d1_eve', 'target_date': _in(dates)}, order='checkpoint_id')
+
+    def one_method_winners(self, date):
+        return {r['checkpoint_id']: str(r['winner_band_id']) for r in rest_all('fact_checkpoint_outcome', {
+            'select': 'checkpoint_id,winner_band_id', 'checkpoint': 'eq.d1_eve', 'target_date': f'eq.{date}'},
+            order='checkpoint_id')}
+
+    def one_method_book(self, version):
+        return rest_all('v_one_method_book', {
+            'select': 'pick_id,target_date,city_key,side,tier,band_id,token_id,shares,cost,state',
+            'policy_version': f'eq.{version}'}, order='pick_id')
+
+    def save_one_method_pick(self, row):
+        insert('one_method_picks', [row])
+
+    def save_one_method_settlement(self, row):
+        insert('one_method_settlements', [row])

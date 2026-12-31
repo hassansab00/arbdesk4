@@ -76,7 +76,8 @@ jobs:
     # timeouts are upper bounds. Dispatch cadence is unchanged.
     # 23 from 25 Dec: the prices-first step has a minute of its own.
     # 24 from 28 Dec: the replacement picks step has a minute of its own.
-    timeout-minutes: 24
+    # 25 from 31 Dec: the one daily method has a minute of its own.
+    timeout-minutes: 25
     steps:
       # THE DEADLINE. Every step after the fixed ones may use only the time
       # left before it: 220 s after this step. Until 9 Oct it was 48 s, to
@@ -365,6 +366,19 @@ jobs:
         run: |
           args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
           timeout 50 .venv/bin/python scripts/freeze_ledger_run.py replace "${args[@]}"
+      - name: The one daily method, in shadow beside the other picks
+        # one-method-v1 (Hassan, 31 Dec: "Add it to FreezeLedger"). Paper only, last so it sees every other pick:
+        # settles its open picks, learns each settled date once, and picks from the cities that locked this hour.
+        id: fl_one
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          TICK_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          TICK_AT: ${{ github.event.inputs.at }}
+        run: |
+          args=(); [ "$TICK_DRY_RUN" = true ] && args+=(--dry-run); [ -n "$TICK_AT" ] && args+=(--at "$TICK_AT")
+          timeout 50 .venv/bin/python scripts/freeze_ledger_run.py one "${args[@]}"
       # PAUSED 23 Dec (Hassan: archive the research panels). Set the repository
       # variable AD4_STRATEGY_JOBS to 'on' to resume.
       - name: PolyTherm fitted weather, cycles for the next freezes

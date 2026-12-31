@@ -131,7 +131,38 @@ export function replacementView(rows: FlReplacementRow[]): FlReplacements {
     realized: cents(picks.reduce((s, p) => s + (p.pnl ?? 0), 0)) };
 }
 
+// SmartPicks (one-method-v1), the one daily method: its own list, YES or NO, beside the others.
+export const ONE_METHOD_POLICY = 'one-method-v1';
+export interface FlOneRow {
+  pick_id: string; target_date: string; city_key: string; station: string | null; bucket: string | null; side: 'YES' | 'NO';
+  tier: 'strong' | 'extra'; win_chance: Num; market_prob: Num; model_prob: Num; best_ask: Num; shares: Num; cost: Num; picked_at: string;
+  state: 'open' | 'won' | 'lost'; pnl: Num;
+}
+export interface FlOnePick {
+  id: string; date: string; city: string; station: string | null; bucket: string | null; side: 'YES' | 'NO';
+  tier: 'strong' | 'extra'; chance: number; market: number; model: number; ask: number; shares: number; cost: number; profitIfWin: number;
+  pickedAt: string; state: 'open' | 'won' | 'lost'; pnl: number | null;
+}
+export interface FlOneRecord { won: number; lost: number; open: number; realized: number }
+export interface FlOne { picks: FlOnePick[]; strong: FlOneRecord; extra: FlOneRecord; learnedThrough: string | null }
+export function oneMethodView(rows: FlOneRow[], learnedThrough: string | null): FlOne {
+  // market and model are chances of the temperature; for a NO they are shown as the chance it does not happen
+  const at = (r: FlOneRow, v: Num) => (r.side === 'YES' ? req(v) : 1 - req(v));
+  const picks = rows.map((r): FlOnePick => ({
+    id: r.pick_id, date: r.target_date, city: r.city_key, station: r.station, bucket: r.bucket, side: r.side, tier: r.tier,
+    chance: req(r.win_chance), market: at(r, r.market_prob), model: at(r, r.model_prob), ask: req(r.best_ask),
+    shares: req(r.shares), cost: req(r.cost), profitIfWin: cents(req(r.shares) - req(r.cost)),
+    pickedAt: r.picked_at, state: r.state, pnl: n(r.pnl),
+  })).sort((a, b) => b.date.localeCompare(a.date) || b.tier.localeCompare(a.tier) || b.chance - a.chance || a.city.localeCompare(b.city));
+  const record = (tier: FlOnePick['tier']): FlOneRecord => {
+    const of = picks.filter(p => p.tier === tier), count = (s: FlOnePick['state']) => of.filter(p => p.state === s).length;
+    return { won: count('won'), lost: count('lost'), open: count('open'), realized: cents(of.reduce((s, p) => s + (p.pnl ?? 0), 0)) };
+  };
+  return { picks, strong: record('strong'), extra: record('extra'), learnedThrough };
+}
+
 export interface FlView {
+  one?: FlOne | null;                    // null: the one daily method could not be read
   replacements?: FlReplacements | null;  // null: the replacement picks could not be read
   night?: FlNight | null;                // null: the night picks could not be read
   policy: string; from: string; to: string; days: FlDay[]; balances: FlBalance[]; reports: FlReport[];

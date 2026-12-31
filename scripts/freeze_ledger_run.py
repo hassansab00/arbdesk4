@@ -5,6 +5,7 @@
     python scripts/freeze_ledger_run.py report [--at ISO-UTC] [--dry-run]
     python scripts/freeze_ledger_run.py night [--at ISO-UTC] [--dry-run]
     python scripts/freeze_ledger_run.py replace [--at ISO-UTC] [--dry-run]
+    python scripts/freeze_ledger_run.py one [--at ISO-UTC] [--dry-run]
 
 `decide` takes every city whose 18:00-local d1_eve freeze fell in the last 75
 minutes: chooses its model on the record, locks the call's bucket, captures the
@@ -16,14 +17,15 @@ the venue's winning token. `report` writes the 23:00 and 08:00 Asia/Beirut
 reports once each. `night` settles the open night picks and, from 20:00 to 22:00
 UTC, makes the next trade date's one pick (freeze_ledger/night.py). `replace`
 settles the open replacement picks and adds one for each open pick whose live
-chance has fallen under 20% (freeze_ledger/replacement.py).
+chance has fallen under 20% (freeze_ledger/replacement.py). `one` settles, learns
+and picks for the one daily method (freeze_ledger/one_method.py).
 """
 import argparse
 import datetime as dt
 import json
 import sys
 
-from freeze_ledger import build, calibration, decide, night, one_side, policy, replacement, reports
+from freeze_ledger import build, calibration, decide, night, one_method, one_side, policy, replacement, reports
 
 
 def _now(at=None):
@@ -281,9 +283,125 @@ def cmd_replace(store, args, capture_book=None, budget=None, clock=None):
     return out
 
 
+def _ladder(bands):
+    return {str(b['band_id']): int(b['band_index']) for b in bands if b.get('band_index') is not None}
+
+
+def _single_markets(store, dates):
+    markets = {}
+    for m in store.markets(dates):
+        markets.setdefault((m['city_key'], str(m['resolution_date'])), []).append(m)
+    single = {key: ms[0] for key, ms in markets.items() if len(ms) == 1}
+    return single, store.bands([m['market_id'] for m in single.values()]) if single else {}
+
+
+def _learn_one(store, state, today):
+    """The states after each date that is ready, oldest first; at most five a run."""
+    out = []
+    for _ in range(5):
+        winners = {}
+
+        def settled(day):
+            made = {c['city_key'] for c in store.one_method_clock([day])}
+            winners.update(store.one_method_winners(day))
+            return len(made), len(winners)
+        day = one_method.next_date(state, today, settled)
+        if day is None:
+            break
+        calls = {}
+        for c in sorted(store.one_method_calls([str(day)]), key=lambda c: (str(c['decided_at']), str(c['checkpoint_id']))):
+            calls.setdefault(c['city_key'], c)
+        single, bands = _single_markets(store, [str(day)])
+        seen = []
+        for city, c in calls.items():
+            m = single.get((city, str(day)))
+            if m and c['checkpoint_id'] in winners and city not in policy.RESEARCH_ONLY and c.get('inputs_ok', True):
+                seen.append((one_method.features(c.get('market') or {}, c.get('probs') or {},
+                                                 _ladder(bands.get(m['market_id'], [])), c['top_band_id']),
+                             winners[c['checkpoint_id']]))
+        state = one_method.learn(state, seen, day)
+        out.append(state)
+    return out
+
+
+def cmd_one(store, args, capture_book=None, budget=None, clock=None):
+    clock = clock or (lambda: _now(args.at))
+    now = clock()
+    book = store.one_method_book(one_method.VERSION)
+    still_open = [p for p in book if p['state'] == 'open']
+    settled = night.settle(still_open, store.band_resolution({p['band_id'] for p in still_open})) if still_open else []
+    if not args.dry_run:
+        for r in settled:
+            store.save_one_method_settlement(r)
+    out = {'open': len(still_open), 'settled': len(settled), 'rows': settled, 'learned': [], 'picks': [], 'passed': {}}
+    fit_id, state = store.one_method_fit(one_method.VERSION)
+    if state is None:
+        return dict(out, reason='no starting fit in one_method_fits')
+    for state in _learn_one(store, state, now.date()):
+        out['learned'].append({'through': state['through'], 'calls': state['learned']})
+        if not args.dry_run:
+            store.save_one_method_fit(state)
+            fit_id = store.one_method_fit(one_method.VERSION)[0]
+    dates = [str(d) for d in (now.date() + dt.timedelta(days=k) for k in (0, 1, 2)) if d >= one_method.FIRST_TARGET]
+    fresh = one_method.due(store.one_method_clock(dates), now) if dates else []
+    if not fresh:
+        return dict(out, reason='no city locked in the last 45 minutes')
+    sites, closed = build.roster(store.cities()), store.market_state(dates)
+    single, bands = _single_markets(store, sorted({str(c['target_date']) for c in fresh}))
+    recorded, count, found = {}, {}, []
+    for p in store.dated_picks(dates):
+        recorded.setdefault((p['city_key'], str(p['target_date'])), []).append(p)
+    for p in book:
+        count.setdefault(str(p['target_date']), []).append(p['tier'])
+    mine = {(p['city_key'], str(p['target_date'])) for p in book}
+    for c in store.one_method_calls(dates, [c['checkpoint_id'] for c in fresh]):
+        key = (c['city_key'], str(c['target_date']))
+        m = single.get(key)
+        if key in mine:
+            continue
+        if not m or key[0] not in sites or closed.get(m['market_id']):
+            out['passed'][key[0]] = 'no single open market'
+            continue
+        ladder = {str(b['band_id']): b for b in bands.get(m['market_id'], [])}
+        feats = one_method.features(c.get('market') or {}, c.get('probs') or {}, _ladder(ladder.values()), c['top_band_id'])
+        sides = feats if isinstance(feats, str) else one_method.sides(state, feats)
+        if isinstance(sides, str) or not sides:
+            out['passed'][key[0]] = sides or 'no side beats its price by half a cent at 50c to 90c'
+            continue
+        best = sides[0]
+        against = one_method.opposes(best['band_id'], best['side'], recorded.get(key, []))
+        if against:
+            out['passed'][key[0]] = f"opposes {against['strategy']}'s {against.get('side')} {against.get('bucket') or ''}".strip()
+            continue
+        band = ladder[best['band_id']]
+        best['token_id'] = band['token_yes' if best['side'] == 'YES' else 'token_no']
+        found.append((str(c['target_date']), -best['edge'], key[0], c, m, band, best))
+    if capture_book is None:
+        from paper_worker import capture_book
+    if budget is None:
+        from original_side_finance import budget_order as budget
+    for rank, (date, _, city, c, m, band, best) in enumerate(sorted(found, key=lambda f: f[:3]), 1):
+        kind = one_method.tier(best['edge'])
+        full = one_method.room(kind, count.setdefault(date, []))
+        if full:
+            out['passed'][city] = full
+            continue
+        bought = one_method.buy(capture(best['token_id'], best['band_id'], best['side'], capture_book, not args.dry_run),
+                                best['p'], budget, clock(), one_method.MARGINS[kind])
+        if isinstance(bought, str):
+            out['passed'][city] = bought
+            continue
+        made = one_method.row(c, sites[city]['icao'], m['market_id'], band.get('band_label'), best, bought, fit_id, rank)
+        out['picks'].append(made)
+        count[date].append(kind)
+        if not args.dry_run:
+            store.save_one_method_pick(made)
+    return out
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('command', choices=('decide', 'settle', 'report', 'night', 'replace'))
+    p.add_argument('command', choices=('decide', 'settle', 'report', 'night', 'replace', 'one'))
     p.add_argument('--at')
     p.add_argument('--dry-run', action='store_true')
     args = p.parse_args(argv)
@@ -291,7 +409,7 @@ def main(argv=None):
     from freeze_ledger.store import Store
     store = Store()
     result = {'decide': cmd_decide, 'settle': cmd_settle, 'report': cmd_report,
-              'night': cmd_night, 'replace': cmd_replace}[args.command](store, args)
+              'night': cmd_night, 'replace': cmd_replace, 'one': cmd_one}[args.command](store, args)
     print(json.dumps(result, default=str, indent=1))
     if not args.dry_run:
         log_run('freeze_ledger_' + args.command, 'ok', len(result.get('decisions', result.get('rows', []))) or 0,
