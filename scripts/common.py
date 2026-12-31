@@ -130,7 +130,8 @@ def _counted_chunk(self, amt):
     return data
 
 
-if _REAL_CHUNK is not None:
+_counted_chunk.counts = True     # a second import of this file must not count twice
+if _REAL_CHUNK is not None and not getattr(_REAL_CHUNK, 'counts', False):
     urllib3.response.HTTPResponse._handle_chunk = _counted_chunk
 
 
@@ -138,7 +139,7 @@ def _count_received(response):
     try:
         raw = getattr(response, 'raw', None)
         size = raw.tell() if raw is not None else 0
-        size = (size if type(size) is int else 0) + getattr(raw, '_ad4_chunked', 0)
+        size = max(size if type(size) is int else 0, getattr(raw, '_ad4_chunked', 0))
         name = urlsplit(response.url).path.removeprefix('/rest/v1/')
         with _received_lock:
             n, total = _received.get(name, (0, 0))

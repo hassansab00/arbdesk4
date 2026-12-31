@@ -1,6 +1,7 @@
 """Each process says how many bytes Supabase sent it, and nothing private."""
 import gzip
 import http.server
+import importlib.util
 import json
 import sys
 import threading
@@ -63,6 +64,13 @@ def test_it_counts_the_compressed_bytes_and_names_only_the_table(server):
 def test_a_body_sent_in_chunks_is_counted_too(server):
     """Supabase's usual answer. It read 0 on the first live run."""
     assert len(common.rest('chunked')) == 5000
+    assert common._received == {'chunked': (1, len(BODY))}
+
+
+def test_importing_the_helpers_twice_does_not_count_twice(server):
+    spec = importlib.util.spec_from_file_location('common_again', ROOT / 'scripts' / 'common.py')
+    spec.loader.exec_module(importlib.util.module_from_spec(spec))
+    common.rest('chunked')
     assert common._received == {'chunked': (1, len(BODY))}
 
 
