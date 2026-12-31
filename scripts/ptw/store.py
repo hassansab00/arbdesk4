@@ -14,6 +14,12 @@ FORECAST_COLUMNS = ('city_key', 'target_date', 'checkpoint', 'policy_version', '
                     'observation_note', 'ladder', 'engine_manifest_sha256', 'block_reason')
 INPUT_COLUMNS = ('city_key', 'target_date', 'policy_version', 'purpose', 'cycle_policy', 'complete', 'families',
                  'attempts', 'maxima_c', 'features', 'peak_at', 'source_hashes', 'input_sha256', 'captured_at', 'attempt')
+# What each reader uses, and no more: egress is capped on the free plan. On 31 Dec
+# (10:36Z tick) these reads were 5.2 of the 7.3 MB the hour received, most of it
+# request receipts and token ids that nothing downstream looks at.
+TRAINING_COLUMNS = ('city_key', 'target_date', 'policy_version', 'cycle_policy', 'complete', 'attempt', 'maxima_c',
+                    'features', 'peak_at', 'source_hashes')
+STATUS_COLUMNS = ('city_key', 'target_date', 'purpose', 'complete', 'attempt')
 FIT_COLUMNS = ('policy_version', 'model_version', 'fit_for_target', 'fit_cutoff', 'status', 'refusal', 'roster', 'row_count',
                'date_count', 'cycle_mix', 'training_keys', 'exclusions', 'state', 'state_sha256', 'latest_label_at',
                'engine_manifest_sha256', 'attempt')
@@ -39,14 +45,15 @@ class Store:
             r['resolution_verified_at'] = verified.get(r['market_id'])
         return rows
 
-    def bands(self, market_ids):
+    def bands(self, market_ids, ids=True):
+        """Each market's buckets; ids=False leaves out the venue's condition and token ids."""
+        columns = ('band_id,market_id,band_index,band_label,band_lo,band_hi,open_low,open_high'
+                   + (',condition_id,token_yes,token_no' if ids else ''))
         out = {}
-        ids = list(market_ids)
-        for i in range(0, len(ids), 100):
+        wanted = list(market_ids)
+        for i in range(0, len(wanted), 100):
             for b in rest_all('v_canonical_bands', {
-                    'select': 'band_id,market_id,band_index,band_label,band_lo,band_hi,open_low,open_high,'
-                              'condition_id,token_yes,token_no',
-                    'market_id': _in(ids[i:i + 100])}, order='band_id'):
+                    'select': columns, 'market_id': _in(wanted[i:i + 100])}, order='band_id'):
                 out.setdefault(b['market_id'], []).append(b)
         return out
 
@@ -60,9 +67,18 @@ class Store:
                 out[r['market_id']] = r
         return out
 
+    def _inputs(self, columns, first, last, *where):
+        return rest_all('ptw_inputs', [('select', ','.join(columns)), ('target_date', f'gte.{first}'),
+                                       ('target_date', f'lte.{last}'), *where], order='input_id')
+
     def inputs(self, first, last):
-        return rest_all('ptw_inputs', [('select', '*'), ('target_date', f'gte.{first}'),
-                                       ('target_date', f'lte.{last}')], order='input_id')
+        """The rows a fit trains on, without their request receipts."""
+        return self._inputs(TRAINING_COLUMNS, first, last)
+
+    def input_status(self, first, last):
+        """Which station-days are held; the request receipts of the incomplete ones only."""
+        return (self._inputs(STATUS_COLUMNS, first, last, ('complete', 'is.true'))
+                + self._inputs(STATUS_COLUMNS + ('attempts',), first, last, ('complete', 'is.false')))
 
     def input_for(self, city, target, purpose='forecast'):
         """The latest attempt for the key (20261225090000: a refused training input may be retried)."""
