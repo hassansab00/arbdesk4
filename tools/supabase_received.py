@@ -46,9 +46,9 @@ def main():
         runs = json.loads(gh(f"repos/{REPO}/actions/runs?per_page=100&page={page}"
                              f"&created=>={since:%Y-%m-%dT%H:%M:%SZ}"))['workflow_runs']
         for r in runs:
-            if r['status'] == 'completed' and r['name'] != 'Tests':
+            if r['status'] == 'completed' and not r['path'].endswith('tests.yml'):
                 for j in json.loads(gh(f"repos/{REPO}/actions/runs/{r['id']}/jobs?per_page=100"))['jobs']:
-                    jobs.append((r['name'], j['id'], j['conclusion']))
+                    jobs.append((r['path'].rsplit('/', 1)[-1], j['id'], j['conclusion']))
         if len(runs) < 100:
             break
         page += 1
