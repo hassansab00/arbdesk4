@@ -11,6 +11,8 @@ const SQL = read('sql/ad4_daily_compaction.sql');
 assert.equal(read('supabase/migrations/20270105090000_daily_compaction.sql'), SQL);
 const THRICE = read('sql/ad4_compaction_three_times_a_day.sql');
 assert.equal(read('supabase/migrations/20270108120000_compaction_three_times_a_day.sql'), THRICE);
+const SIX = read('sql/ad4_compaction_six_times_a_day.sql');
+assert.equal(read('supabase/migrations/20270108150000_compaction_six_times_a_day.sql'), SIX);
 const GUARDED = read('sql/ad4_guarded_payload_strips.sql');
 const at = GUARDED.indexOf('create or replace function arbdesk_private.immutable_record()');
 const GUARD = GUARDED.slice(at, GUARDED.indexOf('$fn$;', at) + 5);
@@ -49,14 +51,15 @@ const PARTS = MORE.slice(from, MORE.indexOf('grant select on public.archived_mor
       select city_key,for_date,model,lead_days from derived_forecast_latest where for_date>=current_date-45 and for_date<=current_date+16;
     insert into derived_forecast_latest select 'x',current_date-g,'gfs',1,20,now(),now()-interval '3 days' from generate_series(1,50) g;`);
   await db.exec(SQL); await db.exec(SQL);
-  await db.exec(THRICE); await db.exec(THRICE);
+  await db.exec(THRICE); await db.exec(THRICE); await db.exec(SIX); await db.exec(SIX);
 
   // ---- the plan ---------------------------------------------------------
   assert.equal((await one(`select schedule from cron.job where jobname='ad4_compaction_plan'`)).schedule, '20 5 * * *');
   const plans = await all(`select jobname,schedule,command from cron.job where jobname like 'ad4_compaction_plan%' and jobname<>'ad4_compaction_plan_first' order by jobname`);
   assert.deepEqual(plans.map(p => [p.jobname, p.schedule]), [['ad4_compaction_plan', '20 5 * * *'],
-    ['ad4_compaction_plan_after_archive', '10 3 * * *'], ['ad4_compaction_plan_afternoon', '50 15 * * *']]);
-  assert.equal(new Set(plans.map(p => p.command)).size, 1, 'one plan, three times');
+    ['ad4_compaction_plan_after_archive', '10 3 * * *'], ['ad4_compaction_plan_afternoon', '50 15 * * *'],
+    ['ad4_compaction_plan_before_archive', '50 0 * * *'], ['ad4_compaction_plan_evening', '50 21 * * *'], ['ad4_compaction_plan_morning', '50 9 * * *']]);
+  assert.equal(new Set(plans.map(p => p.command)).size, 1, 'one plan, six times');
   await db.exec(`insert into cron.job_run_details values
       (1,'VACUUM (FULL, ANALYZE) public.holier','failed','deadlock detected',now()-interval '3 hours'),
       (2,'VACUUM (FULL, ANALYZE) public.holey','succeeded','VACUUM',now()-interval '3 hours'),
