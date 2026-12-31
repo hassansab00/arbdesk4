@@ -1,4 +1,5 @@
 """Shared Supabase helpers for AD4 jobs."""
+import atexit
 import os, sys, time, json
 import requests
 import threading
@@ -107,9 +108,49 @@ def _quota_check(origin):
             'before its next request. No data was read or written.', response=response)
 
 
+# WHAT SUPABASE SENT US. The free plan caps egress as well as size, the API
+# log holds no response size (24 h on 31 Dec: 28,458 requests, 219,641 bytes in
+# all, only the ones that carried a content-length), and nothing here counted.
+# So each process counts the bytes it was sent, as they came over the wire
+# (compressed), and says so once when it ends. Table and function names only:
+# never a filter, a key or a row. Counting can never fail a request.
+_received = {}
+_received_lock = threading.Lock()
+
+
+def _count_received(response):
+    try:
+        raw = getattr(response, 'raw', None)
+        size = raw.tell() if raw is not None else 0
+        size = size if type(size) is int else 0
+        name = urlsplit(response.url).path.removeprefix('/rest/v1/')
+        with _received_lock:
+            n, total = _received.get(name, (0, 0))
+            _received[name] = (n + 1, total + size)
+    except Exception:
+        pass
+
+
+def received_line(top=6):
+    """One line: total bytes received from Supabase, requests, largest names."""
+    with _received_lock:
+        rows = sorted(_received.items(), key=lambda x: (-x[1][1], x[0]))
+    return ('[supabase-received] ' + json.dumps({
+        'bytes': sum(v[1] for _, v in rows), 'requests': sum(v[0] for _, v in rows),
+        'top': {k: v[1] for k, v in rows[:top]}}, separators=(',', ':'))) if rows else None
+
+
+@atexit.register
+def _say_received():
+    line = received_line()
+    if line:
+        print(line, file=sys.stderr)
+
+
 def _quota_observe(origin, response):
     if origin is None or response is None:
         return response
+    _count_received(response)
     status = getattr(response, 'status_code', None)
     with _quota_lock:
         if status == 402:

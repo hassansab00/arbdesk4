@@ -1,0 +1,71 @@
+"""Each process says how many bytes Supabase sent it, and nothing private."""
+import gzip
+import http.server
+import json
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'tools')]
+import common  # noqa: E402
+import supabase_received  # noqa: E402
+
+BODY = gzip.compress(json.dumps([{'a': 1}] * 5000).encode())
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Encoding', 'gzip')
+        self.send_header('Content-Length', str(len(BODY)))
+        self.end_headers()
+        self.wfile.write(BODY)
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture
+def server(monkeypatch):
+    s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{s.server_port}'
+    monkeypatch.setattr(common, '_config', {'url': url, 'key': 'sb_secret_x'})
+    monkeypatch.setattr(common, '_received', {})
+    monkeypatch.setenv('NO_PROXY', '127.0.0.1')
+    yield url
+    s.shutdown()
+    s.server_close()
+
+
+def test_it_counts_the_compressed_bytes_and_names_only_the_table(server):
+    assert len(common.rest('bands', {'token': 'eq.private'})) == 5000
+    common.rest('bands')
+    line = common.received_line()
+    assert supabase_received.parse('2026-12-31T00:00Z ' + line) == [
+        {'bytes': 2 * len(BODY), 'requests': 2, 'top': {'bands': 2 * len(BODY)}}]
+    assert 'private' not in line and 'sb_secret' not in line
+
+
+def test_another_host_is_not_counted_and_no_reads_say_nothing(server):
+    common._get(f'{server}/rest/v1/bands')     # no key: a public request
+    assert common.received_line() is None
+
+
+def test_a_response_it_cannot_measure_is_still_returned(server):
+    class Odd:
+        status_code = 200
+        url = None
+        raw = object()
+    odd = Odd()
+    assert common._quota_observe(('http', 'x'), odd) is odd
+
+
+def test_the_totals_add_up():
+    assert supabase_received.add([
+        {'bytes': 3, 'requests': 1, 'top': {'a': 3}},
+        {'bytes': 5, 'requests': 2, 'top': {'a': 1, 'b': 4}}])[:2] == (8, 3)
