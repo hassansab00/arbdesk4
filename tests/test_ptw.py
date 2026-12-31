@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 
 import ptw_fake_engine as fake  # noqa: E402
-from ptw import contract, engine as engine_mod, runner, cycles  # noqa: E402
+from ptw import contract, engine as engine_mod, runner, cycles, store as store_mod  # noqa: E402
 
 
 # --------------------------------------------------------------------------
@@ -459,14 +459,23 @@ class MemoryStore:
     def markets(self, dates):
         return [dict(m) for m in self._markets if str(m['resolution_date']) in set(dates)]
 
-    def bands(self, ids):
-        return {i: self._bands[i] for i in ids if i in self._bands}
+    def bands(self, wanted, ids=True):
+        return {i: self._bands[i] if ids else [{k: v for k, v in b.items() if k not in ('condition_id', 'token_yes', 'token_no')}
+                                               for b in self._bands[i]] for i in wanted if i in self._bands}
 
     def resolutions(self, ids):
         return {i: self._res[i] for i in ids if i in self._res}
 
     def inputs(self, first, last):
-        return [r for r in self._inputs + self.saved_inputs if str(first) <= r['target_date'] <= str(last)]
+        return self._read(first, last, store_mod.TRAINING_COLUMNS)
+
+    def input_status(self, first, last):
+        return [r if not r['complete'] else {k: v for k, v in r.items() if k != 'attempts'}
+                for r in self._read(first, last, store_mod.STATUS_COLUMNS + ('attempts',))]
+
+    def _read(self, first, last, columns):
+        return [{k: r[k] for k in columns if k in r} for r in self._inputs + self.saved_inputs
+                if str(first) <= r['target_date'] <= str(last)]
 
     def fits_for(self, policy, target):
         return sorted((f for f in self.fits if f['fit_for_target'] == target), key=lambda f: f.get('attempt') or 1)
@@ -1031,3 +1040,35 @@ def test_a_complete_earlier_input_trains_when_the_freeze_missed(monkeypatch):
     monkeypatch.setattr(runner, 'weather_of', lambda eng, row: seen.append(row['cycle_policy']))
     runner.training_rows(fake, rows, {}, '2026-12-20', 1e12, {'a'})
     assert seen == [runner.AHEAD]
+
+
+def test_the_hourly_reads_ask_for_no_receipt_or_token_a_step_does_not_use(monkeypatch):
+    """The free plan caps egress: 5.2 of the 7.3 MB of the 31 Dec 10:36Z tick were these three reads."""
+    asked = []
+
+    def rest_all(path, params, *, order):
+        asked.append((path, dict(params)))
+        return []
+    monkeypatch.setattr(store_mod, 'rest_all', rest_all)
+    s = store_mod.Store()
+    s.inputs('2026-11-30', '2026-12-29')
+    s.input_status('2026-11-30', '2026-12-29')
+    s.bands(['m'], ids=False)
+    s.bands(['m'])
+    train, done, missing, slim, full = [p['select'].split(',') for _, p in asked]
+    assert not {'*', 'attempts', 'families'} & set(train + done)
+    assert 'attempts' in missing and [p.get('complete') for _, p in asked[1:3]] == ['is.true', 'is.false']
+    assert set(full) - set(slim) == {'condition_id', 'token_yes', 'token_no'}
+
+
+def test_the_slim_rows_train_and_label_exactly_as_the_full_ones():
+    inputs, markets, bands_by, res = history()
+    slim = [{k: r.get(k) for k in store_mod.TRAINING_COLUMNS} for r in inputs]
+    bare = {m: [{k: v for k, v in b.items() if k not in ('condition_id', 'token_yes', 'token_no')} for b in bs]
+            for m, bs in bands_by.items()}
+    full = runner.labels(fake, markets, bands_by, res)
+    assert runner.labels(fake, markets, bare, res) == full and full[0]
+    cities = {r['city_key'] for r in inputs}
+    args = full[0], '2026-12-19', float('inf'), cities
+    a, b = runner.training_rows(fake, inputs, *args), runner.training_rows(fake, slim, *args)
+    assert repr(a) == repr(b) and a[0]

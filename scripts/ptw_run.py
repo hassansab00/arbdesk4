@@ -53,7 +53,7 @@ def _labels(eng, store, first, last):
     dates = [str(first + dt.timedelta(days=i)) for i in range((last - first).days + 1)]
     markets = store.markets(dates)
     ids = [m['market_id'] for m in markets]
-    return runner.labels(eng, markets, store.bands(ids), store.resolutions(ids))
+    return runner.labels(eng, markets, store.bands(ids, ids=False), store.resolutions(ids))
 
 
 def cmd_fit(eng, store, args, manifest):
@@ -174,7 +174,7 @@ def cmd_backfill(eng, store, args, manifest, get=None):
     first, last = dt.date.fromisoformat(args.first), dt.date.fromisoformat(args.last)
     if last >= dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1):
         raise SystemExit('A backfill is for settled past days only')
-    have = {(r['city_key'], str(r['target_date'])) for r in store.inputs(first, last)}
+    have = {(r['city_key'], str(r['target_date'])) for r in store.input_status(first, last)}
     get = get or cycles.http_get()
     out = []
     day = first
@@ -252,7 +252,7 @@ def cmd_catchup(eng, store, args, manifest, get=None, monotonic=time.monotonic):
     first, last = runner.training_window(now.date() + dt.timedelta(days=1))
     last = min(last, now.date() - dt.timedelta(days=2))   # settled past days only, as `backfill`
     stations, _ = runner.roster(store.cities())
-    retry, seen = _work(store.inputs(first, last),
+    retry, seen = _work(store.input_status(first, last),
                         {s[0] for s in stations if runner.off_the_hour(s[3], last)})
     jobs_by_day, day = {}, last
     while day >= first:
