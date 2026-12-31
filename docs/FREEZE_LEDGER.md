@@ -556,8 +556,10 @@ FreezeLedger". `scripts/freeze_ledger/one_method.py`, the tick's last pick step 
 - For every temperature of a city's first d1_eve call, a logistic correction moves the market's chance by what our model
   says. A YES or NO is bought when that chance beats the live direct ask, fee included, at 50¢ to 90¢ all in:
   by 1¢ it is a strong pick, by half a cent an extra (Hassan, 31 Dec: "add the extras, limit to max 10 ... mark").
-- One a city, ten a date with five of them extras (so extras leave room for strong picks that lock later), in the order cities lock. A pick that opposes one already recorded is not made. The other
-  lists do not look at this one, so a later night, All-City NO or replacement pick can still oppose it.
+- One a city, ten a date with five of them extras (so extras leave room for strong picks that lock later), in the order cities lock. A pick that opposes one already recorded is not made. The night
+  and replacement picks, made in later hours, skip a side that opposes one here (Hassan, 31 Dec). FreezeLedger and
+  All-City NO price a city before this step does in the same run, so this one gives way to them; only an All-City NO
+  pick made up in a later run could still oppose it.
 - It learns each settled date once, two days later or more, from the previous fit as its prior: a weight moves 0.02 a
   night at most, stays within 1, and does not move under 20 calls. Every pick names its fit (`one_method_fits`).
 - The weights live only in that private table. The first row is seeded when the migration is applied.
@@ -566,3 +568,14 @@ FreezeLedger". `scripts/freeze_ledger/one_method.py`, the tick's last pick step 
 share (90% -2.4¢ to +9.5¢); extras 107 of 145, -1.5¢ (-8.0¢ to +5.1¢); together 211 of 284, +1.0¢, about 5 a day. Limits: the interval includes a loss; the price rule was chosen on
 dates before 22 Dec; the prices are the ones saved on the call, not fills; each city's own record added nothing. It
 replaces no other pick. The live picks are the test.
+
+**Double-confirmed** (Hassan, 31 Dec; `one_method.double_confirmed`, in the pick's `detail`) marks a strong NO on our own
+top temperature that also clears `market-bar-v1`. It chooses nothing. On 25 Oct to 29 Dec, 56 dates, NO on our top
+temperature at 75% likely and 90¢ or less won 175 of 215 at 82¢ (-0.5¢ a share); moving the 75% from 60% to 85% did not
+change that (-1.0¢ to +0.3¢). With the strong rule on top it won 22 of 23 (+10.5¢), in both halves of the period. That is
+the best of about 17 rules compared on the same dates and about three a week, so the live record is the test.
+
+**All-City NO's main pick stays on the city record.** A first test suggested the market bar instead, but it chose the
+wrong city when several passed in one hour. With the live code on the captured books, 32 dates, both rules won 21 of 32:
+the city record at about 49¢ (+$53 at $5 a day), the market bar at about 81¢ (-$30). Every city that passed the
+city-record rule, not just the first, lost 5.4¢ a share (506 bets), so the main pick's own result may be luck.

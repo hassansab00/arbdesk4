@@ -83,6 +83,11 @@ class Store:
         self.held, self.confirmed, self.saved, self.settled = list(held), confirmed, [], []
         self.picks = [pick(), pick('tokyo')] if picks is None else picks
 
+    smart = ()
+
+    def one_method_book(self, version):
+        return list(self.smart)
+
     def replacement_book(self, version):
         assert version == replacement.VERSION
         return self.held
@@ -150,6 +155,11 @@ def test_a_fallen_pick_gets_one_replacement_and_keeps_its_own_record(go):
     second = Store()
     go(second, {'yes-milan': book(['0.30'], ['0.32']), 'no-milan': book(['0.68'], ['0.70'])})
     assert second.saved[0]['city_key'] == 'london' and second.saved[0]['detail']['tried_first'] == {'milan': 'live: NO not 75% likely at 90c or less'}
+    # the likeliest city would oppose a SmartPicks pick: the next is taken (Hassan, 31 Dec)
+    third = Store()
+    third.smart = [{'city_key': 'milan', 'target_date': DAY, 'band_id': 'b-milan', 'side': 'YES'}]
+    go(third)
+    assert third.saved[0]['city_key'] == 'london'
     dry = Store()
     assert go(dry, dry=True)['picks'] and not dry.saved
 
