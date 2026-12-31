@@ -204,3 +204,17 @@ def test_no_starting_fit_or_an_old_call_means_no_pick_and_a_dry_run_writes_nothi
     assert 'no city locked' in one(Fake(age=50))['reason']
     s = Fake()
     assert one(s, dry=True)['picks'] and not s.picks and len(s.fits) == 1
+
+
+@pytest.mark.parametrize('side, band, edge, ask, cost, yes', [
+    ('NO', 'b', .012, .20, .82, True), ('YES', 'b', .012, .20, .82, False), ('NO', 'other', .012, .20, .82, False),
+    ('NO', 'b', .006, .20, .82, False), ('NO', 'b', .012, .32, .70, False), ('NO', 'b', .012, .20, .91, False)])
+def test_double_confirmed_is_a_strong_no_on_our_top_that_clears_the_market_bar(side, band, edge, ask, cost, yes):
+    got = om.double_confirmed({'side': side, 'band_id': band, 'edge': edge}, {'ask': ask}, 'b', cost)
+    assert got is yes
+
+
+def test_every_pick_records_whether_it_is_double_confirmed_and_the_mark_changes_none():
+    s = Fake()
+    one(s)
+    assert [p['detail']['double_confirmed'] for p in s.picks] == [False]

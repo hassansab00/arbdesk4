@@ -23,6 +23,8 @@ import datetime as dt
 import math
 from decimal import Decimal
 
+import market_bar
+
 from . import policy
 
 VERSION = 'one-method-v1'
@@ -201,6 +203,22 @@ def opposes(band_id, side, picks):
         if (same and other != side) or (not same and other == side == 'YES'):
             return p
     return None
+
+
+def by_place(book):
+    """{(city, trade date): this method's picks there}, for the lists that pick after it (Hassan, 31 Dec: block a
+    later pick against it)."""
+    out = {}
+    for p in book:
+        out.setdefault((p['city_key'], str(p['target_date'])), []).append(p)
+    return out
+
+
+def double_confirmed(side, feat, top, cost_per_share):
+    """A strong NO on our own top temperature that also clears market-bar-v1. A mark only: it changes no pick.
+    22 of 23 won on 25 Oct to 29 Dec, the best of about 17 rules compared on those dates: the live picks are its test."""
+    return bool(side['side'] == 'NO' and str(side['band_id']) == str(top) and tier(side['edge']) == 'strong'
+                and market_bar.clears(market_bar.chance('NO', feat['ask']), cost_per_share))
 
 
 def next_date(state, today, settled):

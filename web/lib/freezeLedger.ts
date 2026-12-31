@@ -136,15 +136,16 @@ export const ONE_METHOD_POLICY = 'one-method-v1';
 export interface FlOneRow {
   pick_id: string; target_date: string; city_key: string; station: string | null; bucket: string | null; side: 'YES' | 'NO';
   tier: 'strong' | 'extra'; win_chance: Num; market_prob: Num; model_prob: Num; best_ask: Num; shares: Num; cost: Num; picked_at: string;
-  state: 'open' | 'won' | 'lost'; pnl: Num;
+  state: 'open' | 'won' | 'lost'; pnl: Num; detail?: { double_confirmed?: boolean } | null;
 }
 export interface FlOnePick {
   id: string; date: string; city: string; station: string | null; bucket: string | null; side: 'YES' | 'NO';
   tier: 'strong' | 'extra'; chance: number; market: number; model: number; ask: number; shares: number; cost: number; profitIfWin: number;
   pickedAt: string; state: 'open' | 'won' | 'lost'; pnl: number | null;
+  double: boolean;                       // a strong NO that also clears the market-price rule; a mark, not a list
 }
 export interface FlOneRecord { won: number; lost: number; open: number; realized: number }
-export interface FlOne { picks: FlOnePick[]; strong: FlOneRecord; extra: FlOneRecord; learnedThrough: string | null }
+export interface FlOne { picks: FlOnePick[]; strong: FlOneRecord; extra: FlOneRecord; double: FlOneRecord; learnedThrough: string | null }
 export function oneMethodView(rows: FlOneRow[], learnedThrough: string | null): FlOne {
   // market and model are chances of the temperature; for a NO they are shown as the chance it does not happen
   const at = (r: FlOneRow, v: Num) => (r.side === 'YES' ? req(v) : 1 - req(v));
@@ -152,13 +153,14 @@ export function oneMethodView(rows: FlOneRow[], learnedThrough: string | null): 
     id: r.pick_id, date: r.target_date, city: r.city_key, station: r.station, bucket: r.bucket, side: r.side, tier: r.tier,
     chance: req(r.win_chance), market: at(r, r.market_prob), model: at(r, r.model_prob), ask: req(r.best_ask),
     shares: req(r.shares), cost: req(r.cost), profitIfWin: cents(req(r.shares) - req(r.cost)),
-    pickedAt: r.picked_at, state: r.state, pnl: n(r.pnl),
-  })).sort((a, b) => b.date.localeCompare(a.date) || b.tier.localeCompare(a.tier) || b.chance - a.chance || a.city.localeCompare(b.city));
-  const record = (tier: FlOnePick['tier']): FlOneRecord => {
-    const of = picks.filter(p => p.tier === tier), count = (s: FlOnePick['state']) => of.filter(p => p.state === s).length;
+    pickedAt: r.picked_at, state: r.state, pnl: n(r.pnl), double: r.detail?.double_confirmed === true,
+  })).sort((a, b) => b.date.localeCompare(a.date) || Number(b.double) - Number(a.double) || b.tier.localeCompare(a.tier) || b.chance - a.chance || a.city.localeCompare(b.city));
+  const record = (which: (p: FlOnePick) => boolean): FlOneRecord => {
+    const of = picks.filter(which), count = (s: FlOnePick['state']) => of.filter(p => p.state === s).length;
     return { won: count('won'), lost: count('lost'), open: count('open'), realized: cents(of.reduce((s, p) => s + (p.pnl ?? 0), 0)) };
   };
-  return { picks, strong: record('strong'), extra: record('extra'), learnedThrough };
+  return { picks, strong: record(p => p.tier === 'strong'), extra: record(p => p.tier === 'extra'),
+    double: record(p => p.double), learnedThrough };
 }
 
 export interface FlView {

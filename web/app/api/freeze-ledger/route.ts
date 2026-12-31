@@ -59,7 +59,7 @@ export async function GET(request:Request){
     .eq('policy_version',NIGHT_POLICY).gte('target_date',span.from).lte('target_date',span.to).order('target_date',{ascending:false}).limit(60),
    client.from('v_pick_replacement_book').select('pick_id,target_date,for_city,for_side,for_bucket,for_strategies,for_chance,city_key,station,bucket,side,win_chance,best_ask,shares,cost,picked_at,state,pnl')
     .eq('policy_version',REPLACEMENT_POLICY).gte('target_date',span.from).lte('target_date',span.to).order('target_date',{ascending:false}).limit(200),
-   client.from('v_one_method_book').select('pick_id,target_date,city_key,station,bucket,side,tier,win_chance,market_prob,model_prob,best_ask,shares,cost,picked_at,state,pnl')
+   client.from('v_one_method_book').select('pick_id,target_date,city_key,station,bucket,side,tier,win_chance,market_prob,model_prob,best_ask,shares,cost,picked_at,state,pnl,detail')
     .eq('policy_version',ONE_METHOD_POLICY).gte('target_date',span.from).lte('target_date',span.to).order('target_date',{ascending:false}).limit(300),
    client.from('one_method_fits').select('through').eq('policy_version',ONE_METHOD_POLICY).order('through',{ascending:false}).limit(1),
   ]);

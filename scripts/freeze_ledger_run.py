@@ -195,6 +195,11 @@ def cmd_night(store, args, capture_book=None, budget=None, clock=None):
         cities, skipped = one_side.open_to_night(cities, store.dated_picks([str(target)]), now)
     candidates, passed = night.rank(cities, now)
     passed.update(skipped)
+    smart = one_method.by_place(store.one_method_book(one_method.VERSION))
+    against = {c['city_key'] for c in candidates
+               if one_method.opposes(c['view']['band_id'], 'YES', smart.get((c['city_key'], str(target)), []))}
+    candidates = [c for c in candidates if c['city_key'] not in against]
+    passed.update({city: 'opposes a SmartPicks pick' for city in against})
     if capture_book is None:
         from paper_worker import capture_book
     if budget is None:
@@ -258,10 +263,12 @@ def cmd_replace(store, args, capture_book=None, budget=None, clock=None):
     taken = {}
     for p in picks + book:
         taken.setdefault(str(p['target_date']), set()).add(p['city_key'])
+    smart = one_method.by_place(store.one_method_book(one_method.VERSION))
     read = {}                                           # a city's live books are read once a run
     for pick in lost:
         date, name = pick['target_date'], f"{pick['city_key']} {pick['target_date']}"
-        candidates = replacement.rank(cities.get(date, []), quotes, taken[date], now)
+        candidates = [c for c in replacement.rank(cities.get(date, []), quotes, taken[date], now)
+                      if not one_method.opposes(c['band_id'], c['side'], smart.get((c['city_key'], date), []))]
         tried = {}
         for c in candidates[:replacement.TRIES]:
             key = (date, c['city_key'])
@@ -374,6 +381,7 @@ def cmd_one(store, args, capture_book=None, budget=None, clock=None):
             out['passed'][key[0]] = f"opposes {against['strategy']}'s {against.get('side')} {against.get('bucket') or ''}".strip()
             continue
         band = ladder[best['band_id']]
+        best['feat'], best['top'] = feats[best['band_id']], c['top_band_id']
         best['token_id'] = band['token_yes' if best['side'] == 'YES' else 'token_no']
         found.append((str(c['target_date']), -best['edge'], key[0], c, m, band, best))
     if capture_book is None:
@@ -392,6 +400,8 @@ def cmd_one(store, args, capture_book=None, budget=None, clock=None):
             out['passed'][city] = bought
             continue
         made = one_method.row(c, sites[city]['icao'], m['market_id'], band.get('band_label'), best, bought, fit_id, rank)
+        made['detail']['double_confirmed'] = one_method.double_confirmed(best, best['feat'], best['top'],
+                                                                         bought['cost_per_share'])
         out['picks'].append(made)
         count[date].append(kind)
         if not args.dry_run:

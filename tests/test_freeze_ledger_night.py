@@ -75,6 +75,11 @@ class Store:
     def __init__(self, book=(), resolutions=None):
         self.book, self.res, self.picks, self.settled = list(book), resolutions or {}, [], []
 
+    smart = ()
+
+    def one_method_book(self, version):
+        return list(self.smart)
+
     def night_book(self, version):
         assert version == night.VERSION
         return self.book
@@ -149,6 +154,21 @@ def test_the_runner_takes_the_most_likely_city_from_the_first_calls(monkeypatch)
     out, asked = go(third)
     assert asked == ['t-london-mid'] and out['skipped'] == {'paris': 'another pick already has this city'}
     assert third.picks[0]['detail']['not_candidates'] == {'another pick already has this city': 1}
+
+    # it may share a city with SmartPicks, but never bet against it (Hassan, 31 Dec)
+    def smart(band, side):
+        s = Store()
+        s.dated_picks = lambda dates: []
+        s.smart = [{'city_key': 'paris', 'target_date': '2026-12-25', 'band_id': band, 'side': side}]
+        return s
+    for band, side in (('paris-mid', 'NO'), ('paris-low', 'YES')):
+        s = smart(band, side)
+        out, asked = go(s)
+        assert asked == ['t-london-mid'] and s.picks[0]['city_key'] == 'london'
+        assert s.picks[0]['detail']['not_candidates'] == {'opposes a SmartPicks pick': 1}
+    for band, side in (('paris-mid', 'YES'), ('paris-low', 'NO')):
+        s = smart(band, side)
+        assert go(s)[1] == ['t-paris-mid'] and s.picks[0]['city_key'] == 'paris'
 
     dry = Store()
     dry.dated_picks = lambda dates: []
