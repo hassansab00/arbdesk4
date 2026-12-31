@@ -178,7 +178,7 @@ export default function FreezeLedgerView(){
   ...(data?.night?.picks??[]).filter(p=>p.state==='open').map(p=>asPick(p.city,p.date,'YES',p.bucket)),
   ...(data?.one?.picks??[]).filter(p=>p.state==='open').map(p=>asPick(p.city,p.date,p.side,p.bucket)),
   ...(data?.replacements?.picks??[]).filter(p=>p.state==='open').map(p=>asPick(p.city,p.date,p.side,p.bucket))].filter((p):p is HeadingPick=>p!==null));
- const range=<label className="inline-flex items-center gap-2 text-xs">Trade dates shown <select className="input" aria-label="FreezeLedger days shown" value={days} onChange={e=>setDays(Number(e.target.value))}>{[7,14,30,60].map(d=><option key={d} value={d}>{d}</option>)}</select></label>;
+ const range=<label className="inline-flex items-center gap-2 text-xs"><span className="whitespace-nowrap">Trade dates shown</span> <select className="input" aria-label="FreezeLedger days shown" value={days} onChange={e=>setDays(Number(e.target.value))}>{[7,14,30,60].map(d=><option key={d} value={d}>{d}</option>)}</select></label>;
  return <div className="space-y-4">
   <nav aria-label="FreezeLedger views" className="flex flex-wrap gap-2">{TABS.map(([id,name])=><button key={id} type="button" aria-current={tab===id?'page':undefined} onClick={()=>show(id)}
    className={`rounded-lg border px-3 py-1.5 text-xs ${tab===id?'border-accent font-semibold text-accent':'border-border text-muted'}`}>{name}</button>)}</nav>
