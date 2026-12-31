@@ -2,6 +2,7 @@
 import atexit
 import os, sys, time, json
 import requests
+import urllib3
 import threading
 import traceback
 from contextlib import contextmanager
@@ -117,12 +118,28 @@ def _quota_check(origin):
 _received = {}
 _received_lock = threading.Lock()
 
+# urllib3's tell() counts a body of known length only. Supabase sends most
+# bodies in chunks, and those read 0: the first live tick said 24 bytes for 64
+# requests (31 Dec, 09:38Z). So each chunk's bytes are added as they arrive.
+_REAL_CHUNK = getattr(urllib3.response.HTTPResponse, '_handle_chunk', None)
+
+
+def _counted_chunk(self, amt):
+    data = _REAL_CHUNK(self, amt)
+    self._ad4_chunked = getattr(self, '_ad4_chunked', 0) + len(data or b'')
+    return data
+
+
+_counted_chunk.counts = True     # a second import of this file must not count twice
+if _REAL_CHUNK is not None and not getattr(_REAL_CHUNK, 'counts', False):
+    urllib3.response.HTTPResponse._handle_chunk = _counted_chunk
+
 
 def _count_received(response):
     try:
         raw = getattr(response, 'raw', None)
         size = raw.tell() if raw is not None else 0
-        size = size if type(size) is int else 0
+        size = max(size if type(size) is int else 0, getattr(raw, '_ad4_chunked', 0))
         name = urlsplit(response.url).path.removeprefix('/rest/v1/')
         with _received_lock:
             n, total = _received.get(name, (0, 0))
