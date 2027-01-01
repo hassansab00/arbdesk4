@@ -296,21 +296,17 @@ jobs:
         id: scoring
         if: ${{ !cancelled() }}
         timeout-minutes: 4
-        # Archive starts at the same 02:36 clock edge and runs this identical
-        # score-only writer after its evidence/day-review work. Running both
-        # against the 40 MB report table contends for the same 1,128 rows;
-        # the archive run and its watchdog own that overnight score receipt.
-        #
-        # TWICE A DAY: 02:36 THERE, 14:36 HERE (1 Jan). The step only redraws
-        # the stored accuracy reports; a score-only run carries every model
-        # selection over unchanged. Each run read about 7 MB (21.3 MB for the
-        # three here on 1 Jan) and left 2 to 7 MiB of dead report rows in a
-        # database that must stay under 477 MiB, so 08:36 and 20:36 stopped.
+        # TWICE A DAY, 08:36 AND 14:36 UTC (1 Jan). The step only redraws the
+        # stored accuracy reports; a score-only run carries every model
+        # selection over unchanged. Each run reads about 7 MB (21.3 MB for the
+        # three here on 1 Jan) and leaves 2 to 8 MiB of dead report rows in a
+        # database that must stay under 477 MiB. 02:36 is when it is largest
+        # (the archive removes the day's rows at about 03:10); 20:36 is late
+        # enough to wait for the morning.
         run: |
           case "$(date -u +%H)" in
-          02) echo 'Overnight city scoring is owned by Archive Observations (02:36 UTC); its score-only step and ingest receipt remain independently checked.' ;;
-          08|20) echo 'City scoring runs twice a day: 02:36 UTC in Archive Observations, 14:36 UTC here.' ;;
-          *) python scripts/run_stage.py --stage scoring --seconds 200 -- python scripts/private_model_runner.py scripts/predictive_validation.py --score-only ;;
+          08|14) python scripts/run_stage.py --stage scoring --seconds 200 -- python scripts/private_model_runner.py scripts/predictive_validation.py --score-only ;;
+          *) echo 'City scoring runs at 08:36 and 14:36 UTC.' ;;
           esac
       - name: Queue the stored page refresh
         if: ${{ !cancelled() }}

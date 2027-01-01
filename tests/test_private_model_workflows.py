@@ -32,11 +32,11 @@ def test_live_workers_require_private_model_preparation_and_refuse_public_fallba
         assert '--with-models' in prep['run']
         runs = '\n'.join(s.get('run','') for s in job['steps'])
         assert 'private_model_runner.py' in runs
-    # Intraday delegates its 02:36 score receipt to Archive Observations. The
-    # private preservation job must actually own it, not the disabled job.
+    # Scoring left the 02:36 preservation job on 1 Jan: it rewrote the reports
+    # when the database is largest. Intraday scores at 08:36 and 14:36.
     job = workflow('archive_observations.yml')['jobs']['private_preservation']
     runs = '\n'.join(s.get('run','') for s in job['steps'])
-    assert 'private_model_runner.py scripts/predictive_validation.py --score-only' in runs
+    assert 'predictive_validation.py' not in runs
     assert 'scripts/storage_acceptance.py' in runs
 
 
