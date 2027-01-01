@@ -2171,6 +2171,9 @@ export const VIEW_TABLES: Record<string, string[]> = {
     "paper_orders",
     "paper_trade_plans"
   ],
+  "v_superseded_live_capture": [
+    "live_capture"
+  ],
   "v_synthesis_findings": [
     "bands",
     "derived_city_climate",

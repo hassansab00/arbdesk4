@@ -192,6 +192,7 @@ EXPORT_SOURCE = {
     "model_payloads":     "v_model_payloads_export",
     # the whole table older than two days, paged on capture_id (WXPredict WP3)
     "live_capture": "live_capture",
+    "live_capture_superseded": "v_superseded_live_capture",
 }
 
 

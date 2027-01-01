@@ -3,6 +3,18 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## Yesterday's replaced live inputs leave the same night — 1 Jan
+
+`live_capture` was 24.1 MiB (sizes notebook, 1 Jan 17:48Z): today and all of
+yesterday. Runs read only the newest value of each kind and key, so a row of
+yesterday that a newer one had replaced by 18:00 UTC, and the books and packets
+nothing reads in the database, now leaves the same night (dataset
+`live_capture_superseded`) instead of a night later. It waits until the private
+mirror has the day, and goes through the same verified archive. On archived 22
+and 28 Dec the newest rows alone are 7% and 8% of the payload
+(`sql/ad4_superseded_live_capture.sql` names every reader). Live saving: not
+measured until the first night after `20270108180000` is applied.
+
 ## Old forecast results are packed, one row a day — 1 Jan
 
 Size, toward the free plan; no row or number leaves. `fact_forecast_outcome_compact`
@@ -12,7 +24,7 @@ and the old name is a view over them, so the whole-history readers are unchanged
 Measured on the 53,529 rows in the archive's forecast_outcomes files: 7.66 MiB
 apart, 0.41 MiB packed; the same grouped read took 47 ms and 109 ms (PGlite). The
 migration compares the packs with the table both ways before it drops the table.
-Live saving: not measured until `20270108170000` is applied.
+Applied 1 Jan 17:48Z as `forecast_outcomes_packed`; the database read 471.5 MiB just after.
 
 ## The night clean-up runs after the night's deletions, and scoring leaves the night — 1 Jan
 
