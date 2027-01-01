@@ -97,8 +97,12 @@ def cmd_infer(eng, store, args, manifest, get=None, monotonic=time.monotonic, sl
     dates = [str(now.date() + dt.timedelta(days=k)) for k in (0, 1, 2)]
     todo = runner.due(now, stations, dates, store.written(runner.POLICY, dates))
     markets = {}
-    for m in store.markets(sorted({t for _, t, _, _ in todo})) if todo else []:
-        markets.setdefault((m['city_key'], str(m['resolution_date'])), []).append(m)
+    # Only the due cities' markets: the forecast reads no other city's buckets.
+    due = {(station[0], target) for station, target, _, _ in todo}
+    for m in store.markets(sorted({t for _, t in due})) if todo else []:
+        key = (m['city_key'], str(m['resolution_date']))
+        if key in due:
+            markets.setdefault(key, []).append(m)
     bands = store.bands([m['market_id'] for ms in markets.values() for m in ms]) if markets else {}
     get = get or cycles.http_get(timeout=INFER_REQUEST_S)
     results = []

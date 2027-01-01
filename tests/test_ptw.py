@@ -519,9 +519,15 @@ def test_the_command_line_fits_then_freezes_one_due_city(monkeypatch):
         return [{'ok': True, 'max': 32.0}] * n if n > 1 else {'ok': True, 'max': 32.0}
 
     infer_args = argparse.Namespace(at='2026-12-18T10:36:00Z', dry_run=False)
+    # Another city's market of the same day: its buckets are not downloaded.
+    store._markets.append({'market_id': 'mzz19', 'city_key': 'tokyo', 'resolution_date': '2026-12-19', 'unit': 'C',
+                           'resolution_verified_at': None})
+    asked, bands = [], store.bands
+    monkeypatch.setattr(store, 'bands', lambda wanted, ids=True: asked.extend(wanted) or bands(wanted, ids))
     out = ptw_run.cmd_infer(fake, store, infer_args, 'f' * 64, get=get)
     assert out['due'] == 1 and [f['city_key'] for f in store.forecasts] == ['kuala_lumpur']
     made = store.forecasts[0]
+    assert asked == ['mkl19']
     assert made['model'] == 'fitted-weather' and made['market_id'] == 'mkl19' and made['fit_id'] == 'fit-cli'
     assert made['input_id'] == 'saved0' and abs(sum(made['probs'].values()) - 1) < 1e-9
     assert ptw_run.cmd_infer(fake, store, infer_args, 'f' * 64, get=get)['due'] == 0   # never twice
