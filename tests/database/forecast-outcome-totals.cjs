@@ -122,7 +122,7 @@ const READERS = [SCORECARD_ALL, SCORECARD, COVERAGE, FINDINGS, LEARNING, GAPS, E
 
 (async () => {
   const sql = read('sql/ad4_forecast_outcome_totals.sql');
-  assert.equal(read('supabase/migrations/20261227160000_forecast_outcome_totals.sql'), sql);
+  assert.equal(read('supabase/migrations/20270108170000_forecast_outcomes_packed.sql'), sql);
 
   // Without the table (a fresh install from sql/ before ad4_18) the file
   // installs, twice, and the prune refuses rather than fails.
@@ -135,6 +135,39 @@ const READERS = [SCORECARD_ALL, SCORECARD, COVERAGE, FINDINGS, LEARNING, GAPS, E
     assert.equal(r.ok, false); assert.match(r.error, /not installed/);
     assert.equal((await db.query(`select to_regclass('public.v_fact_forecast_outcome_whole') x`)).rows[0].x, null);
     await db.close();
+  }
+
+  // THE UPGRADE (1 Jan): a database where the old file ran and pruned, the live
+  // case. Every row of the old table is in the packs, exactly; the old name is
+  // the view over them; a re-run changes nothing; the next prune adds to it.
+  {
+    const up = new PGlite();
+    const get = async q => (await up.query(q)).rows[0];
+    await up.exec(BASE);
+    await up.exec(read('supabase/migrations/20261227160000_forecast_outcome_totals.sql'));
+    await up.exec(`insert into fact_forecast_outcome(city_key,for_date,model,lead_days,forecast_max_c,observed_max_c,captured_at)
+      select c, current_date-a, m, l, (20+a*0.1+l)::numeric(6,2), case when a%5=0 then 20.2222222222222222 else 21.50 end,
+             now()-interval '40 days'+a*interval '1 second'
+        from unnest(array['x','y']) c, generate_series(40,70) a, unnest(array['gfs','icon']) m, unnest(array[0,1,3]) l`);
+    const before = (await get(`select prune_forecast_outcomes(50,true) r`)).r.would_delete;
+    assert.equal((await get(`select prune_forecast_outcomes(50,false,null,${before}) r`)).r.deleted, before);
+    assert.equal((await get(`select relkind k from pg_class where oid='fact_forecast_outcome_compact'::regclass`)).k, 'r');
+    await up.exec(`create table kept as select * from fact_forecast_outcome_compact; create table whole as select * from v_fact_forecast_outcome_whole`);
+    const same = async (a, b) => Number((await get(`select count(*) n from ((select *, forecast_max_c::text, observed_max_c::text from ${a} except all select *, forecast_max_c::text, observed_max_c::text from ${b})
+      union all (select *, forecast_max_c::text, observed_max_c::text from ${b} except all select *, forecast_max_c::text, observed_max_c::text from ${a})) d`)).n);
+    await up.exec(sql); await up.exec(sql);
+    assert.equal((await get(`select relkind k from pg_class where oid='fact_forecast_outcome_compact'::regclass`)).k, 'v');
+    assert.equal((await get(`select to_regclass('fact_forecast_outcome_compact_rows') k`)).k, null);
+    assert.equal(await same('kept', 'fact_forecast_outcome_compact'), 0);
+    assert.equal(await same('whole', 'v_fact_forecast_outcome_whole'), 0);
+    assert.ok(Number((await get(`select count(*) n from fact_forecast_outcome_packs`)).n) <= 31, 'one row a date');
+    const next = (await get(`select prune_forecast_outcomes(46,true) r`)).r.would_delete;
+    assert.ok(next > 0);
+    assert.equal((await get(`select prune_forecast_outcomes(46,false,null,${next}) r`)).r.deleted, next);
+    assert.equal(await same('whole', 'v_fact_forecast_outcome_whole'), 0);
+    await up.exec('set role anon');
+    assert.equal(Number((await get(`select count(*) n from fact_forecast_outcome_compact`)).n), before + next);
+    await up.close();
   }
 
   const db = new PGlite();
@@ -281,9 +314,9 @@ const READERS = [SCORECARD_ALL, SCORECARD, COVERAGE, FINDINGS, LEARNING, GAPS, E
       from ref.ffo where for_date < current_date-46)) d`)).n), 0);
   await allSame('after the prune');
   // The copy is append-only too.
-  await assert.rejects(db.query(`delete from fact_forecast_outcome_compact`), /Append-only/);
-  await assert.rejects(db.query(`update fact_forecast_outcome_compact set observed_max_c=0`), /Append-only/);
-  await assert.rejects(db.query(`truncate fact_forecast_outcome_compact`), /Append-only/);
+  await assert.rejects(db.query(`delete from fact_forecast_outcome_packs`), /Append-only/);
+  await assert.rejects(db.query(`update fact_forecast_outcome_packs set pack=9`), /Append-only/);
+  await assert.rejects(db.query(`truncate fact_forecast_outcome_packs`), /Append-only/);
   assert.equal((await prune('46,true')).would_delete, 0);
 
   // A later verification reaches the archived days: a day that had no
@@ -302,10 +335,10 @@ const READERS = [SCORECARD_ALL, SCORECARD, COVERAGE, FINDINGS, LEARNING, GAPS, E
   assert.equal(Number((await one(`select count(*) n from fact_forecast_outcome where for_date=current_date-91`)).n), 0);
   // Only the prune writes the copy: the service role and the browser cannot.
   await db.exec('set role service_role');
-  await assert.rejects(db.query(`insert into fact_forecast_outcome_compact values ('x',current_date,'m',0,1,1,now())`), /permission denied/);
+  await assert.rejects(db.query(`insert into fact_forecast_outcome_packs values (current_date,1,'{x}','{m}','{0}','{1}','{1}',array[now()])`), /permission denied/);
   await db.exec('reset role');
   await db.exec('set role anon');
-  await assert.rejects(db.query(`insert into fact_forecast_outcome_compact values ('x',current_date,'m',0,1,1,now())`), /permission denied/);
+  await assert.rejects(db.query(`insert into fact_forecast_outcome_packs values (current_date,1,'{x}','{m}','{0}','{1}','{1}',array[now()])`), /permission denied/);
   await db.exec('reset role');
   // A key never banked before, banked late for an old day, is read at once
   // and removed by the next prune.

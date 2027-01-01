@@ -31,7 +31,7 @@ import private_retirement as pr  # noqa: E402
 import weather_history as wh  # noqa: E402
 
 SQL = (ROOT / "sql" / "ad4_forecast_outcome_totals.sql").read_text()
-MIGRATION = ROOT / "supabase" / "migrations" / "20261227160000_forecast_outcome_totals.sql"
+MIGRATION = ROOT / "supabase" / "migrations" / "20270108170000_forecast_outcomes_packed.sql"
 SPEC = ao.TABLES["forecast_outcomes"]
 
 
@@ -117,7 +117,7 @@ def test_the_prune_has_every_guard():
                   "v_gone<>v_doomed or v_kept<>v_doomed", "raise exception"):
         assert guard in fn, guard
     # the compact copy is written before the delete, from the same rows
-    assert fn.index("insert into public.fact_forecast_outcome_compact") < fn.index("delete from public.fact_forecast_outcome")
+    assert fn.index("insert into public.fact_forecast_outcome_packs") < fn.index("delete from public.fact_forecast_outcome")
     assert "revoke all on function public.prune_forecast_outcomes(integer,boolean,date,bigint) from public,anon,authenticated" in SQL
     assert "grant execute on function public.prune_forecast_outcomes(integer,boolean,date,bigint) to service_role" in SQL
 
@@ -126,7 +126,7 @@ def test_the_workflow_the_mirror_and_the_mount_know_the_dataset():
     wf = (ROOT / ".github" / "workflows" / "archive_observations.yml").read_text()
     options = re.search(r"options: \[(.*)\]", wf).group(1)
     assert sorted(o.strip(" '") for o in options.split(",")) == sorted(["all"] + list(ao.TABLES))
-    assert "fact_forecast_outcome_compact" in mirror.NOT_MIRRORED
+    assert "fact_forecast_outcome_packs" in mirror.NOT_MIRRORED
     assert prepare.HISTORY["forecast_outcomes"] == "fact_forecast_outcome"
     assert "forecast_outcomes" in prepare.NOT_YET_ARCHIVED
     daily = (ROOT / ".github" / "workflows" / "pipeline_daily.yml").read_text()
@@ -160,6 +160,7 @@ READERS = {
     "sql/ad4_61_verified_outcome_view_access.sql",
     # this change, and the generated owner list
     "sql/ad4_forecast_outcome_totals.sql", "supabase/migrations/20261227160000_forecast_outcome_totals.sql",
+    "supabase/migrations/20270108170000_forecast_outcomes_packed.sql",
     "sql/ad4_98_ui_health.sql",
 }
 SCRIPTS = {

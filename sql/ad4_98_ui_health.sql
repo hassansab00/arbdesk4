@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 410 of them - and for each MISSING one names the
+-- and function the app reads - 411 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -102,6 +102,7 @@ with expected(rel, owner, used_by) as (values
     ('fact_checkpoint_outcome_market_fix', 'supabase/migrations/20260930003000_the_market_scores_banked_before_the_fix.sql', ''),
     ('fact_forecast_outcome', 'ad4_18_databank.sql', ''),
     ('fact_forecast_outcome_compact', 'ad4_forecast_outcome_totals.sql', ''),
+    ('fact_forecast_outcome_packs', 'ad4_forecast_outcome_totals.sql', ''),
     ('fact_signal_outcome', 'ad4_18_databank.sql', ''),
     ('fact_station_width_score', 'supabase/migrations/20260927200000_the_width_scored_forward.sql', ''),
     ('focus_obs_polls', 'supabase/migrations/20261011180000_reports_the_minute_they_arrive.sql', ''),
@@ -534,6 +535,7 @@ begin
     ('fact_checkpoint_outcome_market_fix', 'supabase/migrations/20260930003000_the_market_scores_banked_before_the_fix.sql', ''),
     ('fact_forecast_outcome', 'ad4_18_databank.sql', ''),
     ('fact_forecast_outcome_compact', 'ad4_forecast_outcome_totals.sql', ''),
+    ('fact_forecast_outcome_packs', 'ad4_forecast_outcome_totals.sql', ''),
     ('fact_signal_outcome', 'ad4_18_databank.sql', ''),
     ('fact_station_width_score', 'supabase/migrations/20260927200000_the_width_scored_forward.sql', ''),
     ('focus_obs_polls', 'supabase/migrations/20261011180000_reports_the_minute_they_arrive.sql', ''),
