@@ -333,7 +333,10 @@ def test_the_jobs_mount_it():
     intraday = (ROOT / ".github" / "workflows" / "pipeline_intraday.yml").read_text()
     assert "--with-checkpoints prediction_checkpoints" in intraday
     nightly = (ROOT / ".github" / "workflows" / "archive_observations.yml").read_text()
-    assert "AD4_PRIVATE_CHECKPOINT_ROOT" in nightly and "AD4_PRIVATE_CHECKPOINT_COMMIT" in nightly
+    # The nightly job stopped scoring on 1 Jan, so it has no step that reads
+    # the checkpoint days; private_training (below) points at its own clone.
+    assert "private_model_runner.py scripts/predictive_validation.py" not in nightly
+    assert "private_training.py" in nightly
     assert "'CHECKPOINT'" in (ROOT / "scripts" / "private_candidate.py").read_text()
     assert "AD4_PRIVATE_CHECKPOINT_ROOT" in (ROOT / "scripts" / "private_training.py").read_text()
 
