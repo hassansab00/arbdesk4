@@ -480,3 +480,16 @@ def test_a_held_position_is_settled_before_the_archive(monkeypatch):
     held = bands[-1]['band_id']          # last band of the oldest market
     out = settlement._candidate_bands([held], 180)
     assert out[0]['band_id'] == held, 'money at risk outranks the archive sweep'
+
+
+def test_the_daily_sweep_reads_two_weeks_and_the_whole_window_on_mondays():
+    """1 Jan: the 180-day window cost 12.6 MB a run while nothing older than
+    nine days was waiting. Shortening it for good would leave a late verdict
+    uncollected, so one run a week still walks all of it."""
+    import yaml
+    from pathlib import Path
+    flow = yaml.safe_load(Path('.github/workflows/pipeline_daily.yml').read_text())
+    run = next(s['run'] for j in flow['jobs'].values() for s in j['steps']
+               if 'paper_settlement.py' in s.get('run', ''))
+    assert 'DAYS_BACK=14' in run and '"$(date -u +%u)" = 1' in run and 'DAYS_BACK=180' in run
+    assert '--days-back "$DAYS_BACK"' in run

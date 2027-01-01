@@ -3,6 +3,15 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## The morning settlement sweep reads two weeks, and all 180 days on Mondays — 1 Jan
+
+Egress, toward the free plan. `tools/supabase_received.py` counted 147.7 MB in
+the 24 h to 05:44Z on 1 Jan (4.43 GB in 30 days; the website is not in it). The
+sweep's own run was 12.6 MB of that and 666 s of reading, for 165 candidates,
+none older than 24 Dec on 30 Dec, 31 Dec or 1 Jan. It now reads 14 days a day
+and the whole window on Mondays. Held bands are checked every time, as before.
+Saving: not measured yet.
+
 ## FreezeLedger's daily picks need our model and the market to agree — 29 Dec
 
 Asked by Hassan. From trade date 31 Dec the daily, secondary and tertiary picks
