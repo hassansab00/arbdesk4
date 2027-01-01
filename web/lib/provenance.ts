@@ -268,13 +268,6 @@ export const FILLED_BY: Record<string, Filler[]> = {
   "derived_city_prediction_validation": [
     {
       "cadence": "daily",
-      "file": "archive_observations.yml",
-      "how": "scripts/predictive_validation.py",
-      "kind": "action",
-      "name": "Archive Observations"
-    },
-    {
-      "cadence": "daily",
       "file": "pipeline_daily.yml",
       "how": "scripts/predictive_validation.py",
       "kind": "action",

@@ -96,22 +96,18 @@ def test_intraday_recovery_uses_existing_cadence_without_fitting():
     assert steps.index(step) > next(i for i,s in enumerate(steps) if s.get('name') == 'Bank the ladders just confirmed (P4.7, bands only)')
 
 
-def test_overnight_scoring_has_one_owner_and_other_slots_still_score():
+def test_scoring_runs_at_0836_and_1436_and_never_overnight():
     import yaml
     intraday=yaml.safe_load(open('.github/workflows/pipeline_intraday.yml'))
-    archive=yaml.safe_load(open('.github/workflows/archive_observations.yml'))
     score=next(s for s in intraday['jobs']['intraday']['steps'] if s.get('id')=='scoring')
     assert 'date -u +%H' in score['run']
-    # The step itself, run at each slot's hour: only 14:36 scores here.
+    # The step itself, run at each slot's hour.
     import subprocess
-    for hour, scores in (('02', False), ('08', False), ('14', True), ('20', False)):
+    for hour, scores in (('02', False), ('08', True), ('14', True), ('20', False)):
         out=subprocess.run(['bash','-e','-c',f'date() {{ echo {hour}; }}; python() {{ echo SCORED "$@"; }}; '+score['run']],
                            capture_output=True,text=True,check=True).stdout
         assert ('SCORED scripts/run_stage.py' in out) is scores, hour
     assert 'run_stage.py --stage scoring --seconds 200' in score['run']
-    assert any(s.get('name')=='Score the original frozen city calls' and
-               'predictive_validation.py --score-only' in s.get('run','')
-               for job in archive['jobs'].values() for s in job['steps'])
 
 
 def test_budget_exhausted_during_a_city_is_deferred_without_a_false_source_verdict(monkeypatch):

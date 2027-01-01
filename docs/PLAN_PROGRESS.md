@@ -3,6 +3,15 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## The night clean-up runs after the night's deletions, and scoring leaves the night — 1 Jan
+
+Size, toward the free plan. The 03:10:00Z clean-up of 1 Jan measured the empty
+space 29 to 52 s before the archive removed the day's rows, so their space
+waited for 05:20Z (496.1 MiB, the day's peak). It now runs at 03:14Z
+(`20270108160000`). Accuracy scoring moves from 02:36Z and 14:36Z to 08:36Z and
+14:36Z: at 02:36Z it added 8.5 MiB of dead report rows just before the peak.
+Effect on the peaks: not measured until the night of 1-2 Jan.
+
 ## Accuracy reports twice a day, and each hour's forecast reads its own cities — 1 Jan
 
 Egress and storage, toward the free plan. In the 24 h to 10:10Z on 1 Jan the

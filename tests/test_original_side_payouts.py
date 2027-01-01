@@ -9,13 +9,17 @@ IDENTITY = dict(condition_id='0x'+'ab'*32, token_yes='101', token_no='202')
 
 
 def reader(*, disagreement=False, wrong_token=False, wrong_chain=False, unresolved=False):
+    # One block has one timestamp: read per call, the two providers disagreed
+    # whenever the second turned over between them (CI, 1 Jan).
+    stamp = hex(int(dt.datetime.now(dt.timezone.utc).timestamp()))
+
     def read(provider, method, params):
         assert provider in PROVIDERS
         if method == 'eth_chainId':
             return '0x1' if wrong_chain else '0x89'
         if method == 'eth_getBlockByNumber':
             return dict(number='0x1000' if params[0] == 'latest' else params[0],
-                hash='0x'+'cc'*32, timestamp=hex(int(dt.datetime.now(dt.timezone.utc).timestamp())))
+                hash='0x'+'cc'*32, timestamp=stamp)
         assert method == 'eth_call' and params[0]['to'] == CTF and params[1] == hex(4096-64)
         data = params[0]['data']
         if data.startswith('0x'+SELECTORS['denominator']):
