@@ -91,6 +91,7 @@ export const SQL_OWNER: Record<string, string> = {
   "fact_checkpoint_outcome_market_fix": "supabase/migrations/20260930003000_the_market_scores_banked_before_the_fix.sql",
   "fact_forecast_outcome": "ad4_18_databank.sql",
   "fact_forecast_outcome_compact": "ad4_forecast_outcome_totals.sql",
+  "fact_forecast_outcome_packs": "ad4_forecast_outcome_totals.sql",
   "fact_signal_outcome": "ad4_18_databank.sql",
   "fact_station_width_score": "supabase/migrations/20260927200000_the_width_scored_forward.sql",
   "focus_obs_polls": "supabase/migrations/20261011180000_reports_the_minute_they_arrive.sql",

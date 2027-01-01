@@ -48,11 +48,20 @@
 -- So the table keeps 46 days by for_date (the convergence views read 45;
 -- databank rewrites 7; the mirror copies a day once it is 9 days old), and:
 --
---   fact_forecast_outcome_compact   per removed row: city, date, model, lead,
+--   fact_forecast_outcome_packs     the removed rows: city, model, lead,
 --                                   forecast, observed and captured_at, the
---                                   columns the readers above read. Written
---                                   only by the prune, in the same
---                                   transaction as the delete; append-only.
+--                                   columns the readers above read, as equal
+--                                   arrays in one row per date and prune (1
+--                                   Jan: the same rows, one by one, took 8.1
+--                                   MiB; 53,529 archived ones measured 7.66
+--                                   MiB apart and 0.41 packed). Written only
+--                                   by the prune, in the same transaction as
+--                                   the delete; append-only.
+--   fact_forecast_outcome_compact   those rows one by one: the view over the
+--                                   packs. It was the table until 1 Jan; this
+--                                   file moves its rows into the packs,
+--                                   checks them equal both ways, and only
+--                                   then drops the table.
 --   v_fact_forecast_outcome_whole   the table's rows and the compact rows,
 --                                   with error_c and abs_error_c computed as
 --                                   the table's generated columns compute
@@ -111,35 +120,76 @@
 -- ---------------------------------------------------------------------------
 -- 1a. The compact copy of every removed row
 -- ---------------------------------------------------------------------------
-create table if not exists public.fact_forecast_outcome_compact (
-  city_key        text        not null,
-  for_date        date        not null,
-  model           text        not null,
-  lead_days       int         not null,
-  forecast_max_c  numeric     not null,
-  observed_max_c  numeric     not null,
-  captured_at     timestamptz not null,
-  primary key (city_key, for_date, model, lead_days)
+create table if not exists public.fact_forecast_outcome_packs (
+  for_date         date          not null,
+  pack             int           not null,
+  city_keys        text[]        not null,
+  models           text[]        not null,
+  leads            int[]         not null,
+  forecast_maxes   numeric[]     not null,
+  observed_maxes   numeric[]     not null,
+  captured_ats     timestamptz[] not null,
+  primary key (for_date, pack),
+  check (cardinality(city_keys) > 0
+         and cardinality(models) = cardinality(city_keys) and cardinality(leads) = cardinality(city_keys)
+         and cardinality(forecast_maxes) = cardinality(city_keys) and cardinality(observed_maxes) = cardinality(city_keys)
+         and cardinality(captured_ats) = cardinality(city_keys)
+         and array_position(city_keys, null) is null and array_position(models, null) is null
+         and array_position(leads, null) is null and array_position(forecast_maxes, null) is null
+         and array_position(observed_maxes, null) is null and array_position(captured_ats, null) is null)
 );
-comment on table public.fact_forecast_outcome_compact is
-  'What the whole-history readers read of every fact_forecast_outcome row the archive removed: city, date, model, lead, forecast, observed and captured_at. Written only by prune_forecast_outcomes, in the same transaction as the delete; append-only. The whole rows are in the archive''s forecast_outcomes files (sql/ad4_forecast_outcome_totals.sql).';
-alter table public.fact_forecast_outcome_compact enable row level security;
-revoke all on public.fact_forecast_outcome_compact from public, anon, authenticated, service_role;
+comment on table public.fact_forecast_outcome_packs is
+  'What the whole-history readers read of every fact_forecast_outcome row the archive removed (city, model, lead, forecast, observed, captured_at), as equal arrays in one row per date and prune. Read it through fact_forecast_outcome_compact, one row per outcome. Written only by prune_forecast_outcomes, in the same transaction as the delete; append-only. The whole rows are in the archive''s forecast_outcomes files (sql/ad4_forecast_outcome_totals.sql).';
+alter table public.fact_forecast_outcome_packs enable row level security;
+revoke all on public.fact_forecast_outcome_packs from public, anon, authenticated, service_role;
 -- The browser reads the readers as anon, and several check their tables as
 -- the reader (security_invoker), as fact_forecast_outcome itself is read.
-grant select on public.fact_forecast_outcome_compact to anon, authenticated, service_role;
-drop policy if exists fact_forecast_outcome_compact_read on public.fact_forecast_outcome_compact;
-create policy fact_forecast_outcome_compact_read on public.fact_forecast_outcome_compact
+grant select on public.fact_forecast_outcome_packs to anon, authenticated, service_role;
+drop policy if exists fact_forecast_outcome_packs_read on public.fact_forecast_outcome_packs;
+create policy fact_forecast_outcome_packs_read on public.fact_forecast_outcome_packs
   for select to anon, authenticated using (true);
+
+-- The table this replaced, moved row for row. It is set aside under another
+-- name so that the views above it can be re-stated, and dropped at the end of
+-- 1c, once nothing reads it.
+do $migration$
+begin
+  if (select relkind from pg_class where oid=to_regclass('public.fact_forecast_outcome_compact'))='r' then
+    lock table public.fact_forecast_outcome_compact in access exclusive mode;
+    insert into public.fact_forecast_outcome_packs
+      (for_date,pack,city_keys,models,leads,forecast_maxes,observed_maxes,captured_ats)
+    select c.for_date,1+coalesce((select max(p.pack) from public.fact_forecast_outcome_packs p where p.for_date=c.for_date),0),
+           array_agg(c.city_key order by c.model,c.lead_days,c.city_key),
+           array_agg(c.model order by c.model,c.lead_days,c.city_key),
+           array_agg(c.lead_days order by c.model,c.lead_days,c.city_key),
+           array_agg(c.forecast_max_c order by c.model,c.lead_days,c.city_key),
+           array_agg(c.observed_max_c order by c.model,c.lead_days,c.city_key),
+           array_agg(c.captured_at order by c.model,c.lead_days,c.city_key)
+      from public.fact_forecast_outcome_compact c group by c.for_date;
+    alter table public.fact_forecast_outcome_compact rename to fact_forecast_outcome_compact_rows;
+  end if;
+end $migration$;
+
+create or replace view public.fact_forecast_outcome_compact
+with (security_invoker=true) as
+select u.city_key, p.for_date, u.model, u.lead_days, u.forecast_max_c, u.observed_max_c, u.captured_at
+from public.fact_forecast_outcome_packs p
+cross join lateral unnest(p.city_keys, p.models, p.leads, p.forecast_maxes, p.observed_maxes, p.captured_ats)
+  as u(city_key, model, lead_days, forecast_max_c, observed_max_c, captured_at);
+comment on view public.fact_forecast_outcome_compact is
+  'What the whole-history readers read of every fact_forecast_outcome row the archive removed, one row per outcome: fact_forecast_outcome_packs unpacked (sql/ad4_forecast_outcome_totals.sql).';
+revoke all on public.fact_forecast_outcome_compact from public, anon, authenticated, service_role;
+grant select on public.fact_forecast_outcome_compact to anon, authenticated, service_role;
+
 do $migration$
 begin
   if to_regprocedure('arbdesk_private.immutable_record()') is null then return; end if;
-  drop trigger if exists fact_forecast_outcome_compact_immutable on public.fact_forecast_outcome_compact;
-  create trigger fact_forecast_outcome_compact_immutable before update or delete
-    on public.fact_forecast_outcome_compact for each row execute function arbdesk_private.immutable_record();
-  drop trigger if exists fact_forecast_outcome_compact_no_truncate on public.fact_forecast_outcome_compact;
-  create trigger fact_forecast_outcome_compact_no_truncate before truncate
-    on public.fact_forecast_outcome_compact for each statement execute function arbdesk_private.immutable_record();
+  drop trigger if exists fact_forecast_outcome_packs_immutable on public.fact_forecast_outcome_packs;
+  create trigger fact_forecast_outcome_packs_immutable before update or delete
+    on public.fact_forecast_outcome_packs for each row execute function arbdesk_private.immutable_record();
+  drop trigger if exists fact_forecast_outcome_packs_no_truncate on public.fact_forecast_outcome_packs;
+  create trigger fact_forecast_outcome_packs_no_truncate before truncate
+    on public.fact_forecast_outcome_packs for each statement execute function arbdesk_private.immutable_record();
 end $migration$;
 
 -- ---------------------------------------------------------------------------
@@ -207,6 +257,23 @@ where abs(c.observed_max_c - w.observed_max_c) <= 0.01$view$;
   'Every forecast outcome ever banked that the verified weather outcome confirms, in the columns the whole-history readers read: v_verified_fact_forecast_outcome''s rows and the compact rows the same join confirms (sql/ad4_forecast_outcome_totals.sql).'$c$;
   revoke all on public.v_verified_fact_forecast_outcome_whole from public;
   grant select on public.v_verified_fact_forecast_outcome_whole to anon, authenticated, service_role;
+end $migration$;
+
+-- The set-aside table goes only when the packs hold its rows, exactly.
+do $migration$
+declare v_differences bigint;
+begin
+  if to_regclass('public.fact_forecast_outcome_compact_rows') is null then return; end if;
+  select count(*) into v_differences from (
+    (select city_key,for_date,model,lead_days,forecast_max_c,observed_max_c,captured_at from public.fact_forecast_outcome_compact_rows
+      except all select * from public.fact_forecast_outcome_compact)
+    union all
+    (select * from public.fact_forecast_outcome_compact
+      except all select city_key,for_date,model,lead_days,forecast_max_c,observed_max_c,captured_at from public.fact_forecast_outcome_compact_rows)) d;
+  if v_differences<>0 then
+    raise exception 'fact_forecast_outcome_packs differs from the table it replaces: % rows',v_differences;
+  end if;
+  drop table public.fact_forecast_outcome_compact_rows;   -- refuses if anything still reads it
 end $migration$;
 
 -- ---------------------------------------------------------------------------
@@ -429,7 +496,7 @@ begin
   if not p_dry_run then
     perform set_config('lock_timeout','2s',true);
     lock table public.fact_forecast_outcome in share row exclusive mode;
-    lock table public.fact_forecast_outcome_compact in share row exclusive mode;
+    lock table public.fact_forecast_outcome_packs in share row exclusive mode;
   end if;
   select count(*),count(*) filter(where captured_at>=v_unmirrored)
     into v_doomed,v_young from public.v_prunable_forecast_outcomes where for_date<v_before;
@@ -451,11 +518,19 @@ begin
     return jsonb_build_object('ok',true,'dry_run',true,'would_delete',v_doomed,'older_than',v_before);
   end if;
   -- The compact copy first, from the same rows the delete takes.
-  insert into public.fact_forecast_outcome_compact
-    (city_key,for_date,model,lead_days,forecast_max_c,observed_max_c,captured_at)
-  select f.city_key,f.for_date,f.model,f.lead_days,f.forecast_max_c,f.observed_max_c,f.captured_at
-    from public.fact_forecast_outcome f where f.for_date<v_before;
-  get diagnostics v_kept = row_count;
+  with packed as (
+    insert into public.fact_forecast_outcome_packs
+      (for_date,pack,city_keys,models,leads,forecast_maxes,observed_maxes,captured_ats)
+    select f.for_date,1+coalesce((select max(p.pack) from public.fact_forecast_outcome_packs p where p.for_date=f.for_date),0),
+           array_agg(f.city_key order by f.model,f.lead_days,f.city_key),
+           array_agg(f.model order by f.model,f.lead_days,f.city_key),
+           array_agg(f.lead_days order by f.model,f.lead_days,f.city_key),
+           array_agg(f.forecast_max_c order by f.model,f.lead_days,f.city_key),
+           array_agg(f.observed_max_c order by f.model,f.lead_days,f.city_key),
+           array_agg(f.captured_at order by f.model,f.lead_days,f.city_key)
+      from public.fact_forecast_outcome f where f.for_date<v_before group by f.for_date
+    returning cardinality(city_keys) as n)
+  select coalesce(sum(n),0) into v_kept from packed;
   perform set_config('arbdesk.archiving','fact_forecast_outcome',true);
   delete from public.fact_forecast_outcome f where f.for_date<v_before;
   get diagnostics v_gone = row_count;

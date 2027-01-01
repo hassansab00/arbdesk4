@@ -3,6 +3,17 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## Old forecast results are packed, one row a day — 1 Jan
+
+Size, toward the free plan; no row or number leaves. `fact_forecast_outcome_compact`
+held 55,078 small rows in 8.1 MiB (sizes notebook, 1 Jan 16:08Z). The same rows
+are now equal arrays in `fact_forecast_outcome_packs`, one row per date and prune,
+and the old name is a view over them, so the whole-history readers are unchanged.
+Measured on the 53,529 rows in the archive's forecast_outcomes files: 7.66 MiB
+apart, 0.41 MiB packed; the same grouped read took 47 ms and 109 ms (PGlite). The
+migration compares the packs with the table both ways before it drops the table.
+Live saving: not measured until `20270108170000` is applied.
+
 ## The night clean-up runs after the night's deletions, and scoring leaves the night — 1 Jan
 
 Size, toward the free plan. The 03:10:00Z clean-up of 1 Jan measured the empty
