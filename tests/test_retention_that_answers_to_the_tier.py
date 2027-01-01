@@ -53,7 +53,21 @@ class _Args:
 # 1. Every dataset declares a floor, and the floor is a floor.
 # --------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", sorted(arch.TABLES))
+# Nothing left to give back: the cutoff is already today's UTC midnight, and
+# what may go is bounded by the view (yesterday before 18:00 UTC, replaced by a
+# newer row) and by the mirror, which must have reached that midnight (1 Jan).
+AT_MIDNIGHT = {"live_capture_superseded"}
+
+
+@pytest.mark.parametrize("name", sorted(AT_MIDNIGHT))
+def test_a_window_of_zero_is_bounded_by_its_view_and_the_mirror(name):
+    spec = arch.TABLES[name]
+    assert spec["keep_days"] == spec["min_keep_days"] == 0
+    assert spec["whole_utc_days"] and spec["mirror_first"] and spec["mirrored_on"] == spec["cutoff_col"]
+    assert spec["read_from"] == "v_superseded_live_capture"
+
+
+@pytest.mark.parametrize("name", sorted(set(arch.TABLES) - AT_MIDNIGHT))
 def test_every_dataset_declares_how_short_it_can_go(name):
     spec = arch.TABLES[name]
     assert spec.get("min_keep_days"), (
@@ -62,7 +76,7 @@ def test_every_dataset_declares_how_short_it_can_go(name):
     )
 
 
-@pytest.mark.parametrize("name", sorted(arch.TABLES))
+@pytest.mark.parametrize("name", sorted(set(arch.TABLES) - AT_MIDNIGHT))
 def test_a_floor_is_never_longer_than_the_window_it_floors(name):
     # NOT STRICTLY SHORTER. This asserted `<` and that is what put research
     # at 1 and resolution at 1: both windows already sit ON their prune's own

@@ -386,6 +386,7 @@ export const SQL_OWNER: Record<string, string> = {
   "v_strategy_board": "ad4_33_control.sql",
   "v_strategy_desk_board": "ad4_76_strategy_desk_board.sql",
   "v_strategy_params": "ad4_34_trade_plan.sql",
+  "v_superseded_live_capture": "ad4_superseded_live_capture.sql",
   "v_synthesis_findings": "ad4_40_synthesis.sql",
   "v_synthesis_inventory": "ad4_35_databank_inventory.sql",
   "v_table_scan_risk": "ad4_44_indexes.sql",

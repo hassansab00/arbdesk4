@@ -43,7 +43,7 @@ def test_the_datasets_the_mirror_copies_by_day_are_marked():
                         "checkpoint_rows", "correlation", "day_review_payloads", "evidence_raw_payloads",
                         "focus_polls", "forecast_features", "forecast_latest",
                         "forecast_models", "forecast_outcomes", "forecast_skill", "forecast_variables", "hit_forecasts",
-                        "job_log", "job_log_details", "live_capture", "market_rule_receipts", "market_rules", "model_configs", "model_labels",
+                        "job_log", "job_log_details", "live_capture", "live_capture_superseded", "market_rule_receipts", "market_rules", "model_configs", "model_labels",
                         "model_payloads", "model_predictions", "model_skill", "probabilities",
                         "resolution_attempts", "s10_inputs_payloads", "s10_shadow", "signal_payloads",
                         "trades", "variant_shadow", "verdicts"]
@@ -119,6 +119,10 @@ def test_the_mirror_copies_that_table_by_the_column_the_prune_bounds(name):
     if spec.get("mirrored_on"):
         assert m["time"] == spec["mirrored_on"]
         assert not spec["cutoff_is_date"], "the midnight is taken from a timestamp cutoff"
+        if name == "live_capture_superseded":
+            sql = (ROOT / "sql" / "ad4_superseded_live_capture.sql").read_text(encoding="utf-8")
+            assert sql.count("captured_at < v_mirrored") == 2, "the count and the delete take the mirror's bound"
+            return
         sql = (ROOT / "sql" / "ad4_65_prune_trades.sql").read_text(encoding="utf-8")
         assert sql.count(f"{spec['mirrored_on']} < v_mirrored") == 4, (
             "the count, the presence guard, the kept count and the delete must all take "
@@ -189,11 +193,14 @@ def test_a_mirror_that_is_behind_stops_the_dataset(monkeypatch, capsys, name):
     """Last night's mirror did not reach the midnight: nothing is read,
     written or deleted, and the log says why."""
     yesterday = ao.utc_midnight(dt.datetime.now(UTC)) - dt.timedelta(days=1)
-    rc, reads, logged = _export(monkeypatch, name, yesterday - dt.timedelta(days=1))
+    # Its cutoff is today's midnight, so a mirror a day behind stops it too.
+    same_night = name == "live_capture_superseded"
+    need = yesterday + dt.timedelta(days=1) if same_night else yesterday
+    rc, reads, logged = _export(monkeypatch, name, yesterday if same_night else yesterday - dt.timedelta(days=1))
     assert rc == 1
     assert reads == [], "the export ran with the mirror behind"
     assert logged and logged[0][0] == "attention"
-    assert logged[0][1]["mirror_needed"] == yesterday.isoformat()
+    assert logged[0][1]["mirror_needed"] == need.isoformat()
     assert "THE MIRROR IS BEHIND" in capsys.readouterr().err
 
 

@@ -1784,6 +1784,32 @@ TABLES = {
         "mirror_first": True,
         "needs_feature_cache": False,
     },
+    # YESTERDAY'S REPLACED INPUTS, THE SAME NIGHT (1 Jan). A run reads only the
+    # newest value of each kind and key, so what a later capture replaced by
+    # 18:00 UTC, and the books and packets nothing reads here, need not wait a
+    # second day (sql/ad4_superseded_live_capture.sql names every reader).
+    # keep_days 0: the cutoff is today's UTC midnight, and mirrored_on makes
+    # the export wait until the private mirror has reached it, which
+    # private_preservation does just before this. The rest of the day leaves
+    # the next night through live_capture.
+    "live_capture_superseded": {
+        "table": "live_capture",
+        "read_from": "v_superseded_live_capture",
+        "pk": "capture_id",
+        "cutoff_col": "captured_at",
+        "cutoff_is_date": False,
+        "prune_rpc": "prune_superseded_live_capture",
+        "tag": "live-capture-superseded-archive",
+        "columns": ["kind", "key", "captured_at", "payload", "written_at"],
+        "bytes_per_row": None,
+        "keep_days": 0,
+        "min_keep_days": 0,
+        "whole_utc_days": True,
+        "mirror_first": True,
+        "mirrored_on": "captured_at",
+        "content_addressed": True,
+        "needs_feature_cache": False,
+    },
     # A WEEK-OLD FORECAST'S PAYLOAD (WXPredict build 2.A; Hassan, 7 Oct:
     # "proceed to the next storage cut"). The rows and their numbers stay, as
     # with signal_inputs below; what goes is a jsonb payload nothing opens

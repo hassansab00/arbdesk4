@@ -192,6 +192,7 @@ EXPORT_SOURCE = {
     "model_payloads":     "v_model_payloads_export",
     # the whole table older than two days, paged on capture_id (WXPredict WP3)
     "live_capture": "live_capture",
+    "live_capture_superseded": "v_superseded_live_capture",
 }
 
 
@@ -248,6 +249,7 @@ def test_the_exported_columns_exist_on_whatever_is_read(name):
         "v_prunable_band_price_marks": "ad4_band_price_marks_window.sql",
         "v_prunable_model_labels": "ad4_labels_and_polls_leave.sql",
         "v_prunable_focus_polls": "ad4_labels_and_polls_leave.sql",
+        "v_superseded_live_capture": "ad4_superseded_live_capture.sql",
         "v_prunable_payload_receipts": "ad4_archive_receipts_leave.sql",
         "v_prunable_guarded_payload_receipts": "ad4_archive_receipts_leave.sql",
         "v_prunable_more_payload_receipts": "ad4_daily_compaction.sql",

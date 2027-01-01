@@ -193,6 +193,10 @@ def test_every_table_carries_a_window_shorter_than_its_own_history():
               # the live record: nothing in Postgres reads it (its readers read
               # the repository); 2 keeps the prune behind the mirror (WXPredict WP3)
               "live_capture": 1, "model_skill": 7,
+              # yesterday's inputs a newer value replaced by 18:00 UTC: a run
+              # reads only each key's newest; the cutoff is today's midnight,
+              # which the private mirror must have reached (1 Jan)
+              "live_capture_superseded": 0,
               # the job log: never the newest per job and status, an archive
               # receipt or the trade mark; v_outcome_pipeline reads 15 days
               # from midnight; the view holds that job's rows 7 days past the
