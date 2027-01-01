@@ -294,6 +294,7 @@ TABLES = {
 # Every public table the mirror does NOT copy, and why. A table in neither
 # TABLES nor here fails tests/test_every_table_has_a_home.py.
 NOT_MIRRORED = {
+    "fact_forecast_outcome_compact": "The table fact_forecast_outcome_packs replaced on 1 Jan: now a view over it, with the same rows.",
     "fact_forecast_outcome_packs": "The columns the whole-history readers read (city, date, model, lead, forecast, observed, captured_at) of each fact_forecast_outcome row the archive removed (26 Dec; packed one row per date on 1 Jan), written by prune_forecast_outcomes in the same transaction; rebuildable from the archive's forecast_outcomes files, which carry every column, and the mirror's copy of fact_forecast_outcome, which holds every row 9 days after its date. Append-only, never pruned.",
     "derived_forecast_latest_days": "Every (city, day) derived_forecast_latest has held, for backtest_readiness once the archive moves the frozen forecasts out; rebuildable from the mirror's copy of derived_forecast_latest and the archive's forecast_latest files. Never pruned.",
     "checkpoint_call_summary": "Every prediction_checkpoints call without its ladder and book (23 Dec), written only by the copy trigger beside checkpoint_call_record; rebuildable from the mirror's copies of prediction_checkpoints and checkpoint_call_record, which carry every column it holds. Append-only, never pruned.",
