@@ -101,7 +101,13 @@ def test_overnight_scoring_has_one_owner_and_other_slots_still_score():
     intraday=yaml.safe_load(open('.github/workflows/pipeline_intraday.yml'))
     archive=yaml.safe_load(open('.github/workflows/archive_observations.yml'))
     score=next(s for s in intraday['jobs']['intraday']['steps'] if s.get('id')=='scoring')
-    assert 'date -u +%H' in score['run'] and '"02"' in score['run']
+    assert 'date -u +%H' in score['run']
+    # The step itself, run at each slot's hour: only 14:36 scores here.
+    import subprocess
+    for hour, scores in (('02', False), ('08', False), ('14', True), ('20', False)):
+        out=subprocess.run(['bash','-e','-c',f'date() {{ echo {hour}; }}; python() {{ echo SCORED "$@"; }}; '+score['run']],
+                           capture_output=True,text=True,check=True).stdout
+        assert ('SCORED scripts/run_stage.py' in out) is scores, hour
     assert 'run_stage.py --stage scoring --seconds 200' in score['run']
     assert any(s.get('name')=='Score the original frozen city calls' and
                'predictive_validation.py --score-only' in s.get('run','')

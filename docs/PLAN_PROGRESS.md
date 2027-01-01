@@ -3,6 +3,17 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## Accuracy reports twice a day, and each hour's forecast reads its own cities — 1 Jan
+
+Egress and storage, toward the free plan. In the 24 h to 10:10Z on 1 Jan the
+jobs took 167.2 MB from Supabase (5.01 GB in 30 days) and the size receipts
+peaked at 496.1 MiB (05:20Z; the limit is 477). The score-only accuracy step
+took 21.3 MB of that in three runs; it now runs at 14:36Z and in the 02:36Z
+archive, so the accuracy pages can be 12 h old instead of 6. It writes no model
+selection or forecast. `ptw_run.py infer` downloads the buckets of the cities
+that are due, not of every city of the day; the forecast is the same. Saving:
+not measured yet. Size still needs a cut of its own.
+
 ## The morning settlement sweep reads two weeks, and all 180 days on Mondays — 1 Jan
 
 Egress, toward the free plan. `tools/supabase_received.py` counted 147.7 MB in
