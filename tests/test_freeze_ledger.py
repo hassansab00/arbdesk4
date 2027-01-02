@@ -229,6 +229,22 @@ def test_a_later_independent_batch_takes_slot_two():
     assert decisions[0]['status'] == 'Qualified'
 
 
+def test_from_3_jan_the_qualified_ledger_takes_no_only(monkeypatch):
+    """A YES that clears 6c is refused with its reason; the same NO is taken; 2 Jan is unchanged."""
+    monkeypatch.setattr(decide.market_bar, 'applies', lambda target: False)
+    monkeypatch.setattr(decide.one_side, 'applies', lambda target: False)
+    yes = lambda day: cand(yes='0.30', no='0.68', p_yes=0.50, p_no=0.40, target_date=day)
+    no = lambda day: cand(yes='0.60', no='0.30', p_yes=0.30, p_no=0.50, target_date=day)
+    took = lambda c: [e['side'] for e in run([c])[1] if e['ledger'] == 'qualified']
+    assert policy.NO_CHEAP_YES_FROM == dt.date(2027, 1, 3)
+    assert took(yes(dt.date(2027, 1, 2))) == ['YES']
+    assert took(yes(dt.date(2027, 1, 3))) == []
+    assert took(no(dt.date(2027, 1, 3))) == ['NO']
+    monkeypatch.setattr(decide.market_bar, 'applies', lambda target: True)
+    (row,), entries = run([yes(dt.date(2027, 1, 3))])
+    assert entries == [] and row['status'] == 'Blocked' and policy.WHY_NO_CHEAP_YES in row['reason']
+
+
 def test_slot_two_needs_independence():
     _, first = run([cand('kuala_lumpur', yes='0.20')])
     day = {('qualified', '2026-12-19'): [e for e in first if e['ledger'] == 'qualified']}

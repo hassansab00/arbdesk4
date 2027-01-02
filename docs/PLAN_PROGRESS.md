@@ -3,6 +3,15 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## FreezeLedger stops buying cheap YES bets, from trade date 3 Jan — 2 Jan
+
+Hassan, 2 Jan: "Yes, stop only the cheap YES bets". The qualified ledger (edge at
+least 6¢) takes NO only. `scripts/freeze_ledger_replay.py`, on the archive of 2 Jan:
+its YES picks (fl-cal-v2) won 10 of 29, claimed 58%, mean ask 0.49, -15¢ a share
+before fees. The replay has no NO asks, so the NO side is untested there; live it is
+2 of 3. Live YES picks: Dallas 21 Dec won, Chengdu 2 Jan missed by a degree. The
+daily pick, the second and third, and every other list are unchanged.
+
 ## Yesterday's replaced live inputs leave the same night — 1 Jan
 
 `live_capture` was 24.1 MiB (sizes notebook, 1 Jan 17:48Z): today and all of

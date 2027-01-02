@@ -4,6 +4,7 @@ Every number below is a rule Hassan set (19 Dec) or a bound this policy states;
 none is learned. The one learned quantity, the conservative probability, is in
 calibration.py with its prior, bounds, minimum sample and version.
 """
+import datetime as dt
 from decimal import Decimal
 
 VERSION = 'freeze-ledger-v2'
@@ -18,6 +19,11 @@ FREEZE_LOCAL = (-1, 18, 0)          # 18:00 city-local on D-1, the tick's d1_eve
 WINDOW_MINUTES = 75                 # the d1_eve freeze window; later is too late
 
 EDGE_MIN = Decimal('0.06')          # per share, after fees, after slippage
+# From this trade date the qualified ledger takes NO only (Hassan, 2 Jan: "Yes, stop only the cheap YES bets"). On the
+# archive its YES picks won 10 of 29 at a mean ask of 0.49 (scripts/freeze_ledger_replay.py, yes_picks_at_the_recorded_ask
+# v2, run 2 Jan); the replay has no NO asks, so NO is untested there and stays as it was.
+NO_CHEAP_YES_FROM = dt.date(2027, 1, 3)
+WHY_NO_CHEAP_YES = 'a cheap YES is no longer taken'
 SLIPPAGE = Decimal('0.01')          # per share
 BOOK_AGE_SECONDS = 120              # a quote older than this at the batch instant is expired
 
