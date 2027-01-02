@@ -235,6 +235,13 @@ export const FILLED_BY: Record<string, Filler[]> = {
       "name": "Daily Pipeline (forecasts, settlement, skill, databank, derived)"
     },
     {
+      "cadence": "several times a day",
+      "file": "pipeline_intraday.yml",
+      "how": "scripts/archive_observations.py",
+      "kind": "action",
+      "name": "Intraday Pipeline (model, probabilities, edges)"
+    },
+    {
       "cadence": "weekly",
       "file": "weather_model.yml",
       "how": "scripts/backfill_wind_direction.py",
@@ -295,6 +302,13 @@ export const FILLED_BY: Record<string, Filler[]> = {
       "how": "scripts/capacity.py",
       "kind": "action",
       "name": "Daily Pipeline (forecasts, settlement, skill, databank, derived)"
+    },
+    {
+      "cadence": "several times a day",
+      "file": "pipeline_intraday.yml",
+      "how": "scripts/archive_observations.py",
+      "kind": "action",
+      "name": "Intraday Pipeline (model, probabilities, edges)"
     }
   ],
   "derived_corrected_forecast": [

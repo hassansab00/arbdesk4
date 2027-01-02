@@ -175,7 +175,11 @@ MEASURED_MINUTES = {
     # this job from 10 Oct. Its four runs to 11 Oct 14:39Z: jobs of 186-234 s,
     # 4 billed minutes each (Actions jobs API, each job rounded up). 4.1 kept;
     # 234 s is near the 240 s that would bill a fifth minute.
-    "pipeline_intraday.yml": 4.1,
+    # 7.6 from 2 Jan, an UPPER BOUND, NOT MEASURED: the daytime_retirement job
+    # does its work in two of the four runs (6 minutes each allowed; the
+    # nightly one over every dataset took 6-7, 30 Dec - 2 Jan) and ends at its
+    # first step in the other two (1 minute each): 3.5 a run on average.
+    "pipeline_intraday.yml": 7.6,
     # The hourly checkpoint tick (plan v2 P6.1 / P4.2). Dispatched 24 Sep:
     # 35 s with a cold venv cache, 21 s warm (7 checkpoints, script 11.8 s).
     # Billed at one minute; tick.py stops itself at 45 s.
@@ -330,7 +334,12 @@ DEFAULT_MINUTES = 5.0
 # The resulting upper-bound accounting is 6,406 min/30 days, not a measured
 # runtime or billed usage. Public standard runners remain free; cadence and
 # run budget are unchanged. Keep a finite guard, including the new job.
-SCHEDULED_MINUTE_BUDGET = 6500
+# P6.1, 2 Jan: 7,000. pipeline_intraday gains the daytime_retirement job, so a
+# day's old rows leave the database at 14:36 and 20:36 as well as at night (the
+# Supabase free plan, Hassan: "keep going until its under 477"). The upper-bound
+# total is 6,886. Runs on a public repository are not billed; no new dispatch,
+# and the run budget is unchanged. Doubling the tick (+2,880) still fails.
+SCHEDULED_MINUTE_BUDGET = 7000
 
 # The account's monthly allowance for PRIVATE repositories (GitHub Pro), for
 # the messages below. It does not apply while the repository is public.

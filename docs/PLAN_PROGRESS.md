@@ -3,6 +3,17 @@
 This file is where a new session resumes. Keep it accurate. Update it in every
 PR that advances a step.
 
+## Old rows also leave at 14:36 and 20:36 UTC (P6.1) — 2 Jan
+
+Size, toward the free plan. Compaction receipts of 2 Jan: 484.4 MiB at 00:50Z,
+501.3 at 03:14Z, 459.0 at 05:20Z, 480.6 at 09:50Z. A whole extra day of rolling
+history piled up before the one clean-up a night. `pipeline_intraday.yml` gains
+the job `daytime_retirement`: books, edges, ladders, research and resolution
+leave twice more a day through the same verified private archive, and the 15:50Z
+and 21:50Z compactions return the space. Every window is as long as before, and
+only the queued backtest reads these files. The minute budget goes from 6,500 to 7,000
+(not billed on a public repository). Saving: not measured until its first runs.
+
 ## FreezeLedger stops buying cheap YES bets, from trade date 3 Jan — 2 Jan
 
 Hassan, 2 Jan: "Yes, stop only the cheap YES bets". The qualified ledger (edge at
