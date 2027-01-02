@@ -17,6 +17,7 @@ Then the day (target date), per ledger, with what earlier batches already took:
   qualified  edge >= 6c. The first batch with a qualifier takes slot 1 (its best
              edge); a later batch can take slot 2 only, $2.50, independent of
              slot 1, and only if slot 1 is a $2.50 entry. $5 a day at most.
+             From trade date 3 Jan NO only (policy.NO_CHEAP_YES_FROM).
   fallback   Hassan's daily pick whatever the edge: the first batch that prices
              anything takes its best edge, one entry a day. From trade date 27 Dec
              it is the first batch with a side that clears market_bar.py, and its
@@ -196,6 +197,10 @@ def assemble(evaluated, day_entries, ledger_history, sites, correlation, batch_a
             for e in pool:
                 if barred:
                     e = dict(e, side=sides[e['city_key']]['side'], edge=sides[e['city_key']]['edge'])
+                if ledger == 'qualified' and e['side'] == 'YES' and \
+                        dt.date.fromisoformat(target) >= policy.NO_CHEAP_YES_FROM:
+                    notes.setdefault(e['city_key'], {}).setdefault(ledger, policy.WHY_NO_CHEAP_YES)
+                    continue
                 why = clash(e, e['side']) or _slot_for(ledger, e, day, sites, correlation, batch_at)
                 if isinstance(why, str):
                     notes.setdefault(e['city_key'], {}).setdefault(ledger, why)
