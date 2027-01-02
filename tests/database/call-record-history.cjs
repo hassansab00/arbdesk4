@@ -16,6 +16,9 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const SQL = read('sql/ad4_call_record_history.sql');
 assert.equal(read('supabase/migrations/20261223100000_call_record_history.sql'), SQL,
   'migration and reinstall are the same SQL');
+const PACKED = read('sql/ad4_market_top_packed.sql');
+assert.equal(read('supabase/migrations/20270108190000_market_top_packed.sql'), PACKED,
+  'migration and reinstall are the same SQL');
 const FIX = read('supabase/migrations/20260926090000_hit_and_miss_scores_frozen_calls.sql');
 const BOOK_MARK = FIX.slice(FIX.indexOf('create or replace function public.book_mark('),
   FIX.indexOf('-- The views below call it'));
@@ -236,6 +239,36 @@ const BASE = `create role anon; create role authenticated; create role service_r
     values(gen_random_uuid(),'x',current_date,'noon','v1',now()::timestamp,now(),'a',1,true,1,true,0,0,false,0,0)`),
     /foreign key/);
 
+  // THE QUOTES PACKED (sql/ad4_market_top_packed.sql, 2 Jan): the same rows, one
+  // row a date; the scoreboard answers the same; the next prune writes packs.
+  const quotes = await rows('select * from checkpoint_call_market_top order by checkpoint_id');
+  await db.exec(`drop table before_calls; create table before_calls as select * from v_checkpoint_calls;
+    create table before_quotes as select * from checkpoint_call_market_top;`);
+  await db.exec(PACKED); await db.exec(PACKED);   // re-runnable
+  const n = async t => Number((await one(`select count(*) n from ${t}`)).n);
+  assert.equal(await n('checkpoint_call_market_top'), 0);
+  assert.equal(await n('checkpoint_call_market_top_packs'), 2);   // two dates
+  assert.deepEqual(await rows('select * from v_checkpoint_call_market_top order by checkpoint_id'), quotes);
+  await same('select * from v_checkpoint_call_market_top', 'select * from before_quotes');
+  await same('select * from v_checkpoint_calls', 'select * from before_calls');
+  // The call banked above is a day older: it leaves, and its quote is packed
+  // beside the packs its date may already hold.
+  await db.exec(`alter table fact_checkpoint_outcome disable trigger fact_checkpoint_outcome_immutable;
+    update fact_checkpoint_outcome set banked_at=banked_at-interval '2 days' where checkpoint_id='${waits}';
+    alter table fact_checkpoint_outcome enable trigger fact_checkpoint_outcome_immutable;`);
+  const next = await prune('7,false,null,1');
+  assert.equal(next.ok, true); assert.equal(next.deleted, 1);
+  assert.equal(await n('checkpoint_call_market_top'), 0);
+  assert.equal(await n('checkpoint_call_market_top_packs'), 3);
+  assert.equal(await n('v_checkpoint_call_market_top'), 5);
+  assert.deepEqual((await one('select market_top_band_id, quote from v_checkpoint_call_market_top where checkpoint_id=$1',
+    [waits])), { market_top_band_id: b2, quote: { bid: 0.58, ask: 0.62, last: 0.6 } });
+  await same('select * from v_checkpoint_calls', 'select * from before_calls');
+  await assert.rejects(db.query('delete from checkpoint_call_market_top_packs'), /Append-only/);
+  await assert.rejects(db.query('update checkpoint_call_market_top_packs set pack=9'), /Append-only/);
+  await assert.rejects(db.query('truncate checkpoint_call_market_top_packs'), /Append-only/);
+  await assert.rejects(db.query('truncate checkpoint_call_market_top'), /Append-only/);
+
   // Maintenance and the watchdog know the table.
   assert.equal((await one(`select public.request_reclaim('checkpoint_call_record') r`)).r.ok, true);
   await assert.rejects(db.query(`select public.request_reclaim('checkpoint_call_summary')`), /not a table the archive prunes/);
@@ -245,7 +278,8 @@ const BASE = `create role anon; create role authenticated; create role service_r
   // prune are the service role's.
   for (const role of ['anon', 'authenticated']) {
     await db.exec(`set role ${role}`);
-    for (const t of ['checkpoint_call_summary', 'checkpoint_call_market_top', 'v_prunable_call_record'])
+    for (const t of ['checkpoint_call_summary', 'checkpoint_call_market_top', 'checkpoint_call_market_top_packs',
+                     'v_checkpoint_call_market_top', 'v_prunable_call_record'])
       await assert.rejects(db.query(`select * from ${t}`), /permission denied/);
     await assert.rejects(db.query(`select public.prune_call_record(7,true)`), /permission denied/);
     assert.equal((await rows('select * from v_checkpoint_calls')).length, 9);

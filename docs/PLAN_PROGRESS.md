@@ -14,6 +14,16 @@ and 21:50Z compactions return the space. Every window is as long as before, and
 only the queued backtest reads these files. The minute budget goes from 6,500 to 7,000
 (not billed on a public repository). Saving: not measured until its first runs.
 
+## The favourite's quotes of archived calls are packed, one row a date — 2 Jan
+
+Size, toward the free plan; no row or number leaves. `checkpoint_call_market_top`
+held 23,366 rows in 4.2 MiB (sizes notebook, 2 Jan). The same rows become equal
+arrays in `checkpoint_call_market_top_packs`; the migration compares them, and
+the scoreboard view that reads them, both ways before it empties the table.
+On 23,366 made-up rows of the same shape in PGlite with every join method on: 5.8
+MiB before, 1.8 after; the join took 10 and 23 ms. Live saving: not measured until
+`20270108190000` is applied.
+
 ## FreezeLedger stops buying cheap YES bets, from trade date 3 Jan — 2 Jan
 
 Hassan, 2 Jan: "Yes, stop only the cheap YES bets". The qualified ledger (edge at
