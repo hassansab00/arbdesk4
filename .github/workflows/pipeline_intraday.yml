@@ -365,6 +365,11 @@ jobs:
         with: { python-version: '3.11', cache: 'pip', cache-dependency-path: 'requirements.runtime.txt' }
       - if: ${{ !cancelled() && steps.hour.outputs.due == 'yes' }}
         run: pip install -r requirements.runtime.txt "pyyaml>=6.0"
+      # Reads the size and logs it, so the day's level is in the run's own log.
+      - name: Measure database headroom
+        if: ${{ !cancelled() && steps.hour.outputs.due == 'yes' }}
+        timeout-minutes: 2
+        run: PYTHONPATH=scripts python scripts/storage_acceptance.py
       - name: Retire verified private copies
         if: ${{ !cancelled() && steps.hour.outputs.due == 'yes' }}
         timeout-minutes: 12
