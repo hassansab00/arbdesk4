@@ -7,7 +7,7 @@
 --
 -- A RED box on an AD4 page is one thing: a query that failed, almost always
 -- because the view behind it does not exist yet. This checks every relation
--- and function the app reads - 412 of them - and for each MISSING one names the
+-- and function the app reads - 414 of them - and for each MISSING one names the
 -- SQL file that creates it and the pages that go red without it.
 --
 -- An EMPTY box (dashed border, grey text, naming a job to run) is NOT a fault
@@ -40,6 +40,7 @@ with expected(rel, owner, used_by) as (values
     ('book_ladder_cache', 'ad4_13_reconcile.sql', ''),
     ('book_snapshots', 'ad4_00_preflight.sql', ''),
     ('checkpoint_call_market_top', 'ad4_call_record_history.sql', ''),
+    ('checkpoint_call_market_top_packs', 'ad4_market_top_packed.sql', ''),
     ('checkpoint_call_record', 'ad4_checkpoint_call_record.sql', ''),
     ('checkpoint_call_summary', 'ad4_call_record_history.sql', ''),
     ('cities', 'ad4_00_preflight.sql', '(CityCards), (Header), (ModelAnalytics), (RightRail), (ScopeControl), /, /campaigns, /live, /predictive'),
@@ -200,6 +201,7 @@ with expected(rel, owner, used_by) as (values
     ('v_campaign_targets', 'ad4_41_campaigns.sql', ''),
     ('v_canonical_bands', 'supabase/migrations/20260912230000_phase1_canonical_contracts.sql', ''),
     ('v_canonical_markets', 'supabase/migrations/20260912230000_phase1_canonical_contracts.sql', ''),
+    ('v_checkpoint_call_market_top', 'ad4_market_top_packed.sql', ''),
     ('v_checkpoint_calls', 'ad4_call_record_history.sql', ''),
     ('v_checkpoint_outcome', 'supabase/migrations/20260930003000_the_market_scores_banked_before_the_fix.sql', ''),
     ('v_checkpoint_scoreboard', 'supabase/migrations/20260926090000_hit_and_miss_scores_frozen_calls.sql', '/predictive'),
@@ -474,6 +476,7 @@ begin
     ('book_ladder_cache', 'ad4_13_reconcile.sql', ''),
     ('book_snapshots', 'ad4_00_preflight.sql', ''),
     ('checkpoint_call_market_top', 'ad4_call_record_history.sql', ''),
+    ('checkpoint_call_market_top_packs', 'ad4_market_top_packed.sql', ''),
     ('checkpoint_call_record', 'ad4_checkpoint_call_record.sql', ''),
     ('checkpoint_call_summary', 'ad4_call_record_history.sql', ''),
     ('cities', 'ad4_00_preflight.sql', '(CityCards), (Header), (ModelAnalytics), (RightRail), (ScopeControl), /, /campaigns, /live, /predictive'),
@@ -634,6 +637,7 @@ begin
     ('v_campaign_targets', 'ad4_41_campaigns.sql', ''),
     ('v_canonical_bands', 'supabase/migrations/20260912230000_phase1_canonical_contracts.sql', ''),
     ('v_canonical_markets', 'supabase/migrations/20260912230000_phase1_canonical_contracts.sql', ''),
+    ('v_checkpoint_call_market_top', 'ad4_market_top_packed.sql', ''),
     ('v_checkpoint_calls', 'ad4_call_record_history.sql', ''),
     ('v_checkpoint_outcome', 'supabase/migrations/20260930003000_the_market_scores_banked_before_the_fix.sql', ''),
     ('v_checkpoint_scoreboard', 'supabase/migrations/20260926090000_hit_and_miss_scores_frozen_calls.sql', '/predictive'),
