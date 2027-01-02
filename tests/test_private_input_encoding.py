@@ -79,3 +79,20 @@ def test_nested_authority_input_encoding_is_part_of_the_same_original_checksum()
     assert encoding.digest(recovered['row']) == encoding.digest(original)
     assert proof['signed_zero_paths'] == [['authority_input','rmax_c'], ['rmax_c'], ['series',0]]
     assert stored['authority_input']['rmax_c'] == 0.0 and math.copysign(1,stored['authority_input']['rmax_c']) == 1
+
+
+def test_a_call_at_zero_degrees_with_more_than_twelve_zeros_is_recovered():
+    """Moscow noon on 30 Dec held 13 zeros, was refused, and stopped the check on 1 and 2 Jan."""
+    for count in (13, encoding.MAX_ZERO_FIELDS):
+        original = {f'zero{i:02}': -0.0 if i % 3 == 0 else 0.0 for i in range(count)} | dict(t=7.25, name='moscow')
+        packet = dict(row={k: 0.0 if v == 0 else v for k, v in original.items() if k != 'name'} | dict(name='moscow'),
+                      row_sha256=encoding.digest(original))
+        recovered, proof = encoding.recover(packet)
+        assert encoding.digest(recovered['row']) == packet['row_sha256']
+        assert proof['signed_zero_paths'] == [[f'zero{i:02}'] for i in range(0, count, 3)]
+
+
+def test_a_row_that_holds_the_search_mark_is_refused():
+    original = dict(a=-0.0, b=encoding.MARK)
+    packet = dict(row=dict(a=0.0, b=encoding.MARK), row_sha256=encoding.digest(original))
+    assert encoding.recover(packet) == (packet, None)
