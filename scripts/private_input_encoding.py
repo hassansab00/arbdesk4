@@ -8,13 +8,15 @@ for the original validator to refuse. Original archive files are never changed.
 import datetime as dt
 import copy
 import hashlib
-import itertools
 import json
 from pathlib import Path
 import re
 
 RECOVERIES = {}
-MAX_ZERO_FIELDS = 12
+# Moscow noon on 30 Dec stood at 0 degrees with 13 zeros, one over the old limit of 12, and stopped the
+# current-forecast check on 1 and 2 Jan. The search below shares each prefix's hash, so 2**20 stays in seconds.
+MAX_ZERO_FIELDS = 20
+MARK = '\x00signed-zero\x00'
 
 
 def digest(row):
@@ -32,6 +34,38 @@ def zero_paths(value, path=()):
             yield from zero_paths(item, (*path, index))
 
 
+def written(row, paths, value):
+    out = copy.deepcopy(row)
+    for path in paths:
+        node = out
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] = value
+    return out
+
+
+def zero_signs(row, fields, expected):
+    """The zeros whose minus sign gives the row's original hash, or None. fields are in the order JSON writes them."""
+    encoded = json.dumps(written(row, fields, MARK), sort_keys=True, separators=(',', ':'), allow_nan=False)
+    parts = [p.encode() for p in encoded.split(json.dumps(MARK))]
+    if len(parts) != len(fields) + 1:
+        return None                                      # the row holds the mark itself: refuse
+    wanted = bytes.fromhex(expected)
+
+    def search(state, at):
+        if at == len(fields):
+            return () if state.digest() == wanted else None
+        for zero in (b'0.0', b'-0.0'):
+            ahead = state.copy()
+            ahead.update(zero + parts[at + 1])
+            found = search(ahead, at + 1)
+            if found is not None:
+                return found if zero == b'0.0' else (fields[at], *found)
+        return None
+
+    return search(hashlib.sha256(parts[0]), 0)
+
+
 def recover(packet):
     if not isinstance(packet, dict) or not isinstance(packet.get('row'), dict):
         return packet, None
@@ -44,19 +78,15 @@ def recover(packet):
     fields = list(zero_paths(row))
     if not fields or len(fields) > MAX_ZERO_FIELDS:
         return packet, None
-    for count in range(1, len(fields) + 1):
-        for signs in itertools.combinations(fields, count):
-            restored = copy.deepcopy(row)
-            for path in signs:
-                node = restored
-                for key in path[:-1]:
-                    node = node[key]
-                node[path[-1]] = -0.0
-            if digest(restored) == expected:
-                return dict(packet, row=restored), dict(original_row_sha256=expected,
-                    stored_row_sha256=digest(row), signed_zero_paths=[list(p) for p in signs],
-                    numeric_values_changed=False)
-    return packet, None
+    signs = zero_signs(row, fields, expected)
+    if signs is None:
+        return packet, None
+    restored = written(row, signs, -0.0)
+    if digest(restored) != expected:
+        return packet, None
+    return dict(packet, row=restored), dict(original_row_sha256=expected,
+        stored_row_sha256=digest(row), signed_zero_paths=[list(p) for p in signs],
+        numeric_values_changed=False)
 
 
 def payload(value, identity):
